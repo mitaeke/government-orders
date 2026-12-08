@@ -1,0 +1,167 @@
+# Annexure label lexicon: maps the many ways companies word the SEBI Reg 30 annexure
+# (and other order-detail tables) to canonical fields.
+#
+# Each field has
+#   rules:    regular expressions on the folded label (lower-case, punctuation → space);
+#             the first field whose rule matches wins (fields are tried in file order).
+#   variants: example labels (used for fuzzy matching when no rule matches, and as
+#             documentation).
+# Folding: lower-case, every non-alphanumeric run → one space.
+
+fields:
+  ignore:
+    # Rows that look like annexure fields but carry no order information.
+    rules:
+      - '^nature of consideration'
+      - '\bcompensation mechanism\b'
+      - '\bpercentage of shareholding\b'
+      - '\bgovernmental or regulatory approvals?\b'
+      - '\bcost of acquisition\b'
+      - '\bbrief background\b'
+      - '\b(industry|turnover|net ?worth) of\b'
+    variants: []
+
+  outbound_party:
+    # The listed company is the one placing the order (direction = outbound).
+    rules:
+      - '\bname\b.*\b(to whom|awarded to|vendor|supplier|contractor|sub contractor|service provider)\b'
+      - '\b(order|contract)s?\b.*\b(placed|given|issued) (on|to)\b'
+    variants:
+      - Name of the entity to whom the order is awarded
+      - Name of the vendor / contractor
+
+  awarder:
+    rules:
+      - '\bname\b.*\b(entit(y|ies)|compan(y|ies)|party|parties|organi[sz]ation|authorit(y|ies)|client|customer|employer|buyer|purchaser|awarder)\b.*\b(award|awarding|awarded|placing|placed|issuing|issued|given)\b'
+      - '\bname\b.*\b(awarding|issuing|contracting) (entit|compan|authorit|party|agenc|organi)'
+      - '\b(awarding|issuing|contracting|procuring) (entity|company|authority|agency|organi[sz]ation|party|body)\b'
+      - '^(name of )?(the )?(client|customer|employer|buyer|purchaser|awarder|counter ?party|principal)( s)?( name)?$'
+      - '\bname of (the )?(client|customer|employer|buyer|purchaser|counter ?party|principal|party|department|organisation|organization)\b'
+      - '\b(order|contract|loa|loi|work order|purchase order|po)s? (received|awarded|issued|placed) (from|by)\b'
+      - '\b(awarded|issued|received|placed) by\b'
+      - '^(received )?from$'
+      - '\bcounter ?party\b'
+      # wrong template used (acquisition annexure) — weaker evidence
+      - {re: '\bname of the target entity\b', score: 0.8}
+    variants:
+      - Name of the entity awarding the order(s)/contract(s)
+      - Name of the entity awarding the order
+      - Name of the Company/Entity awarding the contract
+      - Name of the awarding entity
+      - Name of the Client
+      - Customer
+      - Order received from
+      - Awarded by
+
+  domestic_intl:
+    rules:
+      - '\b(domestic|international|foreign|overseas)\b.*\b(domestic|international|foreign|overseas|entity|awarded)\b'
+      - '\bwhether\b.*\b(domestic|international)\b'
+      - '^(domestic|international)( or | )?(domestic|international)?$'
+    variants:
+      - Whether order(s)/contract(s) have been awarded by domestic/international entity
+      - Whether domestic or international
+
+  terms:
+    rules:
+      - '\bsignificant terms\b'
+      - '\b(key|brief|broad|important|salient|major) terms\b'
+      - '\bterms (and|&) conditions\b'
+    variants:
+      - Significant terms and conditions of order(s)/contract(s) awarded in brief
+
+  nature:
+    rules:
+      - '\bnature of\b'
+      - '\bscope of (the )?(work|supply|services|contract|order)\b'
+      - '\b(brief )?description of (the )?(order|contract|work|project|scope|supply|services)\b'
+      - '^(brief )?(description|scope|scope of work|project|project name|name of (the )?(work|project)|work|details of (the )?(order|work|contract|project))$'
+      - '\b(name|title) of (the )?(work|project|contract|tender)\b'
+      - '\bdetails of (the )?(order|work|contract|project|supply)\b'
+      - '\b(product|item|equipment|material)s? (to be )?(supplied|description)\b'
+      - {re: '\bobjects? and effects?\b', score: 0.8}
+    variants:
+      - Nature of order(s)/contract(s)
+      - Scope of work
+      - Name of the project
+
+  period:
+    rules:
+      - '\btime ?(period|line|frame|limit|schedule)\b'
+      - '\b(period|duration|tenure|term) of (the )?(execution|contract|order|completion|work|supply|agreement|engagement|project|services)\b'
+      - '\bto be (executed|completed|delivered|supplied)\b'
+      - '\b(execution|completion|delivery|contract|supply|implementation|construction) (period|time|schedule|timeline|date)\b'
+      - '^(period|duration|tenure|timeline|completion|delivery|schedule)$'
+      - '\bexecution\b'
+    variants:
+      - Time period by which the order(s)/contract(s) is to be executed
+      - Execution period
+      - Completion period
+
+  consideration:
+    rules:
+      - '\bbroad consideration\b'
+      - '\bconsideration\b'
+      - '\bsize of (the )?(order|contract|project|work)s?\b'
+      - '\b(order|contract|project|work|bid|tender|loa|po|purchase order|total|award|agreement)s? (value|amount|size|price|cost|worth)\b'
+      - '\b(value|amount|worth|price|cost) of (the )?(order|contract|project|work|loa|po|purchase order|award|agreement|bid)s?\b'
+      - '^(total )?(value|amount|price|cost|worth|order value|contract value)( in .*)?( rs| inr| crore| lakh| cr)*$'
+      - '^(value|amount) \((rs|inr)'
+      - {re: '\btotal cost or contract amount\b', score: 0.8}
+    variants:
+      - Broad consideration or size of the order(s)/contract(s)
+      - Order value
+      - Contract value
+      - Value of the order
+
+  promoter_interest:
+    rules:
+      - '\bpromoter\b'
+    variants:
+      - Whether the promoter/promoter group/group companies have any interest in the entity that awarded the order(s)/contract(s)? If yes, nature of interest and details thereof
+
+  related_party:
+    rules:
+      - '\brelated party\b'
+      - '\barm s length\b'
+    variants:
+      - Whether the order(s)/contract(s) would fall within related party transactions? If yes, whether the same is done at "arm's length"
+
+  order_date:
+    rules:
+      - '\bdate of (the )?(order|award|receipt|loa|loi|po|purchase order|work order|contract|agreement|letter|acceptance|issue|bagging|signing|execution of agreement)\b'
+      - '\b(order|award|loa|loi|po|contract|agreement) date\b'
+      - '^date( of receipt)?$'
+    variants:
+      - Date of order
+      - Date of receipt of order
+
+  reference:
+    rules:
+      - '\b(loa|loi|po|work order|purchase order|order|contract|tender|nit|agreement|reference|ref)( no| number| reference| ref| id)\b'
+      - '\b(reference|ref) (no|number)\b'
+    variants:
+      - LoA No.
+      - Work order number
+
+  location:
+    rules:
+      - '\b(location|place|site|state|region|area)s?( of (the )?(project|work|execution|site|supply))?$'
+      - '\bproject (location|site)\b'
+    variants:
+      - Location of the project
+
+  recipient:
+    rules:
+      - '\bname of (the )?(listed )?(entity|company|subsidiary|bidder) (receiving|which received|that received|who received|bagging|which has received|to which)\b'
+      - '\b(receiving|recipient) (entity|company)\b'
+    variants:
+      - Name of the entity receiving the order
+
+  end_client:
+    rules:
+      - '\b(end|ultimate|final) (client|customer|user|employer|owner)\b'
+      - '\bprincipal employer\b'
+      - '\bproject owner\b'
+    variants:
+      - End client

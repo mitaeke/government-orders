@@ -1,0 +1,527 @@
+"""Amount grammar for Indian corporate filings.
+
+Recognises, in free text or table cells:
+
+* currencies: ₹ / Rs / INR / Rupees and ~40 foreign currencies (codes, symbols, names);
+* numbers in Indian (1,05,00,000) or Western (10,500,000) grouping, decimals, ``/-``;
+* units: crore/cr/crs, lakh/lac/lakhs, million/mn/mio, billion/bn, thousand/k;
+* ranges ("₹1,000-2,500 Cr", "between Rs 500 and 1,000 crore"), qualifiers (approx., over,
+  up to), GST/tax qualifiers (inclusive/exclusive/plus);
+* amounts in words, Indian and Western ("Rupees One Crore Five Lakhs Only"), which are
+  parsed independently and used as a cross-check of the digits;
+* table unit headers such as "(₹ in Lakhs)".
+
+Every mention is returned with its span so the caller can decide (by context) whether it
+is the order value or something to reject (EMD, bank guarantee, turnover …).
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
+
+# ---------------------------------------------------------------------------------------------
+# Currencies
+# ---------------------------------------------------------------------------------------------
+
+CURRENCY_TOKENS: list[tuple[str, str]] = [
+    # (regex, ISO code) — longest/most specific first
+    (r"US\s?\$|USD|U\.S\.\s?Dollars?|US\s+Dollars?|United\s+States\s+Dollars?", "USD"),
+    (r"₹|Rs\.?|R\.s\.?|INR|Indian\s+Rupees?|Rupees|Rupee", "INR"),
+    (r"€|EUR|Euros?", "EUR"),
+    (r"£|GBP|Pounds?\s+Sterling|British\s+Pounds?", "GBP"),
+    (r"AED|UAE\s+Dirhams?|Dirhams?", "AED"),
+    (r"SAR|Saudi\s+Riyals?", "SAR"),
+    (r"QAR|Qatari?\s+Riyals?", "QAR"),
+    (r"OMR|Omani\s+Rials?|Omani\s+Riyals?", "OMR"),
+    (r"KWD|Kuwaiti\s+Dinars?", "KWD"),
+    (r"BHD|Bahraini\s+Dinars?", "BHD"),
+    (r"JPY|Japanese\s+Yen|¥|Yen", "JPY"),
+    (r"CNY|RMB|Renminbi|Chinese\s+Yuan|Yuan", "CNY"),
+    (r"SGD|Singapore\s+Dollars?|S\$", "SGD"),
+    (r"AUD|Australian\s+Dollars?|A\$", "AUD"),
+    (r"CAD|Canadian\s+Dollars?|C\$", "CAD"),
+    (r"NZD|New\s+Zealand\s+Dollars?", "NZD"),
+    (r"HKD|Hong\s+Kong\s+Dollars?", "HKD"),
+    (r"CHF|Swiss\s+Francs?", "CHF"),
+    (r"SEK|Swedish\s+Kronor|Swedish\s+Krona", "SEK"),
+    (r"NOK|Norwegian\s+Kroner", "NOK"),
+    (r"DKK|Danish\s+Kroner", "DKK"),
+    (r"ZAR|South\s+African\s+Rand|Rand", "ZAR"),
+    (r"KES|Kenyan\s+Shillings?|KShs?\.?", "KES"),
+    (r"TZS|Tanzanian\s+Shillings?", "TZS"),
+    (r"UGX|Ugandan\s+Shillings?", "UGX"),
+    (r"NGN|Naira", "NGN"),
+    (r"GHS|Ghana\s+Cedis?|Cedis?", "GHS"),
+    (r"ETB|Ethiopian\s+Birr|Birr", "ETB"),
+    (r"EGP|Egyptian\s+Pounds?", "EGP"),
+    (r"BDT|Bangladeshi\s+Taka|Taka|Tk\.?", "BDT"),
+    (r"LKR|Sri\s+Lankan\s+Rupees?|SLR", "LKR"),
+    (r"NPR|Nepalese\s+Rupees?|Nepali\s+Rupees?", "NPR"),
+    (r"MYR|Malaysian\s+Ringgit|Ringgit|RM", "MYR"),
+    (r"IDR|Indonesian\s+Rupiah|Rupiah", "IDR"),
+    (r"THB|Thai\s+Baht|Baht", "THB"),
+    (r"VND|Vietnamese\s+Dong", "VND"),
+    (r"PHP|Philippine\s+Pesos?", "PHP"),
+    (r"BRL|Brazilian\s+Reals?", "BRL"),
+    (r"MXN|Mexican\s+Pesos?", "MXN"),
+    (r"TRY|Turkish\s+Lira", "TRY"),
+    (r"RUB|Russian\s+Roubles?|Russian\s+Rubles?", "RUB"),
+    (r"KRW|Korean\s+Won", "KRW"),
+    (r"XOF|CFA\s+Francs?", "XOF"),
+    (r"MZN|Mozambican\s+Meticais|Meticais", "MZN"),
+    (r"ZMW|Zambian\s+Kwacha|Kwacha", "ZMW"),
+    (r"\$|Dollars?", "USD"),  # bare $ / dollar → USD (flagged as assumed)
+]
+
+CURRENCY_DECIMALS = {"KWD": 3, "BHD": 3, "OMR": 3, "JPY": 0, "KRW": 0, "VND": 0, "IDR": 0, "UGX": 0}
+
+_CUR_ALT = "|".join(f"(?:{rx})" for rx, _ in CURRENCY_TOKENS)
+CURRENCY_RE = re.compile(rf"(?<![A-Za-z])(?:{_CUR_ALT})(?![A-Za-z])", re.I)
+
+
+def currency_code(token: str) -> str | None:
+    t = token.strip()
+    for rx, code in CURRENCY_TOKENS:
+        if re.fullmatch(rx, t, re.I):
+            return code
+    return None
+
+
+# ---------------------------------------------------------------------------------------------
+# Units
+# ---------------------------------------------------------------------------------------------
+
+UNIT_MULT: dict[str, Decimal] = {
+    "crore": Decimal(10) ** 7,
+    "lakh": Decimal(10) ** 5,
+    "thousand": Decimal(10) ** 3,
+    "million": Decimal(10) ** 6,
+    "billion": Decimal(10) ** 9,
+    "trillion": Decimal(10) ** 12,
+    "arab": Decimal(10) ** 9,
+}
+
+UNIT_RX = (
+    r"(?P<unit>crores?|cror|crs?\.?|cr\.?|lakhs?|lacs?|lakh|lac|lkhs?|lks?\.?|"
+    r"millions?|mn\.?|mio\.?|mill?\.?|billions?|bn\.?|thousands?|k\b|trillions?|tn\.?|arabs?)"
+)
+
+
+def unit_name(tok: str | None) -> str | None:
+    if not tok:
+        return None
+    t = tok.lower().rstrip(".")
+    if t.startswith(("cr", "cror")):
+        return "crore"
+    if t.startswith(("lakh", "lac", "lkh", "lk")):
+        return "lakh"
+    if t.startswith(("mill", "mn", "mio")):
+        return "million"
+    if t.startswith(("bill", "bn")):
+        return "billion"
+    if t.startswith(("thous",)) or t == "k":
+        return "thousand"
+    if t.startswith(("trill", "tn")):
+        return "trillion"
+    if t.startswith("arab"):
+        return "arab"
+    return None
+
+
+# ---------------------------------------------------------------------------------------------
+# Numbers in words
+# ---------------------------------------------------------------------------------------------
+
+_SMALL = {
+    "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+    "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
+    "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19, "twenty": 20, "thirty": 30,
+    "forty": 40, "fourty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
+    "a": 1, "an": 1,
+}
+_WORD_UNITS = {
+    "hundred": 100, "thousand": 10**3, "lakh": 10**5, "lakhs": 10**5, "lac": 10**5, "lacs": 10**5,
+    "crore": 10**7, "crores": 10**7, "million": 10**6, "millions": 10**6, "billion": 10**9,
+    "billions": 10**9, "trillion": 10**12,
+}
+_WORD_FILLERS = {"and", "only", "rupees", "rupee", "rs", "inr", "of", "&", "-", "dollars", "dollar", "us",
+                 "usd", "paise", "paisa", "cents", "cent", "euro", "euros", "the", "amount", "total"}
+
+NUMBER_WORD_RE = re.compile(
+    r"\b(?:(?:" + "|".join(sorted(set(_SMALL) - {"a", "an"} | set(_WORD_UNITS), key=len, reverse=True))
+    + r")[\s,\-]*(?:and\s+)?)+",
+    re.I,
+)
+
+
+def words_to_number(text: str) -> Decimal | None:
+    """Parse an amount written in words (Indian or Western system). None if not parseable."""
+    toks = re.findall(r"[a-z]+|\d+(?:\.\d+)?", text.lower().replace("-", " "))
+    if not toks:
+        return None
+    total = Decimal(0)  # amount above the current group
+    crore_part = Decimal(0)
+    current = Decimal(0)
+    seen_number = False
+    after_point = False
+    point_digits = ""
+    for tok in toks:
+        if tok in _WORD_FILLERS:
+            continue
+        if tok == "point":
+            after_point = True
+            continue
+        if after_point:
+            if tok in _SMALL and _SMALL[tok] < 10:
+                point_digits += str(_SMALL[tok])
+                continue
+            after_point = False
+        if tok in _SMALL:
+            current += _SMALL[tok]
+            seen_number = True
+        elif tok == "hundred":
+            current = (current or 1) * 100
+            seen_number = True
+        elif tok in ("thousand",):
+            total += (current or 1) * 1000
+            current = Decimal(0)
+            seen_number = True
+        elif tok in ("lakh", "lakhs", "lac", "lacs"):
+            total += (current or 1) * 10**5
+            current = Decimal(0)
+            seen_number = True
+        elif tok in ("crore", "crores"):
+            crore_part += (total + (current or (0 if total else 1))) * 10**7
+            total = Decimal(0)
+            current = Decimal(0)
+            seen_number = True
+        elif tok in ("million", "millions"):
+            total += (current or 1) * 10**6
+            current = Decimal(0)
+            seen_number = True
+        elif tok in ("billion", "billions"):
+            total += (current or 1) * 10**9
+            current = Decimal(0)
+            seen_number = True
+        elif tok in ("trillion",):
+            total += (current or 1) * 10**12
+            current = Decimal(0)
+            seen_number = True
+        elif re.fullmatch(r"\d+(?:\.\d+)?", tok):
+            # digits mixed with words, e.g. "1.5 million" inside a words span
+            current += Decimal(tok)
+            seen_number = True
+        else:
+            return None
+    if not seen_number:
+        return None
+    value = crore_part + total + current
+    if point_digits:
+        value += Decimal("0." + point_digits)
+    return value
+
+
+# ---------------------------------------------------------------------------------------------
+# Mentions
+# ---------------------------------------------------------------------------------------------
+
+QUAL_APPROX = r"(?:approx(?:imately|\.)?|appx\.?|about|around|nearly|close\s+to|roughly|estimated(?:\s+at)?|~|c\.|circa|aprox\.?)"
+QUAL_OVER = r"(?:over|more\s+than|above|exceeding|in\s+excess\s+of|upwards\s+of|greater\s+than|beyond)"
+QUAL_UPTO = r"(?:up\s*to|upto|not\s+exceeding|maximum\s+of|max\.?|ceiling\s+of|a\s+maximum\s+of|capped\s+at)"
+
+NUM_RX = r"(?P<num>\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
+NUM2_RX = r"(?P<num2>\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
+
+# currency before the number:  "₹ 1,05,00,000/-", "Rs. 52.89 Crore", "USD 5.2 million"
+_PRE = re.compile(
+    rf"(?P<qual>{QUAL_APPROX}|{QUAL_OVER}|{QUAL_UPTO})?\s*"
+    rf"(?P<cur>{_CUR_ALT})\s*\.?\s*(?:of\s+)?"
+    rf"{NUM_RX}\s*(?:/-|/\-|\-/)?\s*"
+    rf"(?:(?:-|–|to|and)\s*(?:(?:{_CUR_ALT})\s*\.?\s*)?{NUM2_RX}\s*)?"
+    rf"(?:{UNIT_RX})?",
+    re.I,
+)
+# number then currency / unit:  "52.89 Crores INR", "250 crore", "5 million USD", "1,500 Mn"
+_POST = re.compile(
+    rf"(?P<qual>{QUAL_APPROX}|{QUAL_OVER}|{QUAL_UPTO})?\s*"
+    rf"{NUM_RX}\s*"
+    rf"(?:(?:-|–|to)\s*{NUM2_RX}\s*)?"
+    rf"{UNIT_RX}\s*(?:of\s+)?(?P<cur>{_CUR_ALT})?",
+    re.I,
+)
+_RANGE_BETWEEN = re.compile(
+    rf"between\s+(?P<cur>{_CUR_ALT})?\s*\.?\s*{NUM_RX}\s*(?:{UNIT_RX})?\s*(?:and|to|-)\s*"
+    rf"(?:{_CUR_ALT})?\s*\.?\s*{NUM2_RX}\s*(?P<unit2>crores?|cr\.?|lakhs?|lacs?|millions?|mn|billions?|bn)?",
+    re.I,
+)
+GST_RX = re.compile(
+    r"(?P<incl>(?:inclusive|including|incl\.?|inclusive\s+of\s+all|with)\s+(?:of\s+)?(?:applicable\s+|all\s+)?(?:GST|IGST|taxes|tax|duties|Goods\s+(?:and|&)\s+Services?\s+Tax(?:\s*\(GST\))?)|"
+    r"(?:GST|taxes)\s+inclusive)|"
+    r"(?P<excl>(?:exclusive|excluding|excl\.?|without|net\s+of|exclusive\s+of\s+all)\s+(?:of\s+)?(?:applicable\s+|all\s+)?(?:GST|IGST|taxes|tax|duties|Goods\s+(?:and|&)\s+Services?\s+Tax(?:\s*\(GST\))?)|"
+    r"(?:GST|taxes)\s+(?:extra|exclusive|excluded))|"
+    r"(?P<plus>(?:\+|plus)\s*(?:applicable\s+)?(?:GST|taxes|tax))",
+    re.I,
+)
+UNIT_HEADER_RE = re.compile(
+    r"\(?\s*(?:amount|value|figures?|all\s+amounts?)?\s*\(?\s*(?:in\s+)?(?P<cur>₹|Rs\.?|INR|USD|US\$)?\s*"
+    r"(?:\.\s*)?in\s+(?P<unit>crores?|cr\.?|lakhs?|lacs?|millions?|mn|billions?|bn|thousands?)\s*\)?",
+    re.I,
+)
+PER_ANNUM_RE = re.compile(r"\b(per\s+annum|p\.?\s?a\.?|per\s+year|annually|yearly|per\s+month|p\.?\s?m\.?|monthly)\b", re.I)
+
+
+@dataclass
+class AmountMention:
+    text: str
+    start: int
+    end: int
+    currency: str
+    value: Decimal  # in currency units (point value, or low end of a range)
+    high: Decimal | None = None  # range upper bound
+    kind: str = "exact"  # exact | approx | range | upto | over
+    unit: str | None = None
+    raw_number: str = ""
+    currency_assumed: bool = False
+    gst: str | None = None  # incl | excl | plus
+    words_value: Decimal | None = None
+    words_agree: bool | None = None
+    periodic: str | None = None  # per_annum | per_month
+    flags: list[str] = field(default_factory=list)
+
+    @property
+    def inr(self) -> Decimal | None:
+        return self.value if self.currency == "INR" else None
+
+
+def _to_decimal(num: str) -> Decimal | None:
+    try:
+        return Decimal(num.replace(",", ""))
+    except (InvalidOperation, AttributeError):
+        return None
+
+
+def _qual_kind(q: str | None) -> str:
+    if not q:
+        return "exact"
+    q = q.lower()
+    if re.fullmatch(QUAL_APPROX, q, re.I):
+        return "approx"
+    if re.fullmatch(QUAL_OVER, q, re.I):
+        return "over"
+    if re.fullmatch(QUAL_UPTO, q, re.I):
+        return "upto"
+    return "exact"
+
+
+def _grouping_ok(num: str) -> bool:
+    """Reject malformed digit groupings such as '1,2,3' (keeps Indian and Western)."""
+    if "," not in num:
+        return True
+    intpart = num.split(".")[0]
+    groups = intpart.split(",")
+    if any(not g.isdigit() for g in groups):
+        return False
+    if len(groups[-1]) != 3:
+        return False
+    mids = groups[1:-1]
+    return all(len(g) in (2, 3) for g in mids) and 1 <= len(groups[0]) <= 3
+
+
+def find_amounts(text: str, *, default_unit: str | None = None, default_currency: str | None = None) -> list[AmountMention]:
+    """All amount mentions in ``text`` (non-overlapping, leftmost-longest)."""
+    if not text:
+        return []
+    cands: list[AmountMention] = []
+    for rx, origin in ((_RANGE_BETWEEN, "between"), (_PRE, "pre"), (_POST, "post")):
+        for m in rx.finditer(text):
+            mm = _mention_from_match(text, m, origin, default_unit, default_currency)
+            if mm:
+                cands.append(mm)
+    # bare numbers inside a table cell with a unit header (handled by caller via default_unit)
+    if default_unit and not cands:
+        for m in re.finditer(NUM_RX, text):
+            num = m.group("num")
+            if not _grouping_ok(num):
+                continue
+            v = _to_decimal(num)
+            if v is None or v == 0:
+                continue
+            mult = UNIT_MULT[default_unit]
+            cands.append(AmountMention(text=m.group(0), start=m.start(), end=m.end(),
+                                       currency=default_currency or "INR", value=v * mult, unit=default_unit,
+                                       raw_number=num, currency_assumed=default_currency is None,
+                                       flags=["unit_from_header"]))
+    # leftmost-longest, non-overlapping
+    cands.sort(key=lambda a: (a.start, -(a.end - a.start)))
+    out: list[AmountMention] = []
+    last_end = -1
+    for a in cands:
+        if a.start >= last_end:
+            out.append(a)
+            last_end = a.end
+    for a in out:
+        _attach_qualifiers(text, a)
+    return out
+
+
+def _mention_from_match(text, m, origin, default_unit, default_currency) -> AmountMention | None:
+    num = m.group("num")
+    if not num or not _grouping_ok(num):
+        return None
+    cur_tok = m.groupdict().get("cur")
+    unit_tok = m.groupdict().get("unit") or m.groupdict().get("unit2")
+    if origin == "post" and not unit_tok:
+        return None
+    unit = unit_name(unit_tok) if unit_tok else None
+    if unit_tok and unit is None:
+        return None
+    # "Rs. 10 k" style: accept 'k' only with an explicit currency
+    if unit == "thousand" and unit_tok and unit_tok.lower() == "k" and not cur_tok:
+        return None
+    if origin == "pre" and not cur_tok:
+        return None
+    code = currency_code(cur_tok) if cur_tok else None
+    assumed = False
+    indian_grouping = bool(re.fullmatch(r"\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d+)?", num or "")) and num.count(",") >= 2
+    if code is None:
+        code = default_currency or "INR"
+        # crore / lakh are Indian units: the currency is rupees unless stated otherwise
+        assumed = not (unit_tok and unit_name(unit_tok) in ("crore", "lakh"))
+    elif code != "INR" and cur_tok and len(cur_tok.strip()) == 1 and (
+        indian_grouping or (unit_tok and unit_name(unit_tok) in ("crore", "lakh"))
+    ):
+        # a single glyph (¥ $ € £) before an Indian-grouped number: a mis-mapped ₹ glyph
+        code = "INR"
+    v = _to_decimal(num)
+    if v is None:
+        return None
+    if not unit and default_unit and not cur_tok:
+        unit = default_unit
+    mult = UNIT_MULT.get(unit, Decimal(1)) if unit else Decimal(1)
+    value = v * mult
+    high = None
+    kind = _qual_kind(m.groupdict().get("qual"))
+    num2 = m.groupdict().get("num2")
+    if num2:
+        v2 = _to_decimal(num2)
+        if v2 is not None and _grouping_ok(num2):
+            high = v2 * mult
+            if high < value:  # "₹ 1,000-2,500 Cr" fine; "Rs 5 crore - 1 lakh" nonsense
+                high = None
+            else:
+                kind = "range"
+    if value == 0:
+        return None
+    # reject years and dates mis-parsed as amounts without a currency
+    if assumed and not unit:
+        return None
+    start, end = m.start("num"), m.end()
+    # extend start back to the currency/qualifier if it precedes the number
+    qs = m.start("qual") if m.groupdict().get("qual") else None
+    cs = m.start("cur") if cur_tok and m.start("cur") < m.start("num") else None
+    start = min(x for x in (qs, cs, m.start("num")) if x is not None)
+    mm = AmountMention(text=text[start:end].strip(), start=start, end=end, currency=code, value=value, high=high,
+                       kind=kind, unit=unit, raw_number=num, currency_assumed=assumed)
+    if code == "USD" and cur_tok and cur_tok.strip() in ("$",) or (cur_tok and cur_tok.lower().startswith("dollar")):
+        mm.flags.append("bare_dollar")
+    return mm
+
+
+def _attach_qualifiers(text: str, a: AmountMention) -> None:
+    window_after = text[a.end:a.end + 160]
+    window_before = text[max(0, a.start - 60):a.start]
+    # amount in words right after: "(Rupees One Crore Five Lakhs Only)"
+    wspan = scan_number_words(window_after)
+    if wspan:
+        wv = words_to_number(wspan)
+        if wv is not None and wv > 0:
+            a.words_value = wv
+            a.words_agree = abs(wv - a.value) <= max(Decimal(1), a.value * Decimal("0.0005"))
+            if not a.words_agree and a.unit is None:
+                # "Rs 52.89 (Rupees Fifty Two Crore …)" — digits missing the unit
+                for mult in (Decimal(10) ** 7, Decimal(10) ** 5, Decimal(10) ** 6):
+                    if abs(wv - a.value * mult) <= wv * Decimal("0.0005"):
+                        a.flags.append(f"words_imply_unit_x{mult}")
+                        break
+    g = GST_RX.search(window_after[:120]) or GST_RX.search(window_before[-40:])
+    if g:
+        a.gst = "incl" if g.group("incl") else "excl" if g.group("excl") else "plus"
+    p = PER_ANNUM_RE.search(window_after[:40])
+    if p:
+        tok = p.group(1).lower()
+        a.periodic = "per_month" if "month" in tok or tok.replace(" ", "").startswith("p.m") or tok == "pm" else "per_annum"
+    if a.kind == "exact" and re.search(rf"{QUAL_APPROX}\s*$", window_before, re.I):
+        a.kind = "approx"
+    if a.kind == "exact" and re.search(rf"{QUAL_OVER}\s*$", window_before, re.I):
+        a.kind = "over"
+    if a.kind == "exact" and re.search(rf"{QUAL_UPTO}\s*$", window_before, re.I):
+        a.kind = "upto"
+
+
+_NUMBER_TOKENS = set(_SMALL) - {"a", "an"} | set(_WORD_UNITS) | {"point"}
+_LEAD_TOKENS = {"rupees", "rupee", "rs", "inr", "usd", "us", "dollars", "dollar", "i", "e", "ie", "in", "words",
+                "amount", "only", "of", "eur", "euro", "euros", "aed", "dirhams"}
+
+
+def scan_number_words(text: str, max_tokens: int = 40) -> str | None:
+    """Return the run of number words at the start of ``text`` (after '(' / 'Rupees' / 'i.e.').
+
+    "(Rupees One Crores Five Lakhs Only), exclusive …" → "One Crores Five Lakhs Only".
+    """
+    toks = list(re.finditer(r"[A-Za-z]+|[\(\)\[\]:,\.\-/&]", text[:400]))
+    i = 0
+    # leading punctuation and currency words
+    while i < len(toks) and (toks[i].group(0) in "()[]:,.-/" or toks[i].group(0).lower() in _LEAD_TOKENS):
+        if toks[i].group(0).lower() == "only":
+            return None
+        i += 1
+    start = None
+    end = None
+    count = 0
+    while i < len(toks) and count < max_tokens:
+        t = toks[i].group(0)
+        tl = t.lower()
+        if tl in _NUMBER_TOKENS:
+            if start is None:
+                start = toks[i].start()
+            end = toks[i].end()
+        elif tl in ("and", "only", "&", "-", ",", "paise", "paisa") and start is not None:
+            if tl == "only":
+                end = toks[i].end()
+                break
+        elif tl in ("rupees", "rupee", "dollars", "dollar", "crore", "lakh") and start is not None:
+            end = toks[i].end()
+        else:
+            break
+        i += 1
+        count += 1
+    if start is None:
+        return None
+    return text[start:end]
+
+
+def find_unit_header(text: str) -> tuple[str | None, str | None]:
+    """Detect a unit header such as "(₹ in Lakhs)" → ("lakh", "INR")."""
+    m = UNIT_HEADER_RE.search(text or "")
+    if not m:
+        return None, None
+    unit = unit_name(m.group("unit"))
+    cur = currency_code(m.group("cur")) if m.group("cur") else None
+    return unit, cur
+
+
+def words_amounts(text: str) -> list[tuple[int, int, Decimal]]:
+    """Standalone amounts in words ("Rupees Two Hundred Crore only") without digits."""
+    out = []
+    for m in re.finditer(r"(?:Rupees|Rs\.?|INR)\s+((?:[A-Za-z]+[\s,\-]+){1,20}?(?:only|crores?|lakhs?))\b", text, re.I):
+        v = words_to_number(m.group(1))
+        if v:
+            out.append((m.start(), m.end(), v))
+    return out
+
+
+def to_inr_paise_safe(value: Decimal) -> int:
+    """Round a rupee Decimal to whole rupees (BIGINT storage)."""
+    return int(value.to_integral_value())

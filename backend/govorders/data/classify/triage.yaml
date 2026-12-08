@@ -1,0 +1,83 @@
+# Metadata triage rules (case-insensitive regular expressions).
+# Matched against "category | subject" (official, generic, skip) or
+# "category | subject | headline/description" (hint, hint_veto).
+# Order of evaluation: official -> hint (unless vetoed) -> skip -> generic -> skip.
+
+official:
+  # BSE sub-category and subject variants
+  - 'Award\W*of\W*Order\W*Receipt\W*of\W*Order'
+  - 'Bagging\W*/?\W*receiving\W+of\W+order'
+  - 'Awarding\W+of\W+order\W*\(?s?\)?\W+or\W+contract'
+  - 'Awarding\W+of\W+order\W*\(?s?\)?\W*/\W*contract'
+  - 'Bagging\W*/?\W*Receiving\W+of\W+orders?\W*/?\W*contracts?'
+  # NSE XBRL subject (Para B, sub-para 4)
+  - 'orders?\W*/?\W*contracts?\W*\(Sub-para 4-Para B\)'
+  - 'Awarding\W*/?\W*Bagging\W*/?\W*Receiving\W+of\W+order'
+
+hint:
+  - '\b(work|purchase|supply|service|repeat|export|additional|new|large|major|significant|mega|ultra.mega|domestic|international|EPC|turnkey|O&M|AMC)\s+orders?\b'
+  - '\borders?\s+(worth|of\s+(rs|inr|usd|₹|approx)|valued|aggregating|amounting|for\s+(the\s+)?(supply|execution|construction|design|installation|development|procurement|providing|setting)|from|received|wins?|inflows?\s+of)\b'
+  - '\b(receiv\w*|bag|bags|bagged|bagging|secur\w*|wins?|won|winning|grab\w*|clinch\w*|award\w*|obtain\w*|acquired)\b.{0,80}\b(orders?|contracts?|LoAs?|LOAs?|LoIs?|LOIs?|work\s+orders?|purchase\s+orders?|mandates?|projects?)\b'
+  - '\bletters?\s+of\s+(award|intent|indent|acceptance|engagement)\b'
+  - '\b(LoA|LOA|LoI|LOI|NOA|NoA|LOAs|LoAs)\b'
+  - '\b(lowest|L-?1|successful|preferred|selected)\s+bidder\b'
+  - '\bdeclared\s+(as\s+)?(the\s+)?L-?1\b'
+  - '\b(rate|framework|service|supply|EPC|O&M|AMC|turnkey|construction|transportation|maintenance)\s+contracts?\b'
+  - '\bcontracts?\s+(worth|valued|aggregating|amounting|for\s+(the\s+)?(supply|execution|construction|design|installation|development|procurement|providing|setting))\b'
+  - '\bempanel\w*\b'
+  - '\border\s+(book|inflow|intake|pipeline|position)\b'
+  - '\bpower\s+purchase\s+agreement\b|\bPPA\b|\bBESPA\b'
+  - '\b(monthly\s+business\s+update)\b'
+
+# A hint is vetoed (judicial/regulatory "orders", tax demands …).
+hint_veto:
+  - '\borders?\s+passed\b'
+  - '\b(court|tribunal|NCLT|NCLAT|DRT|SAT|Hon.?ble|bench|judgement|judgment|writ|petition)\b'
+  - '\b(show\s+cause|penalty|adjudicat\w*|ex.?parte|interim\s+order|stay\s+order|demand\s+order|assessment\s+order|tax\s+demand)\b'
+  - '\b(GST|income\s+tax|customs|excise|SEBI|RBI|IRDAI|CCI|DGFT)\s+(order|demand|notice)\b'
+  - '\b(winding\s+up|insolvency|liquidation|resolution\s+plan)\b'
+
+generic:
+  - '(^|\|\s*)Company Update / General\b'
+  - '(^|\|\s*)Others\s*(\||$)'
+  - '\bGeneral\s*-?\s*Updates?\b'
+  - '(^|\|\s*)Updates\s*$'
+  - '\bPress\s+Release\b|\bMedia\s+Release\b'
+  - '\bDisclosure\s+of\s+material\s+issue\b'
+  - '\b(Announcement|Intimation|Disclosure)\s+(under|pursuant\s+to|in\s+terms\s+of)\s+(Reg\.?|Regulation)\s*30\b'
+  - '\bRegulation\s+30\b'
+  - '\bReg\.?\s*30\b'
+  - '\bBusiness\s+Updates?\b'
+  - '\bRumou?r\s+verification\b'
+  - '\bAgreements?\b|\bMemorandum\s+of\s+Understanding\b|\bMOU\b|\bMoU\b'
+  - '\bJoint\s+Venture\b'
+  - '\bCommencement\b'
+  - '\bDiversification\b'
+
+skip:
+  - '\bAnalysts?\s*/?\s*(Institutional\s+)?Investors?\s+Meet\b|\bInvestor\s+Meet\b|\bCon\.?\s*Call\b|\bEarnings\s+Call\b|\bConference\s+Call\b'
+  - '\bPostal\s+Ballot\b|\bAGM\b|\bEGM\b|\bShareholders?\s+meetings?\b|\bCourt\s+Convened\b|\bScrutini[sz]er'
+  - '\bNewspaper\s+Publication\b|\bNewspaper\b'
+  - '\bInsider\s+Trading\b|\bSAST\b|\bTakeover\b|\bPIT\b|\bTrading\s+Window\b'
+  - '\bChange\s+in\s+(Management|Directorate|Directors?)\b|\bKey\s+Managerial\b|\bKMP\b|\bCessation\b|\bResignation\b|\bAppointment\b|\bDemise\b'
+  - '\bBoard\s+Meeting\b|\bOutcome\s+without\s+intimation\b|\bCommittee\s+Meeting\b'
+  - '\bInvestor\s+Presentation\b'
+  - '\bAllotment\b|\bESOP|\bESOS|\bESPS\b|\bStock\s+Options?\b|\bWarrants\b|\bPreferential\s+Issue\b|\bRights\s+Issue\b|\bQIP\b|\bIssue\s+of\s+Securities\b|\bAlteration\s+of\s+Capital\b|\bFund\s+Raising\b'
+  - '\bCredit\s+Rating\b|\bESG\s+(Rating|Score)\b'
+  - '\bBuy\s*-?\s*Back\b|\bOpen\s+Offer\b|\bDelisting\b'
+  - '\bAnnual\s+Report\b|\bReg\.\s*34\b|\bReg\.\s*57\b|\bReg\.?\s*74\s*\(5\)|\bCertificate\s+under\b|\bInterest\s+payment\b|\bCommercial\s+Paper\b|\bNCDs?\b|\bDebentures?\b'
+  - '\b(Financial\s+)?Results?\b|\bLimited\s+Review\b|\bMachine.Readable\b'
+  - '\bBook\s+Closure\b|\bRecord\s+Date\b|\bDividend\b|\bSub-division\b|\bStock\s+Split\b|\bBonus\b|\bConversion\s+of\s+Securities\b'
+  - '\bDeclaration\s+of\s+NAV\b|\bNAV\b'
+  - '\bScheme\s+of\s+Arrangement\b|\bAmalgamation\b|\bMerger\b|\bDemerger\b|\bAmendments?\s+to\s+(the\s+)?(Memorandum|MOA|AOA|Articles)\b'
+  - '\bCommittee\s+of\s+Creditors\b|\bCIRP\b|\bInsolvency\b|\bLiquidation\b'
+  - '\bShareholding\s+Pattern\b|\bStatement\s+of\s+Deviation\b|\bSecretarial\s+Compliance\b|\bCorporate\s+Governance\b|\bRelated\s+Party\s+Transactions?\b'
+  - '\bLoss\s+of\s+Share\s+Certificate|\bDuplicate\s+Share\b|\bDemat\b|\bRegistered\s+Office\b|\bCorporate\s+Office\b|\bName\s+(and|&)\s+Symbol\b|\bChange\s+of\s+Name\b'
+  - '\bAction\(?s?\)?\s+taken\s+or\s+orders\s+passed\b|\bActions\s+initiated\b|\bPendency\s+of\s+(any\s+)?litigation|\bLitigation\b'
+  - '\bClarification\s+sought\b|\bPrice\s+Movement\b|\bVolume\s+Movement\b|\bSpurt\s+in\b|\bClarification\s*-\s*Financial\b'
+  - '\bStrikes?\s*/?\s*Lockouts?\b|\bDisruption\s+of\s+operations\b|\bFraud\b|\bDefaults?\s+on\s+payment\b'
+  - '\bAcquisition\b|\bSale\s+or\s+disposal\b|\bIncorporation\s+of\b|\bStrike\s+Off\b|\bRestructuring\b'
+  - '\bGiving\s+(of\s+)?guarantees?\b|\bCorporate\s+Guarantee\b|\bPledge\b|\bEncumbrance\b'
+  - '\bTranscript\b|\bAudio\s+Recording\b|\bVideo\s+Recording\b|\bWeb\s*link\b|\bPlant\s+Visit\b'
+  - '\bNew\s+Listing\b|\bListing\s+Approval\b|\bTrading\s+Approval\b'
+  - '\bUnclaimed\s+Dividend\b|\bIEPF\b|\bTransfer\s+Requests?\b|\bPhysical\s+Shares\b'
