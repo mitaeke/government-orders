@@ -39,8 +39,19 @@ testpaths = ["tests"]
 addopts = "-q"
 
 [tool.ruff]
-line-length = 110
+line-length = 120
 target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "PIE", "PLE", "RUF"]
+# ₹, en dashes and curly quotes are legitimate in this domain's patterns and messages
+ignore = ["RUF001", "RUF002", "RUF003", "SIM108", "RUF012", "RUF005", "B008"]
+
+[tool.ruff.lint.per-file-ignores]
+# pattern tables: long regular expressions read better unwrapped
+"govorders/pipeline/**/*.py" = ["E501"]
+"tests/*.py" = ["E501"]
+"govorders/sources/nse.py" = ["E501"]
 
 [dependency-groups]
 dev = [

@@ -38,7 +38,7 @@ fields:
       - '^(name of )?(the )?(client|customer|employer|buyer|purchaser|awarder|counter ?party|principal)( s)?( name)?$'
       - '\bname of (the )?(client|customer|employer|buyer|purchaser|counter ?party|principal|party|department|organisation|organization)\b'
       - '\b(order|contract|loa|loi|work order|purchase order|po)s? (received|awarded|issued|placed) (from|by)\b'
-      - '\b(awarded|issued|received|placed) by\b'
+      - '^(?:order |contract |work order |purchase order |loa |loi |po )?s?\s?(?:awarded|issued|received|placed|given) (?:by|from)\b'
       - '^(received )?from$'
       - '\bcounter ?party\b'
       # wrong template used (acquisition annexure) — weaker evidence

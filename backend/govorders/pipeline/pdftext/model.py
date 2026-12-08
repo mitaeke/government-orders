@@ -12,6 +12,7 @@ class Segment:
     text: str
     x0: float
     x1: float
+    after_bar: bool = False  # split off a '|' (OCR'd table border): x position is estimated
 
 
 @dataclass
@@ -25,6 +26,7 @@ class Line:
     size: float
     segments: list[Segment] = field(default_factory=list)
     in_table: bool = False
+    in_kv: bool = False  # consumed as a label/value row (not prose)
 
     @property
     def bbox(self) -> tuple[float, float, float, float]:
@@ -73,9 +75,11 @@ class PageText:
 class DocText:
     pages: list[PageText]
     kv: list[KeyValue]
-    narrative: str  # normalised reading-order text, table regions rendered as "label: value"
+    narrative: str  # normalised reading-order text, table regions rendered as "a | b" rows
     full_text: str  # normalised text of all lines (for hashing / containment / search)
     n_pages: int
+    prose: str = ""  # narrative without tables and label/value rows (for narrative patterns)
+    bands: dict[str, tuple[float, float | None]] = field(default_factory=dict)  # value-band legend (₹ Cr)
     encrypted: bool = False
     error: str | None = None
     cid_map: dict[str, str] = field(default_factory=dict)

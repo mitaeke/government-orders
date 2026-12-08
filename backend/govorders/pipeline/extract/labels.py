@@ -72,8 +72,13 @@ def match_label(label: str) -> LabelMatch | None:
                 return LabelMatch(spec.name, score, f"rule:{rx.pattern}")
     best: LabelMatch | None = None
     for spec in lexicon():
+        if spec.name == "ignore":
+            continue
         for v in spec.variants:
-            s = fuzz.token_set_ratio(f, v) / 100.0
+            # token_sort (not token_set): a fragment of a long label must not score 100
+            if len(f) < 0.6 * len(v):
+                continue
+            s = fuzz.token_sort_ratio(f, v) / 100.0
             if s >= 0.86 and (best is None or s > best.score):
                 best = LabelMatch(spec.name, s, f"fuzzy:{v}")
     return best
@@ -88,6 +93,12 @@ _LABEL_STARTS: tuple[str, ...] = (
     "date of", "scope of", "period of", "duration", "consideration", "customer", "client", "awarded by",
     "name of the project", "name of work", "description", "location", "execution period", "completion period",
 )
+
+
+def is_label_prefix(text: str) -> bool:
+    """Strict: does ``text`` begin with one of the common annexure label openings?"""
+    f = fold_label(text)
+    return bool(f) and f.startswith(_LABEL_STARTS)
 
 
 def is_label_start(text: str) -> bool:

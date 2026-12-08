@@ -26,9 +26,9 @@ def sniff_ext(content: bytes, content_type: str = "", url: str = "") -> str:
     if head[:2] == b"PK":
         return "zip"
     low = head.lower()
-    if low.startswith(b"<?xml") or low.startswith(b"<xbrl") or b"<xbrli:xbrl" in low:
+    if low.startswith((b"<?xml", b"<xbrl")) or b"<xbrli:xbrl" in low:
         return "xml"
-    if low.startswith(b"<!doctype html") or low.startswith(b"<html") or b"<html" in low[:300]:
+    if low.startswith((b"<!doctype html", b"<html")) or b"<html" in low[:300]:
         return "html"
     if head[:4] in (b"\xd0\xcf\x11\xe0",):
         return "ole"  # legacy .doc/.xls

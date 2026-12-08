@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import re
 import statistics
 from collections.abc import Iterable
@@ -46,7 +47,7 @@ def build_lines(words: list[dict], page_no: int) -> list[Line]:
         gap_limit = max(7.0, 1.15 * size)
         segs: list[Segment] = []
         cur: list[dict] = [row[0]]
-        for prev, w in zip(row, row[1:]):
+        for prev, w in itertools.pairwise(row):
             if w["x0"] - prev["x1"] > gap_limit:
                 segs.append(_segment(cur))
                 cur = [w]
@@ -121,6 +122,15 @@ def table_kv(table: Table, match_label=None) -> list[KeyValue]:
     if ncols < 2:
         return []
     rows = [r + [""] * (ncols - len(r)) for r in rows]
+    # drop columns that are empty in (nearly) every row: spanning-cell artefacts, a header-only
+    # "Sr. No." column split off from the serial column
+    fill = [sum(1 for r in rows if r[ci]) for ci in range(ncols)]
+    keep = [ci for ci in range(ncols) if fill[ci] and (fill[ci] > 2 or fill[ci] > 0.2 * len(rows) or ncols <= 2)]
+    if len(keep) < ncols:
+        rows = [[r[ci] for ci in keep] for r in rows]
+        ncols = len(keep)
+    if ncols < 2:
+        return []
 
     first = [r[0] for r in rows if r[0]]
     serial_col = bool(first) and sum(is_serial(x) or x.lower() in ("s.no", "s. no.", "sl. no.", "sr. no.", "s no", "sl no", "sr no", "no.") for x in first) >= max(1, int(0.6 * len(first)))
@@ -131,7 +141,20 @@ def table_kv(table: Table, match_label=None) -> list[KeyValue]:
     h_hits = sum(1 for c in header[label_idx:] if c and match_label(c))
     v_hits = sum(1 for r in rows if r[label_idx] and match_label(r[label_idx]))
     if h_hits >= 2 and h_hits > v_hits and len(rows) >= 2:
-        records = [r for r in rows[1:] if any(r[label_idx:])]
+        records: list[list[str]] = []
+        for r in rows[1:]:
+            cells = r[label_idx:]
+            if not any(cells):
+                continue
+            filled = sum(1 for c in cells if c)
+            # a row continuing the previous record (cells wrapped into a second ruled row)
+            if records and not cells[0] and filled <= max(1, len(cells) // 2):
+                prev = records[-1]
+                for ci in range(label_idx, ncols):
+                    if r[ci]:
+                        prev[ci] = (prev[ci] + " " + r[ci]).strip()
+                continue
+            records.append(list(r))
         out = []
         for ci in range(label_idx, ncols):
             lab = header[ci]
@@ -176,7 +199,7 @@ def table_kv(table: Table, match_label=None) -> list[KeyValue]:
         if not label and out:
             # continuation row (cell split across a page break or merged rows)
             prev = out[-1]
-            prev.values = [(a + " " + b).strip() for a, b in zip(prev.values + [""] * len(values), values)]
+            prev.values = [(a + " " + b).strip() for a, b in zip(prev.values + [""] * len(values), values, strict=False)]
             continue
         out.append(KeyValue(label=label, values=list(values), page=table.page, serial=serial, source=table.source,
                             bbox=table.bbox))
@@ -184,24 +207,144 @@ def table_kv(table: Table, match_label=None) -> list[KeyValue]:
 
 
 INLINE_KV_RE = re.compile(
-    r"^\s*(?:[\-•*«»·o>]\s*|\(?[a-z0-9ivx]{1,4}[\.\)]\s*)?(?P<label>[A-Za-z][^:|]{3,140}?)\s*(?::|\||-\s|–)\s*(?P<value>\S.*)$"
+    r"^\s*(?:[\-•*«»·o>]\s*|\(?[a-z0-9ivx]{1,4}[\.\)]\s*)?(?P<label>[A-Za-z][^:|]{3,330}?)\s*(?:[:|]|;?\s+[-–]\s*|;\s*-\s*)\s*(?P<value>\S.*)$",
+    re.S,
+)
+ITEM_START_RE = re.compile(r"^\s*(?:[\-•*«»·>]\s+|\(?(?:[a-z]|[ivx]{1,4}|\d{1,2})[\.\)]\s*)[A-Za-z]")
+_NOT_A_LABEL_RE = re.compile(r"^(?:we|our|the\s+company|this|pursuant|dear|kindly|please|thanking|yours|issued\s+by|cin\b)", re.I)
+_STOP_LINE_RE = re.compile(r"^\s*(?:yours\s+(?:faithfully|truly|sincerely)|thanking\s+you|for\s+and\s+on\s+behalf|for\s+[A-Z].*limited|place\s*:|date\s*:|encl)", re.I)
+
+
+def inline_kv(lines: list[Line], match_label, is_label_start) -> list[KeyValue]:
+    """'Name of the entity awarding the order: Delhi Metro Rail Corporation Limited' items.
+
+    An item starts at a line with a serial/bullet marker and runs over the following lines that
+    are set at normal line spacing (labels and values often wrap); a line without a marker is an
+    item on its own.  The label is the text before the first separator (':', '|', ' - ').
+    """
+    items: list[list[Line]] = []
+    cur: list[Line] | None = None
+    for ln in lines:
+        if ln.in_table or ln.in_kv:
+            if cur:
+                items.append(cur)
+                cur = None
+            continue
+        if ITEM_START_RE.match(ln.text):
+            if cur:
+                items.append(cur)
+            cur = [ln]
+            continue
+        if cur and not _STOP_LINE_RE.match(ln.text) and ln.page == cur[-1].page \
+                and (ln.top - cur[-1].bottom) < 1.2 * max(ln.size, 6.0) and len(cur) < 12:
+            cur.append(ln)
+            continue
+        if cur:
+            items.append(cur)
+            cur = None
+        items.append([ln])
+    if cur:
+        items.append(cur)
+    out: list[KeyValue] = []
+    for item in items:
+        text = " ".join(x.text for x in item)
+        m = INLINE_KV_RE.match(text)
+        if not m:
+            continue
+        first = item[0]
+        if len(first.segments) > 1:
+            # the label must end inside the segment where it starts; otherwise label and value sit in
+            # separate columns (a two-column layout, read by text_kv)
+            pos, seg_end = 0, None
+            for sg in first.segments:
+                end_pos = pos + len(sg.text)
+                if pos <= m.start("label") <= end_pos:
+                    seg_end = end_pos
+                    break
+                pos = end_pos + 1
+            if seg_end is None or m.end("label") > seg_end + 2:
+                continue
+        lab = re.sub(r"\s+", " ", m.group("label")).strip(" ;")
+        if _NOT_A_LABEL_RE.match(lab) or re.fullmatch(r"(?i)date|dated|place|ref(?:erence)?\.?(?:\s*no\.?)?", lab):
+            continue
+        lm = match_label(lab)
+        if not lm or lm.score < 0.99 or not is_label_start(lab):
+            continue
+        for x in item:
+            x.in_kv = True
+        out.append(KeyValue(label=lab, values=[re.sub(r"\s+", " ", m.group("value")).strip()], page=item[0].page,
+                            source="inline"))
+    return out
+
+
+def merged_rows(raw_rows: list[list[str | None]]) -> bool:
+    """A ruled table whose rows were not all separated by rules: one cell holds the lines of two
+    or more rows ("c.\nd." serials, two label openings in one label cell).  Such tables are read
+    line by line (as a whitespace-aligned annexure) instead of cell by cell."""
+    for r in raw_rows:
+        for c in r:
+            if c and len(c) > 200 and len({re.sub(r"\s+", " ", m.group(1).lower()) for m in _LABEL_OPENING_ANY_RE.finditer(c)}) >= 3:
+                return True  # all labels in one cell
+            if not c or "\n" not in c:
+                continue
+            parts = [p.strip() for p in c.split("\n") if p.strip()]
+            if len(parts) >= 2 and all(is_serial(p) for p in parts):
+                return True
+            openings = {m.group(1).lower() for p in parts if (m := _LABEL_OPENING_RE.match(p))}
+            if len(openings) >= 2:
+                return True
+    return False
+
+
+_LABEL_OPENING_ANY_RE = re.compile(
+    r"\b(name\s+of\s+(?:the\s+)?(?:entity|company)|significant\s+terms|whether\s+(?:the\s+)?order|time\s+period|"
+    r"broad\s+consideration|nature\s+of\s+(?:the\s+)?(?:order|contract))", re.I)
+# Openings that only ever begin an annexure label (never occur inside a wrapped one).
+_LABEL_OPENING_RE = re.compile(
+    r"^(?:[a-z0-9]{1,3}[.)]\s*)?(name of (?:the )?(?:entity|company)|significant terms|whether (?:the )?order|whether domestic|"
+    r"whether (?:the )?promoter|time period|broad consideration|nature of (?:the )?(?:order|contract))",
+    re.I,
 )
 
 
-def inline_kv(lines: list[Line], match_label) -> list[KeyValue]:
-    """'Name of the entity awarding the order: Delhi Metro Rail Corporation Limited' lines."""
-    out: list[KeyValue] = []
-    for ln in lines:
-        if ln.in_table:
-            continue
-        m = INLINE_KV_RE.match(ln.text)
-        if not m:
-            continue
-        lab = m.group("label").strip()
-        lm = match_label(lab)
-        if not lm or lm.score < 0.99 or len(lab) > 150:
-            continue
-        out.append(KeyValue(label=lab, values=[m.group("value").strip()], page=ln.page, source="inline"))
+# ---------------------------------------------------------------------------------------------
+# Value-band legends ("Classification | Significant | Large …" / "Value in ₹ Cr | 1,000 to 2,500 …")
+# ---------------------------------------------------------------------------------------------
+
+BAND_NAME_RE = re.compile(r"^(significant|large|major|mega|ultra[\s-]?mega|small|medium|big|jumbo|marquee)\b", re.I)
+_BAND_RANGE_RE = re.compile(
+    r"^(?:(?:₹|rs\.?|inr)\s*)?(?P<lo>[\d,]+(?:\.\d+)?)\s*(?:to|-|–)\s*(?P<hi>[\d,]+(?:\.\d+)?)$|"
+    r"^(?:>|above|more\s+than|over)\s*(?P<over>[\d,]+(?:\.\d+)?)$|^(?:<|below|less\s+than|up\s*to)\s*(?P<under>[\d,]+(?:\.\d+)?)$",
+    re.I,
+)
+
+
+def band_legend(table: Table) -> dict[str, tuple[float, float | None]] | None:
+    """Recognise a value-band legend table; returns {band: (min_cr, max_cr|None)} or None."""
+    rows = [[_clean_cell(c) for c in r] for r in table.rows]
+    names_row = ranges_row = None
+    for r in rows:
+        vals = [c for c in r if c]
+        if sum(1 for c in vals if BAND_NAME_RE.match(c)) >= 3:
+            names_row = [c for c in vals if BAND_NAME_RE.match(c)]
+        elif sum(1 for c in vals if _BAND_RANGE_RE.match(c)) >= 3:
+            ranges_row = [c for c in vals if _BAND_RANGE_RE.match(c)]
+    if not names_row or not ranges_row or len(names_row) != len(ranges_row):
+        return None
+    out: dict[str, tuple[float, float | None]] = {}
+    for name, rng in zip(names_row, ranges_row, strict=True):
+        m = _BAND_RANGE_RE.match(rng)
+
+        def num(g: str, m: re.Match = m) -> float:
+            return float(m.group(g).replace(",", ""))
+
+        key = name.lower().replace(" ", "-")
+        if m.group("lo"):
+            out[key] = (num("lo"), num("hi"))
+        elif m.group("over"):
+            out[key] = (num("over"), None)
+        else:
+            out[key] = (0.0, num("under"))
     return out
 
 
@@ -216,31 +359,66 @@ def _split_bars(segs: list[Segment]) -> list[Segment]:
         if "|" not in sg.text:
             out.append(sg)
             continue
-        parts = [p.strip() for p in sg.text.split("|")]
         width = max(1.0, sg.x1 - sg.x0)
         n = max(1, len(sg.text))
         pos = 0
-        for p_raw in sg.text.split("|"):
+        for k, p_raw in enumerate(sg.text.split("|")):
             p = p_raw.strip()
             if p:
                 x0 = sg.x0 + width * (pos / n)
-                out.append(Segment(text=p, x0=x0, x1=x0 + width * (len(p_raw) / n)))
+                out.append(Segment(text=p, x0=x0, x1=x0 + width * (len(p_raw) / n), after_bar=k > 0))
             pos += len(p_raw) + 1
-        del parts
     return out
 
 
-def text_kv(lines: list[Line], is_label_start) -> list[KeyValue]:
+def _split_straddling(segs: list[Segment], boundary: float) -> list[Segment]:
+    """A segment that crosses the value-column boundary holds the end of the label and the
+    start of the value (words set close together): split it at the boundary by word position."""
+    out: list[Segment] = []
+    for sg in segs:
+        if not (sg.x0 < boundary - 6 < boundary + 6 < sg.x1) or " " not in sg.text:
+            out.append(sg)
+            continue
+        words = sg.text.split(" ")
+        width = sg.x1 - sg.x0
+        n = len(sg.text)
+        pos = 0
+        left: list[str] = []
+        right: list[str] = []
+        for w in words:
+            x = sg.x0 + width * (pos / n)
+            (right if x >= boundary - 2 else left).append(w)
+            pos += len(w) + 1
+        if left:
+            out.append(Segment(text=" ".join(left), x0=sg.x0, x1=boundary - 1))
+        if right:
+            out.append(Segment(text=" ".join(right), x0=boundary, x1=sg.x1, after_bar=True))
+    return out
+
+
+ANNEXURE_START_RE = re.compile(r"^\s*(?:annexure|annex|schedule|enclosure)\b|^\s*(?:s\.?\s*no|sr\.?\s*no|sl\.?\s*no)\.?\b.*\b(?:particulars|details)\b", re.I)
+CORE_FIELDS = {"awarder", "consideration", "nature", "period", "domestic_intl", "terms"}
+
+
+def text_kv(lines: list[Line], is_label_start, match_label=None) -> list[KeyValue]:
     """Find label/value rows in lines that are not inside ruled tables.
 
     ``is_label_start(text) -> bool`` says whether a text begins a known annexure label
     (from the label lexicon).  The value column boundary is learnt from the lines where a
     known label is followed by a value segment; continuation lines are assigned to the
-    label or value column by their x position.
+    label or value column by their x position.  When the document has an "Annexure" heading
+    only lines after it are considered; the block must yield at least two core fields.
     """
-    cand = [ln for ln in lines if not ln.in_table]
+    if match_label is None:
+        from govorders.pipeline.extract.labels import match_label as _ml
+
+        match_label = _ml
+    cand = [ln for ln in lines if not ln.in_table and not ln.in_kv]
     if not cand:
         return []
+    starts = [i for i, ln in enumerate(cand) if ANNEXURE_START_RE.match(ln.text)]
+    if starts:
+        cand = cand[starts[0]:]
     # 1. learn the value-column x from rows "label   value"
     value_x: list[float] = []
     for ln in cand:
@@ -248,7 +426,7 @@ def text_kv(lines: list[Line], is_label_start) -> list[KeyValue]:
         if len(segs) < 2:
             continue
         i0 = 1 if is_serial(segs[0].text) and len(segs) >= 3 else 0
-        if is_label_start(segs[i0].text):
+        if is_label_start(segs[i0].text) and not _NOT_A_LABEL_RE.match(segs[i0].text):
             value_x.append(segs[i0 + 1].x0)
     if len(value_x) < 2:
         return []
@@ -256,23 +434,25 @@ def text_kv(lines: list[Line], is_label_start) -> list[KeyValue]:
     label_x_min = min(ln.segments[0].x0 for ln in cand)
 
     out: list[KeyValue] = []
+    used: list[list[Line]] = []
     cur: KeyValue | None = None
     started = False
     for ln in cand:
-        segs = _split_bars(ln.segments)
+        segs = _split_straddling(_split_bars(ln.segments), boundary)
         serial = ""
         if segs and is_serial(segs[0].text) and segs[0].x1 < boundary:
             serial = segs[0].text
             segs = segs[1:]
-        label_parts = [s.text for s in segs if s.x0 < boundary]
-        value_parts = [s.text for s in segs if s.x0 >= boundary]
+        label_parts = [s.text for s in segs if not (s.x0 >= boundary or (s.after_bar and s.x0 >= boundary - 45))]
+        value_parts = [s.text for s in segs if s.x0 >= boundary or (s.after_bar and s.x0 >= boundary - 45)]
         label = " ".join(label_parts).strip()
         value = " ".join(value_parts).strip()
-        starts_label = bool(label) and (bool(serial) or is_label_start(label))
+        starts_label = bool(label) and not _NOT_A_LABEL_RE.match(label) and (bool(serial) or is_label_start(label))
         if starts_label:
             started = True
             cur = KeyValue(label=label, values=[value], page=ln.page, serial=serial, source="text")
             out.append(cur)
+            used.append([ln])
             continue
         if not started or cur is None:
             continue
@@ -284,4 +464,12 @@ def text_kv(lines: list[Line], is_label_start) -> list[KeyValue]:
             cur.label = (cur.label + " " + label).strip()
         if value:
             cur.values[0] = (cur.values[0] + " " + value).strip()
-    return [kv for kv in out if kv.label]
+        used[-1].append(ln)
+    keep = [(kv, ls) for kv, ls in zip(out, used, strict=True) if kv.label]
+    fields = {m.field for kv, _ in keep if (m := match_label(kv.label))}
+    if len(fields & CORE_FIELDS) < 2:
+        return []
+    for _, ls in keep:
+        for ln in ls:
+            ln.in_kv = True
+    return [kv for kv, _ in keep]

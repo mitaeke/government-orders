@@ -41,7 +41,9 @@ class Settings(BaseSettings):
     enable_nse_api: bool = False
 
     # Classification
-    govt_threshold_pct: float = Field(default=24.0, description="Govt shareholding at or above which an awarder is GOVT_LINKED.")
+    govt_threshold_pct: float = Field(
+        default=24.0, description="Govt shareholding at or above which an awarder is GOVT_LINKED."
+    )
     include_financial_investors: bool = False
 
     # Text extraction

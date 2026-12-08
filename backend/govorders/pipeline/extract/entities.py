@@ -45,12 +45,19 @@ UNDISCLOSED_RE = re.compile(
 )
 
 GOVT_HINT_RE = re.compile(
-    r"\b(government|govt\.?|ministry|ministries|department|psu|psus|public\s+sector|maharatna|navratna|miniratna|"
+    r"\b(government|govt\.?|ministry|ministries|psu|psus|public\s+sector|maharatna|navratna|miniratna|"
     r"cpse|cpses|central\s+public|state[\s-]owned|state\s+government|central\s+government|government\s+of\s+india|"
-    r"goi|union\s+of\s+india|statutory|municipal|corporation\s+of|nigam|board|authority|railways?|defence|"
+    r"goi|union\s+of\s+india|statutory|municipal|corporation\s+of|nigam|railways?|defence|"
     r"indian\s+army|indian\s+navy|indian\s+air\s+force|armed\s+forces|police|commissionerate|"
     r"public\s+undertaking|government\s+undertaking|govt\.?\s+undertaking|government\s+enterprise|"
     r"psu\s+bank|public\s+sector\s+bank|sovereign|state\s+utility|discom|transco|genco|power\s+utilit)\w*\b",
+    re.I,
+)
+# Weak hints ("Department", "Board", "Authority") count only when the name is not a company name.
+GOVT_WEAK_HINT_RE = re.compile(r"\b(department|board|authority|directorate|commission|council|mandal|samiti|parishad)\b", re.I)
+COMPANY_SUFFIX_RE = re.compile(
+    r"\b(limited|ltd\.?|pvt\.?|private|llp|inc\.?|llc|plc|gmbh|ag|s\.?a\.?|b\.?v\.?|pte|fze|fzco|w\.?l\.?l\.?|"
+    r"corporation|corp\.?|company|co\.|bank|industries|enterprises)\b",
     re.I,
 )
 PRIVATE_HINT_RE = re.compile(
@@ -122,19 +129,43 @@ def clean_entity(text: str) -> str:
     return t.strip(" .,:;-–\"'")
 
 
+ACRONYM_PAREN_RE = re.compile(r"^\s*\(\s*([A-Z][A-Za-z0-9&.\-]{1,14})\s*\)")
+DESCRIPTIVE_RE = re.compile(
+    r"(enterprise|undertaking|company|psu|government|govt|ministry|corporation|subsidiary|maharatna|navratna|miniratna|"
+    r"entity|organisation|organization|body|authority|unit|public sector|state|central|jv|joint venture|owned)",
+    re.I,
+)
+
+
 def _cut(text: str, start: int) -> tuple[str, int, str]:
-    """Cut an entity span starting at ``start``; returns (span, end, appositive)."""
+    """Cut an entity span starting at ``start``; returns (span, end, appositive).
+
+    A following acronym in brackets ("… Ltd (BIAL)") stays part of the name; a descriptive
+    bracket or comma appositive ("(A wholly owned subsidiary of REC Limited)", ", a Government
+    of India Enterprise") is returned separately as a class hint.
+    """
     rest = text[start:start + 260]
     m = BOUNDARY.search(rest)
     end = start + (m.start() if m else len(rest))
     span = text[start:end]
     appositive = ""
-    if m and m.group(0).strip().startswith(","):
+    if m and m.group(0).strip().startswith("("):
+        am = ACRONYM_PAREN_RE.match(text[end:end + 20])
+        if am:
+            span = span + " (" + am.group(1) + ")"
+            end = end + am.end()
+            after = text[end:end + 200]
+            dm = re.match(r"\s*\(([^()]{3,150})\)", after)
+            if dm and DESCRIPTIVE_RE.search(dm.group(1)):
+                appositive = dm.group(1)
+        else:
+            dm = re.match(r"\s*\(([^()]{3,150})\)", text[end:end + 200])
+            if dm and DESCRIPTIVE_RE.search(dm.group(1)):
+                appositive = dm.group(1)
+    elif m and m.group(0).strip().startswith(","):
         tail = text[end + 1:end + 160]
         am = re.match(r"\s*((?:a|an|the)\s+[^,.;()]{3,120}?)(?:,|\.|;|\(|\s+for\s|\s+worth\s|$)", tail, re.I)
-        if am and re.search(r"(enterprise|undertaking|company|psu|government|ministry|corporation|subsidiary|"
-                            r"maharatna|navratna|miniratna|entity|organisation|organization|body|authority|unit|"
-                            r"public sector|state|central|jv|joint venture)", am.group(1), re.I):
+        if am and DESCRIPTIVE_RE.search(am.group(1)):
             appositive = am.group(1)
     return span, end, appositive
 
@@ -159,18 +190,34 @@ ACTIVE_RE = re.compile(
 )
 
 
+_ABBREV_RE = re.compile(
+    r"\b(?:Rs|No|Nos|Ltd|Pvt|Co|Crs?|approx|Approx|Mr|Ms|Mrs|Dr|St|Govt|Dept|viz|Sr|Jr|Inc|Corp|Bros|Engg|Intl|Admn|"
+    r"Dy|Asst|Addl|Jt|Exe|Div|Dist|Hon|Ld|w\.e\.f|i\.e|e\.g|etc|U\.S|U\.K|M/s|Messrs|Smt|Shri)\.")
+
+
+def _mask_abbrev_periods(text: str) -> str:
+    """Replace periods that do not end a sentence ("Rs. 320 Crs.", "₹767.54", "Pvt. Ltd.") with '·'
+    (same length, so match positions map back to the original text)."""
+    t = re.sub(r"(?<=\d)\.(?=\d)", "·", text)
+    t = _ABBREV_RE.sub(lambda m: m.group(0)[:-1] + "·", t)
+    t = re.sub(r"\b([A-Z])\.(?=\s?[A-Z]\.)", r"\1·", t)  # initials "H.G. Infra", "L.T."
+    t = re.sub(r"(?<=\b[A-Z])\.(?=\s?[A-Z][a-z])", "·", t)
+    return t
+
+
 def find_awarders(text: str) -> list[EntityMention]:
     out: list[EntityMention] = []
     if not text:
         return out
+    masked = _mask_abbrev_periods(text)
     for name, rx in TRIGGERS:
-        for m in rx.finditer(text):
+        for m in rx.finditer(masked):
             span, end, appo = _cut(text, m.end())
             ent = clean_entity(span)
             if _plausible_entity(ent):
                 out.append(EntityMention(ent, m.end(), end, name, appo, _sentence(text, m.start())))
-    for m in ACTIVE_RE.finditer(text):
-        raw = m.group("ent")
+    for m in ACTIVE_RE.finditer(masked):
+        raw = text[m.start("ent"):m.end("ent")]
         # keep the tail after the last sentence/clause start
         raw = re.split(r"(?:\.\s|;|\bthat\b|\bwhich\b|\bthe\s+company\b)", raw, flags=re.I)[-1]
         ent = clean_entity(raw)
@@ -194,6 +241,18 @@ _STOP_ENTITIES = re.compile(
 )
 
 
+_LABEL_WORDS_RE = re.compile(
+    r"\b(?:domestic\s*/\s*international|nature\s+of|whether|significant\s+terms|broad\s+consideration|time\s+period|"
+    r"name\s+of\s+the\s+entity|particulars|annexure)\b|\|",
+    re.I,
+)
+_MONTH_RE = re.compile(
+    r"\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|"
+    r"nov(?:ember)?|dec(?:ember)?)\b\.?\s*(?:\d|,)|\b\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)",
+    re.I,
+)
+
+
 def _plausible_entity(ent: str) -> bool:
     if not ent or len(ent) < 2 or len(ent) > 160:
         return False
@@ -201,10 +260,63 @@ def _plausible_entity(ent: str) -> bool:
         return False
     if not re.search(r"[A-Za-z]{2}", ent):
         return False
+    if _LABEL_WORDS_RE.search(ent) or _MONTH_RE.search(ent) or re.search(r"\bdate\b|\bCIN\b|\bL\d{5}[A-Z]{2}", ent, re.I):
+        return False
     words = ent.split()
     if len(words) > 22:
         return False
-    return True
+    if len(words) == 1 and ent[:1].islower():
+        return False  # "material", "regulatory"
+    # "the authority", "the said party": no proper token and not a generic descriptor
+    return is_generic_descriptor(ent) or any(_is_proper_token(w) for w in words)
+
+
+# ---------------------------------------------------------------------------------------------
+# Generic descriptors ("a leading EPC company") vs names
+# ---------------------------------------------------------------------------------------------
+
+_DETERMINER_START_RE = re.compile(
+    r"^(?:a|an|one\s+of(?:\s+(?:the|its|our|india'?s|india’s))?|some|two|three|several|multiple|various|certain|"
+    r"(?:india|india'?s|india’s)\s+(?:leading|largest|top|biggest|premier|major)|leading|reputed|reputable|renowned|"
+    r"prominent|esteemed|prestigious|marquee|well[\s-]known|top|large|major|big|premier|existing|repeat|new|"
+    r"another|other)\b",
+    re.I,
+)
+GENERIC_WORDS = {
+    "entity", "entities", "company", "companies", "client", "clients", "customer", "customers", "party", "parties",
+    "player", "players", "firm", "firms", "group", "organisation", "organization", "corporate", "corporates",
+    "contractor", "contractors", "developer", "developers", "manufacturer", "manufacturers", "oem", "oems",
+    "epc", "ipp", "ipps", "mnc", "psu", "psus", "cpse", "fmcg", "it", "ites", "ndt", "bfsi", "o&m", "t&d",
+    "private", "public", "sector", "domestic", "international", "overseas", "foreign", "global", "multinational",
+    "listed", "unlisted", "indian", "india", "leading", "reputed", "renowned", "prominent", "large", "major",
+    "maharatna", "navratna", "miniratna", "intermittent", "independent", "power", "producer", "producers",
+    "provider", "providers", "service", "services", "industry", "industries", "business", "house", "conglomerate",
+    "infrastructure", "construction", "government", "govt", "undertaking", "enterprise", "body", "agency",
+    "and", "of", "the", "a", "an", "in", "for", "&", "/", "-", "based", "middle", "east", "eastern", "gulf",
+}
+
+
+def _is_proper_token(w: str) -> bool:
+    t = w.strip("()[],.;:'\"’")
+    if not t or not t[0].isalpha():
+        return False
+    if t.lower() in GENERIC_WORDS:
+        return False
+    return t[0].isupper()
+
+
+def is_generic_descriptor(name: str) -> bool:
+    """True for descriptions that do not identify the awarder: 'Private Entity', 'EPC Company',
+    'a leading renewable energy player', 'one of the Maharatna Companies'."""
+    t = re.sub(r"\s+", " ", (name or "")).strip(" .,:;-–\"'")
+    t = re.sub(r"\bo\s+f\b", "of", t)  # OCR letter spacing "one o f"
+    if not t:
+        return False
+    if _DETERMINER_START_RE.match(t):
+        return True
+    words = re.split(r"[\s/]+", t)
+    # every token generic, or lower-case (proper names are capitalised)
+    return all((w.strip("()[],.;:'\"’").lower() in GENERIC_WORDS) or not w[:1].isupper() for w in words if w)
 
 
 def awarder_hints(text: str) -> AwarderHints:
@@ -218,6 +330,9 @@ def awarder_hints(text: str) -> AwarderHints:
     if GOVT_HINT_RE.search(text):
         h.govt = True
         h.reasons.append(f"govt:{GOVT_HINT_RE.search(text).group(0)}")
+    elif GOVT_WEAK_HINT_RE.search(text) and not COMPANY_SUFFIX_RE.search(text):
+        h.govt = True
+        h.reasons.append(f"govt_weak:{GOVT_WEAK_HINT_RE.search(text).group(0)}")
     if PRIVATE_HINT_RE.search(text):
         h.private = True
         h.reasons.append(f"private:{PRIVATE_HINT_RE.search(text).group(0)}")
@@ -241,19 +356,147 @@ END_CLIENT_RE = re.compile(
 )
 
 
+END_CLIENT_PATTERNS = [
+    re.compile(r"\bwith\s+(?:the\s+)?(?P<ent>[A-Z][\w&.'’\- ]{2,80}?)\s+(?:being|as)\s+the\s+(?:end|ultimate|final)\s+(?:customer|client|user)"),
+    re.compile(r"\b(?:end|ultimate|final)[\s-](?:customer|client|user)\s*(?:is|:|-|being)?\s*(?:the\s+)?(?P<ent>[A-Z][\w&.'’\- ]{2,80}?)(?:\s*\(|[,.;]|$)"),
+    re.compile(r"\bclient\s+organi[sz]ation\s*[:\-]\s*(?P<ent>[A-Z][\w&.'’\- ]{2,80}?(?:\s*\([A-Z]{2,10}\))?)(?:[,.;]|$)"),
+    re.compile(r"\bfor\s+(?:an?\s+|the\s+)?(?P<ent>[A-Z]{2,10})\s+project\b"),
+    re.compile(r"\b(?:project|work|contract)s?\s+(?:of|from|awarded\s+by)\s+(?:the\s+)?(?P<ent>(?:[A-Z][A-Za-z&.]+\s+){0,6}(?:Railways?|Zone|Authority|Board|"
+               r"Corporation|Nigam|Department|Ministry|Council|Commission|Limited|Ltd\.?)(?:\s*\([A-Z]{2,10}\))?)"),
+]
+
+
 def find_end_client(text: str) -> str | None:
-    """For sub-contracts: '… for KIADB, Bangalore' / 'for an NHAI project'."""
-    for m in re.finditer(r"\bfor\s+(?:an?\s+|the\s+)?(?P<abbr>[A-Z]{2,10})\s+project\b", text):
-        return m.group("abbr")
+    """For sub-contracts: '… with Indian Navy being the end customer', 'Client Organisation: JNV',
+    '… for an NHAI project', '… EPC contract from South Coast Railway Zone'."""
+    for rx in END_CLIENT_PATTERNS:
+        m = rx.search(text or "")
+        if m:
+            ent = clean_entity(m.group("ent"))
+            if _plausible_entity(ent) and not is_generic_descriptor(ent):
+                return ent
     m = re.search(r"\bfor\s+(?P<ent>(?:[A-Z][A-Za-z&]+\s+){1,8}(?:Board|Authority|Corporation|Limited|Ltd\.?|Department|"
-                  r"Council|Commission|Nigam|Mandal|Railways?|Company))\s*(?:\((?P<abbr>[A-Z]{2,10})\))?", text)
+                  r"Council|Commission|Nigam|Mandal|Railways?|Company))\s*(?:\((?P<abbr>[A-Z]{2,10})\))?", text or "")
     if m:
         return clean_entity(m.group("ent") + (f" ({m.group('abbr')})" if m.group("abbr") else ""))
     return None
 
 
+# ---------------------------------------------------------------------------------------------
+# Annexure awarder cell
+# ---------------------------------------------------------------------------------------------
+
+EXPLICIT_UNDISCLOSED_RE = re.compile(
+    r"\b(not\s+(?:being\s+)?disclos\w*|undisclosed|confidential\w*|cannot\s+(?:be\s+)?disclos\w*|can\s?not\s+disclos\w*|"
+    r"not\s+at\s+liberty|withheld|non.?disclosure|commercially\s+sensitive|not\s+(?:be\s+)?(?:revealed|named)|"
+    r"(?:name|identity)\s+(?:of\s+the\s+\w+\s+)?(?:is\s+)?(?:not\s+(?:being\s+)?(?:disclosed|revealed|mentioned)|confidential))\b|"
+    r"^\s*(?:n\.?\s?a\.?|nil|-+|–)\s*$",
+    re.I,
+)
+_ADDRESS_TAIL_RE = re.compile(
+    r"\b(?:road|marg|street|floor|building|bhawan|bhavan|tower|nagar|sector[\s-]\d|plot|complex|estate|lane|"
+    r"near|opp\.?|p\.?\s?o\.?|dist\.?|district|pin|\d{3}\s?\d{3})\b",
+    re.I,
+)
+_WORK_NOUN_RE = re.compile(r"^(?:epc|o&m|the\s+)?\s*(?:contract|work|works|project|supply|order|tender|package|scope)s?\b", re.I)
+_COMPLETE_HEAD_RE = re.compile(
+    r"\b(?:limited|ltd\.?|pvt\.?\s*ltd\.?|llp|inc\.?|llc|plc|gmbh|corporation|corp\.?|company|bank|railways?|board|"
+    r"authority|nigam|mandal|council|commission|ministry|department|directorate|engineer|officer|manager|commissioner|"
+    r"director|division|office|circle|station|depot|zone|police|samiti|parishad|panchayat|university|institute|"
+    r"hospital|trust|society|agency|centre|center)\.?(?:\s*\([A-Z][A-Za-z0-9&.\-]{1,14}\))?$",
+    re.I,
+)
+_KEEP_AFTER_COMMA_RE = re.compile(r"^\s*(?:government|govt\.?|ministry|department|directorate|a\s+government|state\s+of)\b", re.I)
+
+
+@dataclass
+class AwarderCell:
+    name: str | None = None  # the awarder's own name (head), when it is named
+    unit: str = ""  # trailing unit / office / address ("Koradi Thermal Power Station", "Mumbai")
+    appositives: list[str] = field(default_factory=list)  # "(A Government of India Enterprise)"
+    end_client: str | None = None
+    undisclosed: bool = False
+    generic: bool = False
+    descriptor: str = ""
+    raw: str = ""
+
+
+def parse_awarder_cell(cell: str) -> AwarderCell:
+    out = AwarderCell(raw=cell or "")
+    t = re.sub(r"\s+", " ", cell or "").strip()
+    t = re.sub(r"^(?:m/s\.?|messrs\.?)\s*", "", t, flags=re.I)
+    t = re.sub(r"^(?:(?:the\s+)?(?:company\s+has\s+)?(?:received|bagged|secured)\s+(?:an?\s+|the\s+)?(?:\w+\s+){0,2}?"
+               r"(?:order|contract|loa|loi|work\s+order|purchase\s+order)s?\s+from|(?:order|contract)s?\s+received\s+from|from)\s+",
+               "", t, flags=re.I)
+    if not t:
+        return out
+    if EXPLICIT_UNDISCLOSED_RE.search(t):
+        out.undisclosed = True
+        out.descriptor = t[:200]
+        out.end_client = find_end_client(t)
+        return out
+    # end client after "- Client Organisation:" / "for execution of … from X"
+    main = t
+    m = re.search(r"\s+[-–]\s+(?:client\s+organi[sz]ation|end\s+(?:client|customer|user))\s*[:\-]?\s*(?P<ec>.+)$", main, re.I)
+    if m:
+        out.end_client = clean_entity(re.split(r",\s", m.group("ec"))[0])
+        main = main[:m.start()]
+    m = re.search(r"\s+(?:for\s+(?:the\s+)?(?:execution|supply|construction|work|project|providing)\b|towards\s|under\s+(?:the\s+)?(?:project|contract))|"
+                  r"\s*/\s*(?:an?\s+)?(?:order|contract|work\s+order|loa|po)\b|\s+(?:an?\s+)?(?:order|contract)\s+for\b", main, re.I)
+    if m:
+        tail = main[m.start():]
+        if not out.end_client:
+            for prep in ("from", "by", "of", "for"):
+                for ec in re.finditer(rf"\b{prep}\s+(?:the\s+)?(?P<ent>(?:[A-Z][\w&.'’\-]*\s*){{1,8}}(?:\([A-Z]{{2,10}}\))?)", tail):
+                    cand = clean_entity(ec.group("ent"))
+                    if (_plausible_entity(cand) and not is_generic_descriptor(cand)
+                            and not _WORK_NOUN_RE.match(cand)):
+                        out.end_client = cand
+                        break
+                if out.end_client:
+                    break
+        main = main[:m.start()]
+    # descriptive parentheticals → appositives; acronym parentheticals stay
+    def _paren(mm: re.Match) -> str:
+        inner = mm.group(1).strip()
+        if re.fullmatch(r"[A-Z][A-Za-z0-9&.\-]{1,14}", inner):
+            return f" ({inner})"
+        out.appositives.append(inner)
+        return " "
+    main = re.sub(r"\s*\(([^()]{1,160})\)", _paren, main)
+    main = re.sub(r"\s+", " ", main).strip(" ,;-–")
+    # label fragments that wrapped into the value column ("… Private Limited order /contract")
+    main = re.sub(r"(?i)\s+(?:the\s+)?(?:orders?|contracts?)(?:\s*/\s*(?:orders?|contracts?))?\s*[;:]?$", "", main)
+    # unit / address tail after a comma (keep "…, Government of Chhattisgarh")
+    parts = [x.strip() for x in main.split(",")]
+    head = parts[0]
+    rest: list[str] = []
+    for k, ptxt in enumerate(parts[1:], start=1):
+        if _KEEP_AFTER_COMMA_RE.match(ptxt):
+            head = head + ", " + ptxt
+            continue
+        # split off a unit/address only after a complete name ("… Limited, Hyderabad")
+        if _COMPLETE_HEAD_RE.search(head) or _ADDRESS_TAIL_RE.search(", ".join(parts[k:])):
+            rest = parts[k:]
+            break
+        head = head + ", " + ptxt
+    # appositive after comma ("SJVN Limited, a Joint Venture of …")
+    if rest and re.match(r"^(?:a|an|the)\s", rest[0], re.I) and DESCRIPTIVE_RE.search(rest[0]):
+        out.appositives.append(rest[0])
+        rest = rest[1:]
+    out.unit = ", ".join(rest)
+    head = clean_entity(head)
+    if is_generic_descriptor(head):
+        out.generic = True
+        out.undisclosed = True
+        out.descriptor = t[:200]
+        return out
+    out.name = head
+    return out
+
+
 RECIPIENT_RE = re.compile(
-    r"(?P<ent>(?:[A-Z][\w&.\-]*\s+){1,10}(?:Limited|Ltd\.?|Private\s+Limited|Pvt\.?\s+Ltd\.?|LLP|Inc\.?|LLC|GmbH|"
+    r"(?P<ent>(?-i:(?:[A-Z][\w&.\-]*\s+){1,10})(?:Limited|Ltd\.?|Private\s+Limited|Pvt\.?\s+Ltd\.?|LLP|Inc\.?|LLC|GmbH|"
     r"B\.?V\.?|S\.?A\.?|Pte\.?\s+Ltd\.?|FZE|FZCO|W\.?L\.?L\.?|JV|Consortium))\s*,?\s*(?:\(\s*[\"']?\w+[\"']?\s*\)\s*,?\s*)?"
     r"(?:a\s+|an\s+|the\s+)?(?:wholly[\s-]owned\s+|step[\s-]down\s+|material\s+|indian\s+|overseas\s+|foreign\s+)*"
     r"(?:subsidiary|joint\s+venture|jv|associate|arm|unit)\b",

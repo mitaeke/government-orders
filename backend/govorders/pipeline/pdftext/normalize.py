@@ -44,8 +44,8 @@ _QUOTES = str.maketrans({
     "‘": "'", "’": "'", "‚": "'", "‛": "'", "′": "'",
     "“": '"', "”": '"', "„": '"', "‟": '"', "″": '"',
     "‐": "-", "‑": "-", "‒": "-", "–": "-", "—": "-", "―": "-", "−": "-",
-    " ": " ", " ": " ", " ": " ", " ": " ", " ": " ", "​": "", "‌": "",
-    "‍": "", "﻿": "", "­": "",
+    " ": " ", " ": " ", " ": " ", " ": " ", " ": " ", "\u200b": "", "\u200c": "",
+    "\u200d": "", "\ufeff": "", "­": "",
 })
 
 
@@ -101,7 +101,7 @@ def decide_cid_map(texts: list[str], extra_vocab: set[str] | None = None) -> tup
             for cand in LIGATURES + SINGLE_LETTERS:
                 trial = dict(mapping)
                 trial[code] = cand
-                for w, n in words.items():
+                for w in words:
                     if f"(cid:{code})" not in w:
                         continue
                     sub = _substitute(w, trial)

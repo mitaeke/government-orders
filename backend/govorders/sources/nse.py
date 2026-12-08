@@ -106,7 +106,7 @@ def parse_rss(raw: bytes) -> list[RssItem]:
     return items
 
 
-@dataclass(frozen=True)
+@dataclass
 class PrAnnouncement:
     company: str
     symbol: str
@@ -115,42 +115,47 @@ class PrAnnouncement:
     line_no: int
 
 
-def parse_an_txt(text: str) -> list[PrAnnouncement]:
-    """Parse ``anDDMMYYYY.txt`` from the PR bundle.
+_AN_LINE_RE = re.compile(r"^(?P<company>\S.*?)\s+(?P<symbol>[A-Z0-9][A-Z0-9&\-\.]*)\s+:\s+(?P<rest>.*)$")
 
-    The file is a fixed layout: a company line ``<COMPANY NAME>`` followed by
-    ``<SYMBOL> : <subject>`` and ``<SYMBOL> : <description>`` style lines; the exact format
-    has varied, so this parser is deliberately tolerant and keeps the raw line number.
+
+def parse_an_txt(text: str) -> list[PrAnnouncement]:
+    """Parse ``anDDMMYYYY.txt`` from the NSE PR bundle (all announcements of one day).
+
+    One announcement per line (long descriptions continue on following lines)::
+
+        <Company> <SYMBOL> : <Subject> <SYMBOL> : <description>      (PDF announcements)
+        <Company> <SYMBOL> : <Subject>-XBRL <description>            (XBRL filings)
+        <Company> <SYMBOL> : <Subject> <Company> has informed …      (older/other variants)
     """
     out: list[PrAnnouncement] = []
-    lines = [ln.rstrip() for ln in text.splitlines()]
-    i = 0
-    pat = re.compile(r"^(?P<symbol>[A-Z0-9&\-\.]{1,20})\s*:\s*(?P<rest>.*)$")
-    while i < len(lines):
-        ln = lines[i].strip()
-        if not ln:
-            i += 1
+    for n, raw in enumerate(text.splitlines(), start=1):
+        ln = raw.rstrip()
+        if not ln.strip():
             continue
-        m = pat.match(ln)
-        if m and i + 1 < len(lines):
-            # "SYMBOL : subject" then (optionally) "SYMBOL : description"
-            sym = m.group("symbol")
-            subject = m.group("rest").strip()
-            desc = ""
-            m2 = pat.match(lines[i + 1].strip()) if i + 1 < len(lines) else None
-            if m2 and m2.group("symbol") == sym:
-                desc = m2.group("rest").strip()
-                i += 1
-            company = out_company = ""
-            # company name is usually on the previous non-empty line
-            j = i - 1 - (1 if desc else 0)
-            while j >= 0 and not lines[j].strip():
-                j -= 1
-            if j >= 0 and not pat.match(lines[j].strip()):
-                out_company = lines[j].strip()
-            company = out_company
-            out.append(PrAnnouncement(company=company, symbol=sym, subject=subject, description=desc, line_no=i + 1))
-        i += 1
+        if n == 1 and ln.upper().startswith("COMPANY NAME"):
+            continue
+        m = _AN_LINE_RE.match(ln)
+        if not m:
+            if out:  # continuation of the previous description
+                out[-1].description = (out[-1].description + " " + ln.strip()).strip()
+            continue
+        company, symbol, rest = m.group("company").strip(), m.group("symbol"), m.group("rest").strip()
+        company = re.sub(r"\s{2,}", " ", company)
+        parts = re.split(rf"\s+{re.escape(symbol)}\s+:\s+", rest, maxsplit=1)
+        if len(parts) == 2:
+            subject, desc = parts
+        else:
+            mx = re.search(r"-XBRL\b", rest)
+            if mx:
+                subject, desc = rest[:mx.end()], rest[mx.end():]
+            else:
+                mc = re.search(re.escape(company[:40]), rest, re.I) if len(company) >= 4 else None
+                if mc and mc.start() > 0:
+                    subject, desc = rest[:mc.start()], rest[mc.start():]
+                else:
+                    subject, desc = rest, ""
+        out.append(PrAnnouncement(company=company, symbol=symbol, subject=re.sub(r"\s+", " ", subject).strip(),
+                                  description=re.sub(r"\s+", " ", desc).strip(), line_no=n))
     return out
 
 

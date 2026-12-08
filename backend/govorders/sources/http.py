@@ -12,6 +12,7 @@ some other clients' requests even with identical headers).
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import random
 import threading
@@ -133,10 +134,8 @@ class PoliteClient:
             attempt += 1
             delay = min(60.0, 2.0**attempt) + random.uniform(0, 1.0)
             if resp is not None and (ra := resp.headers.get("Retry-After")):
-                try:
+                with contextlib.suppress(ValueError):
                     delay = max(delay, min(300.0, float(ra)))
-                except ValueError:
-                    pass
             log.warning("retry %d/%d for %s in %.1fs (%s)", attempt, retries, url, delay, err or status)
             time.sleep(delay)
 
@@ -152,7 +151,7 @@ class PoliteClient:
     def close(self) -> None:
         self._client.close()
 
-    def __enter__(self) -> "PoliteClient":
+    def __enter__(self) -> PoliteClient:
         return self
 
     def __exit__(self, *exc) -> None:

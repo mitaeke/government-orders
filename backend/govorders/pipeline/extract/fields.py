@@ -25,9 +25,12 @@ _STAGE_RULES: list[tuple[str, re.Pattern]] = [
                                     r"\bmonthly\s+business\s+update\b|\b(?:ytd|year\s+to\s+date)\b.{0,40}\border|\bcumulative\s+order", re.I)),
     ("L1", re.compile(r"\b(?:declared|emerged|been\s+declared|identified|stood|being|is|as)\s+(?:as\s+)?(?:the\s+)?(?:L-?1|lowest\s+bidder|lowest\s+\(L-?1\))\b|"
                       r"\bL-?1\s+(?:bidder|position|status)\b|\blowest\s+bidder\b", re.I)),
-    ("AMENDMENT", re.compile(r"\b(amendment|amended|revision\s+in\s+(?:the\s+)?(?:order|contract)\s+value|variation\s+order|change\s+order|"
-                             r"enhancement\s+of\s+(?:the\s+)?(?:order|contract)|extension\s+of\s+(?:the\s+)?(?:order|contract))\b", re.I)),
-    ("EMPANELMENT", re.compile(r"\bempanel\w*\b", re.I)),
+    ("AMENDMENT", re.compile(r"\b(?:amendment|modification)s?\s+(?:to|in|of)\s+(?:the\s+)?(?:existing\s+|earlier\s+|original\s+)?"
+                             r"(?:order|contract|loa|letter\s+of\s+award|work\s+order|purchase\s+order|po|agreement)\b|"
+                             r"\b(?:order|contract|loa|po)\s+amendment\b|\bamended\s+(?:order|contract|loa|work\s+order|purchase\s+order|po)\b|"
+                             r"\brevision\s+(?:in|of)\s+(?:the\s+)?(?:order|contract)\s+value|\bvariation\s+order|\bchange\s+order|"
+                             r"\benhancement\s+(?:of|in)\s+(?:the\s+)?(?:order|contract)|\bextension\s+of\s+(?:the\s+)?(?:existing\s+)?(?:order|contract)\b", re.I)),
+    ("EMPANELMENT", re.compile(r"\bempanel(?:ment|led|ed|ling)\b", re.I)),
     ("MOU", re.compile(r"\b(memorandum\s+of\s+understanding|mou|m\.o\.u\.)\b", re.I)),
     ("RATE_CONTRACT", re.compile(r"\b(rate\s+contract|framework\s+agreement|arc\b|annual\s+rate\s+contract|parallel\s+rate\s+contract)", re.I)),
     ("ADDITIONAL", re.compile(r"\b(repeat|additional|follow[\s-]on|add[\s-]on|incremental)\s+(order|purchase\s+order|work\s+order|contract)", re.I)),
@@ -39,12 +42,43 @@ _STAGE_RULES: list[tuple[str, re.Pattern]] = [
 ]
 
 
-def detect_stage(text: str) -> tuple[str, str]:
+SPECIAL_STAGES = {"TERMINATION", "ORDER_BOOK_UPDATE", "AGGREGATE_UPDATE", "L1", "AMENDMENT", "EMPANELMENT", "MOU",
+                  "RATE_CONTRACT", "ADDITIONAL"}
+
+
+def detect_stage(text: str, *, only: set[str] | None = None) -> tuple[str, str]:
     """Return (stage, matched_text). Earlier rules take precedence."""
     for stage, rx in _STAGE_RULES:
+        if only is not None and stage not in only:
+            continue
         m = rx.search(text or "")
         if m:
             return stage, m.group(0)
+    return "UNKNOWN", ""
+
+
+def detect_stage_scoped(*, meta: str, focus: str = "", body: str = "") -> tuple[str, str]:
+    """Stage from the parts of a filing that describe *this* order.
+
+    Special stages (amendment, L1, empanelment, order-book update …) count only when they appear
+    in the subject/headline (``meta``) or in ``focus`` (the sentence announcing the order and the
+    annexure's nature/terms cells) — letters routinely say "Regulations, 2015, as amended" or
+    mention the order book in passing.  The base stage (LoA, LoI, work order, PO, contract) comes
+    from the first scope that names one.
+    """
+    for scope in (meta, focus):
+        st, txt = detect_stage(scope, only=SPECIAL_STAGES)
+        if st != "UNKNOWN":
+            return st, txt
+    base = set(STAGES) - SPECIAL_STAGES - {"UNKNOWN"}
+    for scope in (meta, focus, body):
+        st, txt = detect_stage(scope, only=base - {"CONTRACT"})
+        if st != "UNKNOWN":
+            return st, txt
+    for scope in (meta, focus, body):
+        st, txt = detect_stage(scope, only={"CONTRACT"})
+        if st != "UNKNOWN":
+            return st, txt
     return "UNKNOWN", ""
 
 

@@ -329,6 +329,9 @@ def _grouping_ok(num: str) -> bool:
     return all(len(g) in (2, 3) for g in mids) and 1 <= len(groups[0]) <= 3
 
 
+_SLASH_DASH_RX = re.compile(r"(?<![\d.,])(?P<num>\d{1,2}(?:,\d{2})*,\d{3}(?:\.\d{1,2})?)\s*/\s*-")
+
+
 def find_amounts(text: str, *, default_unit: str | None = None, default_currency: str | None = None) -> list[AmountMention]:
     """All amount mentions in ``text`` (non-overlapping, leftmost-longest)."""
     if not text:
@@ -339,6 +342,16 @@ def find_amounts(text: str, *, default_unit: str | None = None, default_currency
             mm = _mention_from_match(text, m, origin, default_unit, default_currency)
             if mm:
                 cands.append(mm)
+    # "3,21,03,853/-": Indian-grouped rupee figure with the "/-" suffix and no currency word
+    for m in _SLASH_DASH_RX.finditer(text):
+        if any(c.start <= m.start() < c.end for c in cands):
+            continue
+        num = m.group("num")
+        v = _to_decimal(num)
+        if v is None or v == 0 or not _grouping_ok(num):
+            continue
+        cands.append(AmountMention(text=m.group(0), start=m.start(), end=m.end(), currency="INR", value=v, unit=None,
+                                   raw_number=num, currency_assumed=False, flags=["slash_dash"]))
     # bare numbers inside a table cell with a unit header (handled by caller via default_unit)
     if default_unit and not cands:
         for m in re.finditer(NUM_RX, text):
@@ -424,7 +437,7 @@ def _mention_from_match(text, m, origin, default_unit, default_currency) -> Amou
     start = min(x for x in (qs, cs, m.start("num")) if x is not None)
     mm = AmountMention(text=text[start:end].strip(), start=start, end=end, currency=code, value=value, high=high,
                        kind=kind, unit=unit, raw_number=num, currency_assumed=assumed)
-    if code == "USD" and cur_tok and cur_tok.strip() in ("$",) or (cur_tok and cur_tok.lower().startswith("dollar")):
+    if (code == "USD" and cur_tok and cur_tok.strip() == "$") or (cur_tok and cur_tok.lower().startswith("dollar")):
         mm.flags.append("bare_dollar")
     return mm
 
