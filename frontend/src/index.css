@@ -1,0 +1,165 @@
+@import "tailwindcss";
+
+/* Dark mode follows data-theme on <html> (set by the theme toggle), else the OS setting. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/*
+ * Colour roles (dataviz reference palette). Light and dark are each selected and validated
+ * (scripts/validate_palette.js): section slots 1-4 pass adjacent CVD and normal-vision
+ * gates in both modes; light-mode slots 2-4 sit under 3:1 contrast, so every chart ships
+ * direct labels and a table view (the relief rule).
+ */
+:root {
+  color-scheme: light;
+  --surface-1: #ffffff;
+  --page: #f9f9f9;
+  --text-primary: #191919;
+  --text-secondary: #666666;
+  --grid: #e7e7e7;
+  --baseline: #c2c2c2;
+  --border: rgba(11, 11, 11, 0.1);
+  --hover: rgba(11, 11, 11, 0.04);
+  --success-text: #006c10;
+
+  --series-1: #257de0; /* government */
+  --series-2: #f47230; /* other private */
+  --series-3: #00b894; /* international */
+  --series-4: #f2a600; /* mixed / unclassified */
+  --on-series-1: #ffffff;
+  --on-series-2: #ffffff;
+  --on-series-3: #ffffff;
+  --on-series-4: #0b0b0b;
+
+  --seq-100: #cce3fd;
+  --seq-200: #9dc8f7;
+  --seq-300: #6aabf1;
+  --seq-400: #338ced;
+  --seq-500: #2370cd;
+  --seq-600: #1757ac;
+  --seq-700: #0e3d7e;
+
+  --status-good: #0aac23;
+  --status-warning: #fbb315;
+  --status-serious: #f18a59;
+  --status-critical: #dc3c3d;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --surface-1: #191919;
+    --page: #0b0b0b;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --grid: #303030;
+    --baseline: #474747;
+    --border: rgba(255, 255, 255, 0.1);
+    --hover: rgba(255, 255, 255, 0.05);
+    --success-text: #53c556;
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
+    --series-4: #d28e05;
+    --on-series-4: #ffffff;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface-1: #191919;
+  --page: #0b0b0b;
+  --text-primary: #efefef;
+  --text-secondary: #9c9c9c;
+  --grid: #303030;
+  --baseline: #474747;
+  --border: rgba(255, 255, 255, 0.1);
+  --hover: rgba(255, 255, 255, 0.05);
+  --success-text: #53c556;
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+  --on-series-4: #ffffff;
+}
+
+@theme inline {
+  --color-surface: var(--surface-1);
+  --color-page: var(--page);
+  --color-ink: var(--text-primary);
+  --color-ink-2: var(--text-secondary);
+  --color-grid: var(--grid);
+  --color-baseline: var(--baseline);
+  --color-line: var(--border);
+  --color-hover: var(--hover);
+  --color-accent: var(--series-1);
+  --color-good: var(--success-text);
+  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+html,
+body {
+  background: var(--page);
+  color: var(--text-primary);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+/* hairline focus ring that works on both surfaces */
+:focus-visible {
+  outline: 2px solid var(--series-1);
+  outline-offset: 2px;
+}
+
+/* dual-thumb range: two inputs stacked over one track */
+.range-dual {
+  position: relative;
+  height: 28px;
+}
+.range-dual input[type="range"] {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 8px;
+  width: 100%;
+  margin: 0;
+  pointer-events: none;
+  background: transparent;
+  -webkit-appearance: none;
+  appearance: none;
+  height: 12px;
+}
+.range-dual input[type="range"]::-webkit-slider-thumb {
+  pointer-events: auto;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: var(--series-1);
+  border: 2px solid var(--surface-1);
+  cursor: pointer;
+}
+.range-dual input[type="range"]::-moz-range-thumb {
+  pointer-events: auto;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--series-1);
+  border: 2px solid var(--surface-1);
+  cursor: pointer;
+}
+.range-dual input[type="range"]::-webkit-slider-runnable-track {
+  background: transparent;
+}
+.range-dual input[type="range"]::-moz-range-track {
+  background: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}

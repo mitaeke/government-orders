@@ -91,4 +91,27 @@ def init_db(engine: Engine | None = None) -> None:
     """Create tables that do not exist yet (dev/test; production uses Alembic migrations)."""
     from govorders.db import models  # noqa: F401  (registers the tables)
 
-    Base.metadata.create_all(engine or get_engine())
+    eng = engine or get_engine()
+    Base.metadata.create_all(eng)
+    add_missing_columns(eng)
+
+
+def add_missing_columns(engine: Engine) -> list[str]:
+    """Add nullable columns that the models have and an existing database lacks (development
+    databases created before a column was introduced; production uses Alembic)."""
+    from sqlalchemy import inspect, text
+
+    added: list[str] = []
+    insp = inspect(engine)
+    with engine.begin() as conn:
+        for table in Base.metadata.tables.values():  # order is irrelevant for ADD COLUMN
+            if not insp.has_table(table.name):
+                continue
+            have = {c["name"] for c in insp.get_columns(table.name)}
+            for col in table.columns:
+                if col.name in have or not col.nullable or col.primary_key:
+                    continue
+                ddl = col.type.compile(dialect=engine.dialect)
+                conn.execute(text(f'ALTER TABLE "{table.name}" ADD COLUMN "{col.name}" {ddl}'))
+                added.append(f"{table.name}.{col.name}")
+    return added

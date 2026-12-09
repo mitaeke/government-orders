@@ -1,0 +1,94 @@
+# Companies that are not government companies by type but in which governments or government
+# bodies hold a stake; the stake decides the section (24% or more: government-linked, 51% or
+# more: government). Holdings are effective-dated; `verified: true` marks a figure checked against
+# the cited source when this file was written. Only government holdings need recording: the rest
+# is private unless listed otherwise.
+defaults: {kind: company, parent: null}
+entries:
+  # airports
+  - {key: bial, name: Bangalore International Airport Limited, state: Karnataka, sector: Aviation, verified: true,
+     aliases: [BIAL, Bengaluru International Airport Limited, Kempegowda International Airport Bengaluru],
+     holdings: [{holder: aai, pct: 13, verified: true, source: "Business Standard, 5 Dec 2024: AAI and KSIIDC hold 13% each"},
+                {holder: ksiidc, pct: 13, verified: true, source: "Business Standard, 5 Dec 2024"},
+                {holder_name: Fairfax India Holdings, kind: private, pct: 74, from: 2025-02-01, verified: true, source: "Airport Technology: Fairfax raised its stake to 74% from 64% (Siemens stake)"}]}
+  - {key: dial, name: Delhi International Airport Limited, state: Delhi, sector: Aviation, verified: true, aliases: [DIAL],
+     holdings: [{holder: aai, pct: 26, verified: true, source: "GMR Airports, March 2025: GMR 74% after buying Fraport's 10%; AAI 26%"},
+                {holder_name: GMR Airports Limited, kind: private, pct: 74, from: 2025-03-07, verified: true}]}
+  - {key: mial, name: Mumbai International Airport Limited, state: Maharashtra, sector: Aviation, aliases: [MIAL, Chhatrapati Shivaji Maharaj International Airport Mumbai],
+     holdings: [{holder: aai, pct: 26}, {holder_name: Adani Airport Holdings Limited, kind: private, pct: 74}]}
+  - {key: nmial, name: Navi Mumbai International Airport Limited, state: Maharashtra, sector: Aviation, verified: true,
+     aliases: [NMIAL, Navi Mumbai International Airport Private Limited],
+     holdings: [{holder: cidco, pct: 26, verified: true, source: "NMIAL company profile: MIAL 74%, CIDCO 26%"},
+                {holder: mial, pct: 74, verified: true, source: "NMIAL company profile"}]}
+  - {key: ghial, name: GMR Hyderabad International Airport Limited, state: Telangana, sector: Aviation, verified: true,
+     aliases: [GHIAL, HIAL, Hyderabad International Airport Limited],
+     holdings: [{holder: aai, pct: 13, verified: true, source: "GMR Group: GMR 74%, AAI 13%, Government of Telangana 13%"},
+                {holder: gov-telangana, pct: 13, verified: true, source: "GMR Group"},
+                {holder_name: GMR Airports Limited, kind: private, pct: 74, from: 2024-01-24, verified: true}]}
+  - {key: cial, name: Cochin International Airport Limited, state: Kerala, sector: Aviation, aliases: [CIAL],
+     holdings: [{holder: gov-kerala, pct: 33.38, source: "CIAL AGM report: Kerala government stake rose to 33.38% after the rights issue"}]}
+
+  # electricity distribution under public-private partnership
+  - {key: tpddl, name: Tata Power Delhi Distribution Limited, state: Delhi, sector: Power, verified: true, aliases: [TPDDL, Tata Power-DDL, Tata Power DDL],
+     holdings: [{holder: gov-delhi, pct: 49, verified: true, source: "Delhi Power Department: 51% private, 49% GNCTD"},
+                {holder_name: The Tata Power Company Limited, kind: private, pct: 51, verified: true}]}
+  - {key: brpl, name: BSES Rajdhani Power Limited, state: Delhi, sector: Power, verified: true, aliases: [BRPL, BSES Rajdhani],
+     holdings: [{holder: gov-delhi, pct: 49, verified: true, source: "Delhi Power Department"},
+                {holder_name: Reliance Infrastructure Limited, kind: private, pct: 51, verified: true}]}
+  - {key: bypl, name: BSES Yamuna Power Limited, state: Delhi, sector: Power, verified: true, aliases: [BYPL, BSES Yamuna],
+     holdings: [{holder: gov-delhi, pct: 49, verified: true, source: "Delhi Power Department"},
+                {holder_name: Reliance Infrastructure Limited, kind: private, pct: 51, verified: true}]}
+  - {key: tpcodl, name: TP Central Odisha Distribution Limited, state: Odisha, sector: Power, verified: true, aliases: [TPCODL, Tata Power Central Odisha Distribution Limited],
+     holdings: [{holder: gridco, pct: 49, from: 2020-06-01, verified: true, source: "Tata Power: 51% Tata Power, 49% Government of Odisha (GRIDCO)"}]}
+  - {key: tpsodl, name: TP Southern Odisha Distribution Limited, state: Odisha, sector: Power, verified: true, aliases: [TPSODL, Tata Power Southern Odisha Distribution Limited],
+     holdings: [{holder: gridco, pct: 49, from: 2021-01-01, verified: true, source: "Tata Power"}]}
+  - {key: tpwodl, name: TP Western Odisha Distribution Limited, state: Odisha, sector: Power, verified: true, aliases: [TPWODL, Tata Power Western Odisha Distribution Limited],
+     holdings: [{holder: gridco, pct: 49, from: 2021-01-01, verified: true, source: "Tata Power"}]}
+  - {key: tpnodl, name: TP Northern Odisha Distribution Limited, state: Odisha, sector: Power, verified: true, aliases: [TPNODL, Tata Power Northern Odisha Distribution Limited],
+     holdings: [{holder: gridco, pct: 49, from: 2021-04-01, verified: true, source: "TPNODL MGT-7 FY2021-22: Tata Power 51%, GRIDCO 49%"}]}
+  - {key: npcl, name: Noida Power Company Limited, state: Uttar Pradesh, sector: Power, verified: true, aliases: [NPCL, Noida Power Company],
+     holdings: [{holder: gnida, pct: 27.27, verified: true, source: "The Telegraph: RP-Sanjiv Goenka group 72.73%, GNIDA 27.27%"},
+                {holder_name: CESC Limited and group, kind: private, pct: 72.73, verified: true}]}
+  - {key: dnhddpdcl, name: DNH and DD Power Distribution Corporation Limited, state: Dadra and Nagar Haveli and Daman and Diu, sector: Power,
+     aliases: [DNHDDPDCL, Dadra and Nagar Haveli and Daman and Diu Power Distribution Corporation Limited],
+     holdings: [{holder: gov-dadra-and-nagar-haveli-and-daman-and-diu, pct: 49, from: 2022-04-01, source: "Torrent Power acquired 51% (2022)"},
+                {holder_name: Torrent Power Limited, kind: private, pct: 51, from: 2022-04-01}]}
+
+  # gas distribution and LNG
+  - {key: igl, name: Indraprastha Gas Limited, state: Delhi, sector: Oil & Gas, verified: true, aliases: [IGL],
+     holdings: [{holder: gail, pct: 22.5, verified: true, source: "BPCL joint ventures page: BPCL 22.5%, GAIL 22.5%, GNCTD 5%"},
+                {holder: bpcl, pct: 22.5, verified: true}, {holder: gov-delhi, pct: 5, verified: true}]}
+  - {key: mgl, name: Mahanagar Gas Limited, state: Maharashtra, sector: Oil & Gas, verified: true, aliases: [MGL],
+     holdings: [{holder: gail, pct: 32.5, verified: true, source: "Shareholding pattern: GAIL 32.5% (promoter), Governor of Maharashtra 10%"},
+                {holder: gov-maharashtra, pct: 10, verified: true}]}
+  - {key: petronet, name: Petronet LNG Limited, sector: Oil & Gas, verified: true, aliases: [Petronet LNG, Petronet],
+     holdings: [{holder: gail, pct: 12.5, verified: true, source: "Promoters BPCL, GAIL, IOCL and ONGC hold 12.5% each"},
+                {holder: ongc, pct: 12.5, verified: true}, {holder: iocl, pct: 12.5, verified: true}, {holder: bpcl, pct: 12.5, verified: true}]}
+  - {key: sabarmatigas, name: Sabarmati Gas Limited, state: Gujarat, sector: Oil & Gas, verified: true, aliases: [Sabarmati Gas],
+     holdings: [{holder: bpcl, pct: 49.94, verified: true, source: "ICRA rationale, Oct 2025: BPCL 49.94%; GSPC 22.47% and GSPL 27.47%"},
+                {holder: gspc, pct: 22.47, verified: true}, {holder: gspl, pct: 27.47, verified: true}]}
+  - {key: ioagpl, name: IndianOil Adani Gas Private Limited, sector: Oil & Gas, aliases: [IOAGPL, Indian Oil Adani Gas Private Limited],
+     holdings: [{holder: iocl, pct: 50}, {holder: atgl, kind: private, pct: 50}]}
+  - {key: hmel, name: HPCL-Mittal Energy Limited, state: Punjab, sector: Oil & Gas, aliases: [HMEL, HPCL Mittal Energy Limited],
+     holdings: [{holder: hpcl, pct: 48.99}, {holder_name: Mittal Energy Investments, kind: private, pct: 48.99}]}
+
+  # metals, telecom, defence
+  - {key: hzl, name: Hindustan Zinc Limited, state: Rajasthan, sector: Metals, verified: true, aliases: [HZL, Hindustan Zinc],
+     holdings: [{holder: goi, pct: 29.54, from: 2002-04-11, to: 2024-11-07, source: "Government's residual stake after the 2002 strategic sale"},
+                {holder: goi, pct: 27.92, from: 2024-11-08, verified: true, source: "After the Nov 2024 offer for sale; 27.92% as of 31 Mar 2026"}]}
+  - {key: balco, name: Bharat Aluminium Company Limited, state: Chhattisgarh, sector: Metals, aliases: [BALCO],
+     holdings: [{holder: goi, pct: 49, from: 2001-03-02, source: "Government retained 49% after the 2001 strategic sale to Sterlite (now Vedanta)"}]}
+  - {key: vil, name: Vodafone Idea Limited, sector: Telecom, verified: true, aliases: [Vodafone Idea, VIL, Vi],
+     notes: "Government stake from conversion of spectrum and AGR dues; operational control stays with the promoters.",
+     holdings: [{holder: goi, pct: 33.1, from: 2023-02-08, to: 2024-04-17, source: "Conversion of interest dues (Feb 2023)"},
+                {holder: goi, pct: 22.6, from: 2024-04-18, to: 2025-04-07, verified: true, source: "Diluted by the 2024 FPO; 22.60% before the 2025 conversion"},
+                {holder: goi, pct: 48.99, from: 2025-04-08, verified: true, source: "Business Standard, 9 Apr 2025: shares worth Rs 36,950 crore allotted to the Government"}]}
+  - {key: vitil, name: Vodafone Idea Telecom Infrastructure Limited, parent: vil, sector: Telecom, aliases: [VITIL],
+     holdings: [{holder: vil, pct: 100, source: "Wholly owned subsidiary of Vodafone Idea"}]}
+  - {key: brahmos, name: BrahMos Aerospace Private Limited, sector: Defence, aliases: [BrahMos Aerospace, BrahMos],
+     holdings: [{holder: drdo, pct: 50.5, source: "India-Russia joint venture: DRDO 50.5%, NPO Mashinostroyeniya 49.5%"},
+                {holder_name: NPO Mashinostroyeniya, kind: foreign_sovereign, pct: 49.5}]}
+  - {key: ninl, name: Neelachal Ispat Nigam Limited, state: Odisha, sector: Metals, aliases: [NINL],
+     notes: "Government-promoted until its sale to Tata Steel Long Products in July 2022.",
+     holdings: [{holder_name: "MMTC, NMDC, BHEL, MECON, OMC and IPICOL", kind: govt_entity, pct: 93.71, to: 2022-07-03},
+                {holder_name: Tata Steel Long Products Limited, kind: private, pct: 93.71, from: 2022-07-04}]}

@@ -1,0 +1,148 @@
+# Central government: the Union, its ministries and departments, armed forces, central police,
+# statutory and autonomous bodies. Ownership follows from the kind (these are government by type),
+# so no shareholdings are recorded unless a body is a company.
+#
+# Entry fields (all files): key, name, kind, aliases, parent, state, country, sector, cin, isin,
+# holdings [{holder | holder_name, kind, pct, from, to, source, verified}], umbrella, ambiguous
+# (aliases that must never match on their own), verified, source, notes.
+defaults: {parent: goi}
+entries:
+  - {key: goi, name: Government of India, kind: central_govt, parent: null, umbrella: true, verified: true,
+     aliases: [GoI, Govt. of India, Govt of India, Union of India, Central Government, Union Government, Bharat Sarkar, Government of India (GoI), "President of India"]}
+
+  # ministries
+  - {key: mod, name: Ministry of Defence, kind: ministry, verified: true, aliases: [MoD, Raksha Mantralaya, "Ministry of Defence, Government of India", Department of Defence, Department of Defence Production]}
+  - {key: mha, name: Ministry of Home Affairs, kind: ministry, verified: true, aliases: [MHA]}
+  - {key: morth, name: Ministry of Road Transport and Highways, kind: ministry, verified: true, aliases: [MoRTH, Ministry of Road Transport & Highways]}
+  - {key: mor, name: Ministry of Railways, kind: ministry, sector: Railways, verified: true, aliases: [Indian Railways, Indian Railway, Railway Board, Ministry of Railways (Railway Board)]}
+  - {key: mop, name: Ministry of Power, kind: ministry, sector: Power, verified: true, aliases: [MoP]}
+  - {key: mnre, name: Ministry of New and Renewable Energy, kind: ministry, sector: Renewables, verified: true, aliases: [MNRE, Ministry of New & Renewable Energy]}
+  - {key: meity, name: Ministry of Electronics and Information Technology, kind: ministry, verified: true, aliases: [MeitY, MEITY, Ministry of Electronics & Information Technology, Ministry of Electronics and IT]}
+  - {key: mohfw, name: Ministry of Health and Family Welfare, kind: ministry, sector: Healthcare, verified: true, aliases: [MoHFW, Ministry of Health & Family Welfare]}
+  - {key: moe, name: Ministry of Education, kind: ministry, verified: true, aliases: [MoE, Ministry of Human Resource Development]}
+  - {key: mhi, name: Ministry of Heavy Industries, kind: ministry, verified: true, aliases: [MHI]}
+  - {key: mopng, name: Ministry of Petroleum and Natural Gas, kind: ministry, sector: Oil & Gas, verified: true, aliases: [MoPNG, Ministry of Petroleum & Natural Gas]}
+  - {key: mocoal, name: Ministry of Coal, kind: ministry, sector: Mining, verified: true}
+  - {key: mosteel, name: Ministry of Steel, kind: ministry, sector: Metals, verified: true}
+  - {key: momines, name: Ministry of Mines, kind: ministry, sector: Mining, verified: true}
+  - {key: mojs, name: Ministry of Jal Shakti, kind: ministry, sector: Water, verified: true, aliases: [Jal Shakti Ministry, Ministry of Water Resources]}
+  - {key: mohua, name: Ministry of Housing and Urban Affairs, kind: ministry, verified: true, aliases: [MoHUA, Ministry of Housing & Urban Affairs]}
+  - {key: moca, name: Ministry of Civil Aviation, kind: ministry, sector: Aviation, verified: true, aliases: [MoCA]}
+  - {key: mopsw, name: "Ministry of Ports, Shipping and Waterways", kind: ministry, sector: Ports & Shipping, verified: true, aliases: [MoPSW, Ministry of Shipping, "Ministry of Ports, Shipping & Waterways"]}
+  - {key: mocomm, name: Ministry of Communications, kind: ministry, sector: Telecom, verified: true}
+  - {key: mea, name: Ministry of External Affairs, kind: ministry, verified: true, aliases: [MEA]}
+  - {key: mof, name: Ministry of Finance, kind: ministry, verified: true, aliases: [MoF]}
+  - {key: moa, name: Ministry of Agriculture and Farmers Welfare, kind: ministry, verified: true, aliases: [Ministry of Agriculture & Farmers Welfare, Ministry of Agriculture]}
+  - {key: mord, name: Ministry of Rural Development, kind: ministry, verified: true, aliases: [MoRD]}
+  - {key: moefcc, name: "Ministry of Environment, Forest and Climate Change", kind: ministry, verified: true, aliases: [MoEFCC]}
+  - {key: moes, name: Ministry of Earth Sciences, kind: ministry, verified: true, aliases: [MoES]}
+  - {key: mib, name: Ministry of Information and Broadcasting, kind: ministry, verified: true, aliases: [Ministry of Information & Broadcasting]}
+  - {key: mocai, name: Ministry of Commerce and Industry, kind: ministry, verified: true, aliases: [Ministry of Commerce & Industry]}
+  - {key: motextiles, name: Ministry of Textiles, kind: ministry, verified: true}
+  - {key: motourism, name: Ministry of Tourism, kind: ministry, verified: true}
+  - {key: moculture, name: Ministry of Culture, kind: ministry, verified: true}
+  - {key: molabour, name: Ministry of Labour and Employment, kind: ministry, verified: true, aliases: [Ministry of Labour & Employment]}
+  - {key: mospi, name: Ministry of Statistics and Programme Implementation, kind: ministry, verified: true, aliases: [MoSPI]}
+  - {key: msme, name: "Ministry of Micro, Small and Medium Enterprises", kind: ministry, verified: true, aliases: [Ministry of MSME]}
+  - {key: mocf, name: Ministry of Chemicals and Fertilizers, kind: ministry, verified: true, aliases: [Ministry of Chemicals & Fertilizers]}
+  - {key: mdoner, name: Ministry of Development of North Eastern Region, kind: ministry, verified: true, aliases: [MDoNER]}
+  - {key: mota, name: Ministry of Tribal Affairs, kind: ministry, verified: true}
+  - {key: mocafpd, name: "Ministry of Consumer Affairs, Food and Public Distribution", kind: ministry, verified: true}
+  - {key: msde, name: Ministry of Skill Development and Entrepreneurship, kind: ministry, verified: true, aliases: [MSDE]}
+  - {key: mopr, name: Ministry of Panchayati Raj, kind: ministry, verified: true}
+  - {key: molj, name: Ministry of Law and Justice, kind: ministry, verified: true}
+  - {key: moyas, name: Ministry of Youth Affairs and Sports, kind: ministry, verified: true}
+
+  # departments and organisations
+  - {key: dot, name: Department of Telecommunications, kind: department, parent: mocomm, sector: Telecom, verified: true, aliases: [DoT]}
+  - {key: posts, name: Department of Posts, kind: department, parent: mocomm, verified: true, aliases: [India Post]}
+  - {key: dst, name: Department of Science and Technology, kind: department, verified: true, aliases: [DST]}
+  - {key: dos, name: Department of Space, kind: department, sector: Space, verified: true}
+  - {key: isro, name: Indian Space Research Organisation, kind: department, parent: dos, sector: Space, verified: true, aliases: [ISRO, Indian Space Research Organization]}
+  - {key: dae, name: Department of Atomic Energy, kind: department, verified: true, aliases: [DAE]}
+  - {key: barc, name: Bhabha Atomic Research Centre, kind: department, parent: dae, verified: true, aliases: [BARC]}
+  - {key: dpsdae, name: "Directorate of Purchase and Stores, Department of Atomic Energy", kind: department, parent: dae, verified: true, aliases: [Directorate of Purchase and Stores, Directorate of Purchase & Stores]}
+  - {key: nfc, name: Nuclear Fuel Complex, kind: department, parent: dae, verified: true}
+  - {key: hwb, name: Heavy Water Board, kind: department, parent: dae, verified: true}
+  - {key: tmc, name: Tata Memorial Centre, kind: autonomous, parent: dae, sector: Healthcare, verified: true,
+     notes: "Grant-in-aid institution of the Department of Atomic Energy despite the name.",
+     aliases: [Tata Memorial Hospital, ACTREC, "Advanced Centre for Treatment, Research and Education in Cancer", "Advanced Centre for Treatment, Research & Education in Cancer"]}
+  - {key: drdo, name: Defence Research and Development Organisation, kind: department, parent: mod, sector: Defence, verified: true, aliases: [DRDO, Defence Research & Development Organisation]}
+  - {key: army, name: Indian Army, kind: armed_force, parent: mod, sector: Defence, verified: true}
+  - {key: navy, name: Indian Navy, kind: armed_force, parent: mod, sector: Defence, verified: true}
+  - {key: iaf, name: Indian Air Force, kind: armed_force, parent: mod, sector: Defence, verified: true, aliases: [IAF]}
+  - {key: icg, name: Indian Coast Guard, kind: armed_force, parent: mod, sector: Defence, verified: true}
+  - {key: mes, name: Military Engineer Services, kind: department, parent: mod, sector: Defence, verified: true, aliases: [MES, Military Engineering Services]}
+  - {key: bro, name: Border Roads Organisation, kind: department, parent: mod, sector: Roads, verified: true, aliases: [BRO, Border Roads Organization]}
+  - {key: assamrifles, name: Assam Rifles, kind: armed_force, parent: mha, sector: Defence, verified: true}
+  - {key: bsf, name: Border Security Force, kind: armed_force, parent: mha, verified: true, aliases: [BSF]}
+  - {key: crpf, name: Central Reserve Police Force, kind: armed_force, parent: mha, verified: true, aliases: [CRPF]}
+  - {key: cisf, name: Central Industrial Security Force, kind: armed_force, parent: mha, verified: true, aliases: [CISF]}
+  - {key: itbp, name: Indo-Tibetan Border Police, kind: armed_force, parent: mha, verified: true, aliases: [ITBP, Indo Tibetan Border Police]}
+  - {key: ssb, name: Sashastra Seema Bal, kind: armed_force, parent: mha, verified: true, aliases: [SSB]}
+  - {key: nsg, name: National Security Guard, kind: armed_force, parent: mha, verified: true, aliases: [NSG]}
+  - {key: delhipolice, name: Delhi Police, kind: police, parent: mha, state: Delhi, verified: true}
+  - {key: nfsu, name: National Forensic Sciences University, kind: autonomous, parent: mha, verified: true, aliases: [NFSU]}
+  - {key: cpwd, name: Central Public Works Department, kind: department, parent: mohua, sector: Buildings, verified: true, aliases: [CPWD]}
+  - {key: gem, name: Government e-Marketplace, kind: department, parent: mocai, verified: true,
+     notes: "Public procurement portal; the buyer behind a GeM order is a government body.",
+     aliases: [GeM, GeM Portal, Government e Marketplace, Government eMarketplace]}
+  - {key: nic, name: National Informatics Centre, kind: department, parent: meity, verified: true}
+  - {key: nicsi, name: National Informatics Centre Services Inc., kind: autonomous, parent: meity, verified: true, aliases: [NICSI, National Informatics Centre Services Incorporated]}
+  - {key: cdac, name: Centre for Development of Advanced Computing, kind: autonomous, parent: meity, verified: true, aliases: [C-DAC, CDAC]}
+  - {key: cdot, name: Centre for Development of Telematics, kind: autonomous, parent: dot, verified: true, aliases: [C-DOT, CDOT]}
+  - {key: stpi, name: Software Technology Parks of India, kind: autonomous, parent: meity, verified: true, aliases: [STPI]}
+  - {key: dic, name: Digital India Corporation, kind: autonomous, parent: meity, verified: true}
+  - {key: uidai, name: Unique Identification Authority of India, kind: statutory, parent: meity, verified: true, aliases: [UIDAI]}
+  - {key: nha, name: National Health Authority, kind: department, parent: mohfw, sector: Healthcare, verified: true}
+  - {key: icmr, name: Indian Council of Medical Research, kind: autonomous, parent: mohfw, sector: Healthcare, verified: true, aliases: [ICMR]}
+  - {key: aiims, name: All India Institute of Medical Sciences, kind: autonomous, parent: mohfw, sector: Healthcare, verified: true, aliases: [AIIMS]}
+  - {key: cmss, name: Central Medical Services Society, kind: autonomous, parent: mohfw, sector: Healthcare, verified: true, aliases: [CMSS]}
+  - {key: esic, name: Employees' State Insurance Corporation, kind: statutory, parent: molabour, verified: true, aliases: [ESIC, Employees State Insurance Corporation]}
+  - {key: epfo, name: Employees' Provident Fund Organisation, kind: statutory, parent: molabour, verified: true, aliases: [EPFO, Employees Provident Fund Organisation]}
+  - {key: kvs, name: Kendriya Vidyalaya Sangathan, kind: autonomous, parent: moe, verified: true, aliases: [KVS]}
+  - {key: nvs, name: Navodaya Vidyalaya Samiti, kind: autonomous, parent: moe, verified: true, aliases: [NVS]}
+  - {key: iit, name: Indian Institute of Technology, kind: autonomous, parent: moe, verified: true,
+     aliases: [IIT Bombay, IIT Delhi, IIT Madras, IIT Kanpur, IIT Kharagpur, IIT Roorkee, IIT Guwahati, IIT Hyderabad, IIT Indore, IIT Jodhpur, IIT Patna, IIT Bhubaneswar, IIT Gandhinagar, IIT Ropar, IIT Mandi, IIT Tirupati, IIT Palakkad, IIT Dharwad, IIT Bhilai, IIT Goa, IIT Jammu, "IIT (ISM) Dhanbad"]}
+  - {key: csir, name: Council of Scientific and Industrial Research, kind: autonomous, verified: true, aliases: [CSIR, Council of Scientific & Industrial Research]}
+  - {key: prasarbharati, name: Prasar Bharati, kind: statutory, parent: mib, verified: true, aliases: [Doordarshan, All India Radio]}
+
+  # statutory bodies, regulators and development finance institutions
+  - {key: nhai, name: National Highways Authority of India, kind: statutory, parent: morth, sector: Roads, verified: true, aliases: [NHAI, National Highway Authority of India]}
+  - {key: aai, name: Airports Authority of India, kind: statutory, parent: moca, sector: Aviation, verified: true, aliases: [AAI]}
+  - {key: iwai, name: Inland Waterways Authority of India, kind: statutory, parent: mopsw, sector: Ports & Shipping, verified: true, aliases: [IWAI]}
+  - {key: dvc, name: Damodar Valley Corporation, kind: statutory, parent: mop, sector: Power, verified: true, aliases: [DVC]}
+  - {key: bbmb, name: Bhakra Beas Management Board, kind: statutory, parent: mop, sector: Power, verified: true, aliases: [BBMB]}
+  - {key: cea, name: Central Electricity Authority, kind: statutory, parent: mop, sector: Power, verified: true}
+  - {key: cerc, name: Central Electricity Regulatory Commission, kind: statutory, parent: mop, sector: Power, verified: true, aliases: [CERC]}
+  - {key: nmcg, name: National Mission for Clean Ganga, kind: department, parent: mojs, sector: Water, verified: true, aliases: [NMCG, Namami Gange]}
+  - {key: cwcwater, name: Central Water Commission, kind: department, parent: mojs, sector: Water, verified: true}
+  - {key: nwda, name: National Water Development Agency, kind: autonomous, parent: mojs, sector: Water, verified: true, aliases: [NWDA]}
+  - {key: fci, name: Food Corporation of India, kind: statutory, parent: mocafpd, verified: true, aliases: [FCI]}
+  - {key: rbi, name: Reserve Bank of India, kind: statutory, parent: mof, verified: true, aliases: [RBI]}
+  - {key: sebi, name: Securities and Exchange Board of India, kind: statutory, parent: mof, verified: true, aliases: [SEBI]}
+  - {key: irdai, name: Insurance Regulatory and Development Authority of India, kind: statutory, parent: mof, verified: true, aliases: [IRDAI]}
+  - {key: trai, name: Telecom Regulatory Authority of India, kind: statutory, parent: dot, verified: true, aliases: [TRAI]}
+  - {key: nabard, name: National Bank for Agriculture and Rural Development, kind: statutory, parent: mof, verified: true, aliases: [NABARD]}
+  - {key: sidbi, name: Small Industries Development Bank of India, kind: statutory, parent: mof, verified: true, aliases: [SIDBI]}
+  - {key: eximindia, name: Export-Import Bank of India, kind: statutory, parent: mof, verified: true, aliases: [EXIM Bank, India Exim Bank, Exim Bank of India, Export Import Bank of India]}
+  - {key: nhb, name: National Housing Bank, kind: statutory, parent: mof, verified: true, aliases: [NHB]}
+  - {key: nabfid, name: National Bank for Financing Infrastructure and Development, kind: statutory, parent: mof, verified: true, aliases: [NaBFID]}
+  - {key: kvic, name: Khadi and Village Industries Commission, kind: statutory, parent: msme, verified: true, aliases: [KVIC]}
+  - {key: dda, name: Delhi Development Authority, kind: statutory, parent: mohua, state: Delhi, verified: true, aliases: [DDA]}
+  - {key: ndmc, name: New Delhi Municipal Council, kind: local_body, parent: gov-delhi, state: Delhi, verified: true, aliases: [NDMC]}
+  - {key: mcd, name: Municipal Corporation of Delhi, kind: local_body, parent: gov-delhi, state: Delhi, verified: true, aliases: [MCD]}
+  - {key: gstn, name: Goods and Services Tax Network, kind: autonomous, parent: mof, verified: true, aliases: [GSTN, GST Network]}
+
+  # major port authorities (statutory, Major Port Authorities Act 2021)
+  - {key: jnpa, name: Jawaharlal Nehru Port Authority, kind: statutory, parent: mopsw, state: Maharashtra, sector: Ports & Shipping, verified: true, aliases: [JNPA, JNPT, Jawaharlal Nehru Port Trust, Jawaharlal Nehru Port]}
+  - {key: mbpa, name: Mumbai Port Authority, kind: statutory, parent: mopsw, state: Maharashtra, sector: Ports & Shipping, verified: true, aliases: [Mumbai Port Trust, MbPT]}
+  - {key: chennaiport, name: Chennai Port Authority, kind: statutory, parent: mopsw, state: Tamil Nadu, sector: Ports & Shipping, verified: true, aliases: [Chennai Port Trust]}
+  - {key: smpkolkata, name: "Syama Prasad Mookerjee Port, Kolkata", kind: statutory, parent: mopsw, state: West Bengal, sector: Ports & Shipping, verified: true, aliases: [Syama Prasad Mookerjee Port Authority, Syama Prasad Mookerjee Port, Kolkata Port Trust, SMP Kolkata]}
+  - {key: paradipport, name: Paradip Port Authority, kind: statutory, parent: mopsw, state: Odisha, sector: Ports & Shipping, verified: true, aliases: [Paradip Port Trust]}
+  - {key: vizagport, name: Visakhapatnam Port Authority, kind: statutory, parent: mopsw, state: Andhra Pradesh, sector: Ports & Shipping, verified: true, aliases: [Visakhapatnam Port Trust]}
+  - {key: vocport, name: V.O. Chidambaranar Port Authority, kind: statutory, parent: mopsw, state: Tamil Nadu, sector: Ports & Shipping, verified: true, aliases: [VO Chidambaranar Port Authority, V.O.Chidambaranar Port Authority, Tuticorin Port Trust, V.O. Chidambaranar Port Trust]}
+  - {key: cochinport, name: Cochin Port Authority, kind: statutory, parent: mopsw, state: Kerala, sector: Ports & Shipping, verified: true, aliases: [Cochin Port Trust]}
+  - {key: nmpa, name: New Mangalore Port Authority, kind: statutory, parent: mopsw, state: Karnataka, sector: Ports & Shipping, verified: true, aliases: [New Mangalore Port Trust, NMPA, NMPT]}
+  - {key: mormugaoport, name: Mormugao Port Authority, kind: statutory, parent: mopsw, state: Goa, sector: Ports & Shipping, verified: true, aliases: [Mormugao Port Trust]}
+  - {key: deendayalport, name: Deendayal Port Authority, kind: statutory, parent: mopsw, state: Gujarat, sector: Ports & Shipping, verified: true, aliases: [Deendayal Port Trust, Kandla Port Trust, Kandla Port]}

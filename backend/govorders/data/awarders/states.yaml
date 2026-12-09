@@ -1,0 +1,334 @@
+# State public sector enterprises (SPSEs), utilities, development authorities and municipal bodies.
+# The state governments themselves ("Government of Gujarat", key gov-gujarat) are generated from
+# data/geo/india.yaml. In each group the state is the default parent and state of its entries.
+# Acronyms that two bodies share (MPPKVVCL: Poorv and Paschim; AMC, BMC, NMC, TMC, KMC) are either
+# registered on both, which makes them ambiguous, or left out.
+defaults: {kind: spse}
+groups:
+  - state: Andhra Pradesh
+    entries:
+      - {key: ap-apspdcl, name: Southern Power Distribution Company of Andhra Pradesh Limited, sector: Power, aliases: [APSPDCL, Andhra Pradesh Southern Power Distribution Company Limited]}
+      - {key: ap-apepdcl, name: Eastern Power Distribution Company of Andhra Pradesh Limited, sector: Power, aliases: [APEPDCL, Andhra Pradesh Eastern Power Distribution Company Limited]}
+      - {key: ap-apcpdcl, name: Andhra Pradesh Central Power Distribution Corporation Limited, sector: Power, aliases: [APCPDCL, Central Power Distribution Corporation of Andhra Pradesh Limited]}
+      - {key: ap-aptransco, name: Transmission Corporation of Andhra Pradesh Limited, sector: Transmission, aliases: [APTRANSCO, AP Transco]}
+      - {key: ap-apgenco, name: Andhra Pradesh Power Generation Corporation Limited, sector: Power, aliases: [APGENCO, AP Genco]}
+      - {key: ap-nredcap, name: New and Renewable Energy Development Corporation of Andhra Pradesh Limited, sector: Renewables, aliases: [NREDCAP]}
+      - {key: ap-apiic, name: Andhra Pradesh Industrial Infrastructure Corporation Limited, aliases: [APIIC]}
+      - {key: ap-apts, name: Andhra Pradesh Technology Services Limited, aliases: [APTS, Andhra Pradesh Technology Services]}
+      - {key: ap-apmsidc, name: Andhra Pradesh Medical Services and Infrastructure Development Corporation, sector: Healthcare, aliases: [APMSIDC]}
+      - {key: ap-apcrda, name: Andhra Pradesh Capital Region Development Authority, kind: statutory, aliases: [APCRDA]}
+      - {key: ap-apsrtc, name: Andhra Pradesh State Road Transport Corporation, kind: statutory, aliases: [APSRTC]}
+      - {key: ap-apmdc, name: Andhra Pradesh Mineral Development Corporation Limited, sector: Mining, aliases: [APMDC]}
+      - {key: ap-gvmc, name: Greater Visakhapatnam Municipal Corporation, kind: local_body, aliases: [GVMC]}
+  - state: Arunachal Pradesh
+    entries:
+      - {key: ar-dop, name: "Department of Power, Arunachal Pradesh", kind: department, sector: Power}
+  - state: Assam
+    entries:
+      - {key: as-apdcl, name: Assam Power Distribution Company Limited, sector: Power, aliases: [APDCL]}
+      - {key: as-aegcl, name: Assam Electricity Grid Corporation Limited, sector: Transmission, aliases: [AEGCL]}
+      - {key: as-apgcl, name: Assam Power Generation Corporation Limited, sector: Power, aliases: [APGCL]}
+      - {key: as-agcl, name: Assam Gas Company Limited, sector: Oil & Gas, aliases: [AGCL]}
+      - {key: as-gmc, name: Guwahati Municipal Corporation, kind: local_body}
+  - state: Bihar
+    entries:
+      - {key: br-bsphcl, name: Bihar State Power (Holding) Company Limited, sector: Power, aliases: [BSPHCL, Bihar State Power Holding Company Limited]}
+      - {key: br-nbpdcl, name: North Bihar Power Distribution Company Limited, sector: Power, aliases: [NBPDCL]}
+      - {key: br-sbpdcl, name: South Bihar Power Distribution Company Limited, sector: Power, aliases: [SBPDCL]}
+      - {key: br-bsptcl, name: Bihar State Power Transmission Company Limited, sector: Transmission, aliases: [BSPTCL]}
+      - {key: br-bsrdcl, name: Bihar State Road Development Corporation Limited, sector: Roads, aliases: [BSRDCL, BSRDC]}
+      - {key: br-bmsicl, name: Bihar Medical Services and Infrastructure Corporation Limited, sector: Healthcare, aliases: [BMSICL]}
+      - {key: br-buidco, name: Bihar Urban Infrastructure Development Corporation Limited, aliases: [BUIDCO]}
+      - {key: br-breda, name: Bihar Renewable Energy Development Agency, kind: department, sector: Renewables, aliases: [BREDA]}
+  - state: Chhattisgarh
+    entries:
+      - {key: cg-cspdcl, name: Chhattisgarh State Power Distribution Company Limited, sector: Power, aliases: [CSPDCL]}
+      - {key: cg-csptcl, name: Chhattisgarh State Power Transmission Company Limited, sector: Transmission, aliases: [CSPTCL]}
+      - {key: cg-cspgcl, name: Chhattisgarh State Power Generation Company Limited, sector: Power, aliases: [CSPGCL]}
+      - {key: cg-creda, name: Chhattisgarh State Renewable Energy Development Agency, kind: department, sector: Renewables, aliases: [CREDA]}
+      - {key: cg-cgmsc, name: Chhattisgarh Medical Services Corporation Limited, sector: Healthcare, aliases: [CGMSC, CGMSCL]}
+      - {key: cg-csidc, name: Chhattisgarh State Industrial Development Corporation Limited, aliases: [CSIDC]}
+  - state: Delhi
+    entries:
+      - {key: dl-djb, name: Delhi Jal Board, kind: statutory, sector: Water, aliases: [DJB]}
+      - {key: dl-dtl, name: Delhi Transco Limited, sector: Transmission, aliases: [DTL]}
+      - {key: dl-ipgcl, name: Indraprastha Power Generation Company Limited, sector: Power, aliases: [IPGCL]}
+      - {key: dl-ppcl, name: Pragati Power Corporation Limited, sector: Power, aliases: [PPCL]}
+      - {key: dl-dsiidc, name: Delhi State Industrial and Infrastructure Development Corporation Limited, aliases: [DSIIDC]}
+      - {key: dl-dtc, name: Delhi Transport Corporation, kind: statutory, aliases: [DTC]}
+      - {key: dl-pwd, name: "Public Works Department, Delhi", kind: department, aliases: [PWD Delhi]}
+  - state: Goa
+    entries:
+      - {key: ga-ged, name: "Electricity Department, Goa", kind: department, sector: Power, aliases: [Goa Electricity Department]}
+      - {key: ga-gsidc, name: Goa State Infrastructure Development Corporation Limited, aliases: [GSIDC]}
+  - state: Gujarat
+    entries:
+      - {key: gj-guvnl, name: Gujarat Urja Vikas Nigam Limited, sector: Power, verified: true, aliases: [GUVNL]}
+      - {key: gj-getco, name: Gujarat Energy Transmission Corporation Limited, parent: gj-guvnl, sector: Transmission, verified: true, aliases: [GETCO]}
+      - {key: gj-gsecl, name: Gujarat State Electricity Corporation Limited, parent: gj-guvnl, sector: Power, aliases: [GSECL]}
+      - {key: gj-dgvcl, name: Dakshin Gujarat Vij Company Limited, parent: gj-guvnl, sector: Power, aliases: [DGVCL]}
+      - {key: gj-mgvcl, name: Madhya Gujarat Vij Company Limited, parent: gj-guvnl, sector: Power, aliases: [MGVCL]}
+      - {key: gj-pgvcl, name: Paschim Gujarat Vij Company Limited, parent: gj-guvnl, sector: Power, aliases: [PGVCL]}
+      - {key: gj-ugvcl, name: Uttar Gujarat Vij Company Limited, parent: gj-guvnl, sector: Power, aliases: [UGVCL]}
+      - {key: gj-geda, name: Gujarat Energy Development Agency, kind: department, sector: Renewables, aliases: [GEDA]}
+      - {key: gj-gidc, name: Gujarat Industrial Development Corporation, kind: statutory, verified: true, aliases: [GIDC]}
+      - {key: gj-gmb, name: Gujarat Maritime Board, kind: statutory, sector: Ports & Shipping, verified: true, aliases: [GMB]}
+      - {key: gspc, name: Gujarat State Petroleum Corporation Limited, sector: Oil & Gas, aliases: [GSPC]}
+      - {key: gspl, name: Gujarat State Petronet Limited, parent: gspc, sector: Oil & Gas, aliases: [GSPL]}
+      - {key: gj-gujaratgas, name: Gujarat Gas Limited, sector: Oil & Gas}
+      - {key: gj-gsrdc, name: Gujarat State Road Development Corporation Limited, sector: Roads, aliases: [GSRDC]}
+      - {key: gj-ssnnl, name: Sardar Sarovar Narmada Nigam Limited, sector: Water, aliases: [SSNNL]}
+      - {key: gj-gwssb, name: Gujarat Water Supply and Sewerage Board, kind: statutory, sector: Water, aliases: [GWSSB]}
+      - {key: gj-gwil, name: Gujarat Water Infrastructure Limited, sector: Water, aliases: [GWIL]}
+      - {key: gj-gipcl, name: Gujarat Industries Power Company Limited, sector: Power, aliases: [GIPCL]}
+      - {key: gj-gmdc, name: Gujarat Mineral Development Corporation Limited, sector: Mining, aliases: [GMDC]}
+      - {key: gj-amc, name: Ahmedabad Municipal Corporation, kind: local_body, aliases: [Amdavad Municipal Corporation]}
+      - {key: gj-smc, name: Surat Municipal Corporation, kind: local_body}
+      - {key: gj-vmc, name: Vadodara Municipal Corporation, kind: local_body}
+      - {key: gj-rmc, name: Rajkot Municipal Corporation, kind: local_body}
+      - {key: gj-bmc, name: Bhavnagar Municipal Corporation, kind: local_body}
+      - {key: gj-jmc, name: Jamnagar Municipal Corporation, kind: local_body}
+      - {key: gj-gmc, name: Gandhinagar Municipal Corporation, kind: local_body}
+      - {key: gj-rnb, name: "Roads and Buildings Department, Gujarat", kind: department, sector: Roads}
+  - state: Haryana
+    entries:
+      - {key: hr-uhbvn, name: Uttar Haryana Bijli Vitran Nigam Limited, sector: Power, aliases: [UHBVN, UHBVNL]}
+      - {key: hr-dhbvn, name: Dakshin Haryana Bijli Vitran Nigam Limited, sector: Power, aliases: [DHBVN, DHBVNL]}
+      - {key: hr-hvpnl, name: Haryana Vidyut Prasaran Nigam Limited, sector: Transmission, aliases: [HVPNL, HVPN]}
+      - {key: hr-hpgcl, name: Haryana Power Generation Corporation Limited, sector: Power, aliases: [HPGCL]}
+      - {key: hr-hsiidc, name: Haryana State Industrial and Infrastructure Development Corporation Limited, aliases: [HSIIDC]}
+      - {key: hr-hsvp, name: Haryana Shehri Vikas Pradhikaran, kind: statutory, aliases: [HSVP, HUDA, Haryana Urban Development Authority]}
+      - {key: hr-gmda, name: Gurugram Metropolitan Development Authority, kind: statutory, aliases: [GMDA]}
+      - {key: hr-hareda, name: Haryana Renewable Energy Development Agency, kind: department, sector: Renewables, aliases: [HAREDA]}
+      - {key: hr-mcg, name: Municipal Corporation of Gurugram, kind: local_body, aliases: [Municipal Corporation Gurugram]}
+  - state: Himachal Pradesh
+    entries:
+      - {key: hp-hpsebl, name: Himachal Pradesh State Electricity Board Limited, sector: Power, aliases: [HPSEBL, HPSEB]}
+      - {key: hp-hpptcl, name: Himachal Pradesh Power Transmission Corporation Limited, sector: Transmission, aliases: [HPPTCL]}
+      - {key: hp-hppcl, name: Himachal Pradesh Power Corporation Limited, sector: Power, aliases: [HPPCL]}
+      - {key: hp-ecotourism, name: Eco-Tourism Society of Himachal Pradesh, kind: autonomous, aliases: [Ecotourism Society of Himachal Pradesh]}
+      - {key: hp-hptdc, name: Himachal Pradesh Tourism Development Corporation Limited, aliases: [HPTDC]}
+      - {key: hp-himurja, name: Himachal Pradesh Energy Development Agency, kind: department, sector: Renewables, aliases: [HIMURJA]}
+  - state: Jammu and Kashmir
+    entries:
+      - {key: jk-jpdcl, name: Jammu Power Distribution Corporation Limited, sector: Power, aliases: [JPDCL]}
+      - {key: jk-kpdcl, name: Kashmir Power Distribution Corporation Limited, sector: Power, aliases: [KPDCL]}
+      - {key: jk-jkpdd, name: "Power Development Department, Jammu and Kashmir", kind: department, sector: Power, aliases: [JKPDD, J&K Power Development Department]}
+      - {key: jk-jkspdc, name: Jammu and Kashmir State Power Development Corporation Limited, sector: Power, aliases: [JKSPDC]}
+      - {key: jk-jkptcl, name: Jammu and Kashmir Power Transmission Corporation Limited, sector: Transmission, aliases: [JKPTCL]}
+      - {key: jk-jkpcc, name: Jammu and Kashmir Projects Construction Corporation Limited, aliases: [JKPCC]}
+      - {key: jk-jkbank, name: The Jammu and Kashmir Bank Limited, sector: Banking, notes: "Majority held by the Government of Jammu and Kashmir.", aliases: [J&K Bank, Jammu & Kashmir Bank, Jammu and Kashmir Bank]}
+  - state: Jharkhand
+    entries:
+      - {key: jh-jbvnl, name: Jharkhand Bijli Vitran Nigam Limited, sector: Power, aliases: [JBVNL]}
+      - {key: jh-jusnl, name: Jharkhand Urja Sancharan Nigam Limited, sector: Transmission, aliases: [JUSNL]}
+      - {key: jh-juunl, name: Jharkhand Urja Utpadan Nigam Limited, sector: Power, aliases: [JUUNL]}
+      - {key: jh-jreda, name: Jharkhand Renewable Energy Development Agency, kind: department, sector: Renewables, aliases: [JREDA]}
+      - {key: jh-juidco, name: Jharkhand Urban Infrastructure Development Company Limited, aliases: [JUIDCO]}
+  - state: Karnataka
+    entries:
+      - {key: ka-kptcl, name: Karnataka Power Transmission Corporation Limited, sector: Transmission, verified: true, aliases: [KPTCL]}
+      - {key: ka-kpcl, name: Karnataka Power Corporation Limited, sector: Power, aliases: [KPCL]}
+      - {key: ka-bescom, name: Bangalore Electricity Supply Company Limited, sector: Power, aliases: [BESCOM, Bengaluru Electricity Supply Company Limited]}
+      - {key: ka-mescom, name: Mangalore Electricity Supply Company Limited, sector: Power, aliases: [MESCOM]}
+      - {key: ka-hescom, name: Hubli Electricity Supply Company Limited, sector: Power, aliases: [HESCOM]}
+      - {key: ka-gescom, name: Gulbarga Electricity Supply Company Limited, sector: Power, aliases: [GESCOM, Kalaburagi Electricity Supply Company Limited]}
+      - {key: ka-cescmysore, name: Chamundeshwari Electricity Supply Corporation Limited, sector: Power, aliases: [CESC Mysore, CESC Mysuru]}
+      - {key: ka-kredl, name: Karnataka Renewable Energy Development Limited, sector: Renewables, aliases: [KREDL]}
+      - {key: ka-kiadb, name: Karnataka Industrial Areas Development Board, kind: statutory, aliases: [KIADB]}
+      - {key: ksiidc, name: Karnataka State Industrial and Infrastructure Development Corporation Limited, verified: true, aliases: [KSIIDC, Karnataka State Industrial & Infrastructure Development Corporation Limited]}
+      - {key: ka-bbmp, name: Bruhat Bengaluru Mahanagara Palike, kind: local_body, aliases: [BBMP, Greater Bengaluru Authority]}
+      - {key: ka-bwssb, name: Bangalore Water Supply and Sewerage Board, kind: statutory, sector: Water, aliases: [BWSSB, Bengaluru Water Supply and Sewerage Board]}
+      - {key: ka-krdcl, name: Karnataka Road Development Corporation Limited, sector: Roads, aliases: [KRDCL]}
+      - {key: ka-bda, name: Bangalore Development Authority, kind: statutory, aliases: [BDA, Bengaluru Development Authority]}
+      - {key: ka-knnl, name: Karnataka Neeravari Nigam Limited, sector: Water, aliases: [KNNL]}
+      - {key: ka-vjnl, name: Visvesvaraya Jala Nigam Limited, sector: Water, aliases: [VJNL]}
+      - {key: ka-kridl, name: Karnataka Rural Infrastructure Development Limited, aliases: [KRIDL]}
+      - {key: ka-ksrtc, name: Karnataka State Road Transport Corporation, kind: statutory}
+  - state: Kerala
+    entries:
+      - {key: kl-kseb, name: Kerala State Electricity Board Limited, sector: Power, aliases: [KSEB, KSEBL]}
+      - {key: kl-kiifb, name: Kerala Infrastructure Investment Fund Board, kind: statutory, aliases: [KIIFB]}
+      - {key: kl-ksidc, name: Kerala State Industrial Development Corporation Limited, aliases: [KSIDC]}
+      - {key: kl-kinfra, name: Kerala Industrial Infrastructure Development Corporation, kind: statutory, aliases: [KINFRA]}
+      - {key: kl-kwa, name: Kerala Water Authority, kind: statutory, sector: Water, aliases: [KWA]}
+      - {key: kl-kmscl, name: Kerala Medical Services Corporation Limited, sector: Healthcare, aliases: [KMSCL]}
+      - {key: kl-visl, name: Vizhinjam International Seaport Limited, sector: Ports & Shipping, aliases: [VISL]}
+      - {key: kl-anert, name: Agency for New and Renewable Energy Research and Technology, kind: department, sector: Renewables, aliases: [ANERT]}
+  - state: Madhya Pradesh
+    entries:
+      - {key: mp-poorv, name: Madhya Pradesh Poorv Kshetra Vidyut Vitaran Company Limited, sector: Power, aliases: [MPPKVVCL, MP Poorv Kshetra Vidyut Vitaran Company Limited, M.P. Poorv Kshetra Vidyut Vitaran Company Limited]}
+      - {key: mp-madhya, name: Madhya Pradesh Madhya Kshetra Vidyut Vitaran Company Limited, sector: Power, aliases: [MPMKVVCL, MP Madhya Kshetra Vidyut Vitaran Company Limited, M.P. Madhya Kshetra Vidyut Vitaran Company Limited]}
+      - {key: mp-paschim, name: Madhya Pradesh Paschim Kshetra Vidyut Vitaran Company Limited, sector: Power, aliases: [MPPKVVCL, MP Paschim Kshetra Vidyut Vitaran Company Limited, M.P. Paschim Kshetra Vidyut Vitaran Company Limited]}
+      - {key: mp-mppmcl, name: M.P. Power Management Company Limited, sector: Power, aliases: [MPPMCL, Madhya Pradesh Power Management Company Limited]}
+      - {key: mp-mpptcl, name: M.P. Power Transmission Company Limited, sector: Transmission, aliases: [MPPTCL, Madhya Pradesh Power Transmission Company Limited]}
+      - {key: mp-mppgcl, name: M.P. Power Generating Company Limited, sector: Power, aliases: [MPPGCL, Madhya Pradesh Power Generating Company Limited]}
+      - {key: mp-mprdc, name: Madhya Pradesh Road Development Corporation Limited, sector: Roads, aliases: [MPRDC]}
+      - {key: mp-mpidc, name: Madhya Pradesh Industrial Development Corporation Limited, aliases: [MPIDC, MP Industrial Development Corporation]}
+      - {key: mp-mpuvn, name: Madhya Pradesh Urja Vikas Nigam Limited, sector: Renewables, aliases: [MPUVN, MP Urja Vikas Nigam]}
+      - {key: mp-rumsl, name: Rewa Ultra Mega Solar Limited, kind: govt_jv, sector: Renewables, aliases: [RUMSL],
+         holdings: [{holder: seci, pct: 50}, {holder: mp-mpuvn, pct: 50}]}
+      - {key: mp-mpjnm, name: Madhya Pradesh Jal Nigam Maryadit, sector: Water, aliases: [MPJNM, MP Jal Nigam]}
+      - {key: mp-nvda, name: Narmada Valley Development Authority, kind: statutory, sector: Water, aliases: [NVDA]}
+      - {key: mp-pwd, name: "Public Works Department, Madhya Pradesh", kind: department, aliases: [MP PWD]}
+  - state: Maharashtra
+    entries:
+      - {key: mh-msedcl, name: Maharashtra State Electricity Distribution Company Limited, sector: Power, verified: true, aliases: [MSEDCL, Mahavitaran, MahaVitaran]}
+      - {key: mh-msetcl, name: Maharashtra State Electricity Transmission Company Limited, sector: Transmission, verified: true, aliases: [MSETCL, Mahatransco, MahaTransco]}
+      - {key: mh-mspgcl, name: Maharashtra State Power Generation Company Limited, sector: Power, verified: true, aliases: [MSPGCL, Mahagenco, MahaGenco]}
+      - {key: mh-mseb, name: MSEB Holding Company Limited, sector: Power, aliases: [MSEB Holding]}
+      - {key: mh-mahapreit, name: Mahatma Phule Renewable Energy and Infrastructure Technology Limited, sector: Renewables, aliases: [MAHAPREIT]}
+      - {key: mh-meda, name: Maharashtra Energy Development Agency, kind: department, sector: Renewables, aliases: [MEDA]}
+      - {key: mh-midc, name: Maharashtra Industrial Development Corporation, kind: statutory, verified: true, aliases: [MIDC]}
+      - {key: cidco, name: City and Industrial Development Corporation of Maharashtra Limited, verified: true, aliases: [CIDCO, City & Industrial Development Corporation of Maharashtra Limited]}
+      - {key: mmrda, name: Mumbai Metropolitan Region Development Authority, kind: statutory, verified: true, aliases: [MMRDA]}
+      - {key: mh-msrdc, name: Maharashtra State Road Development Corporation Limited, sector: Roads, aliases: [MSRDC]}
+      - {key: mh-mcgm, name: Municipal Corporation of Greater Mumbai, kind: local_body, aliases: [MCGM, Brihanmumbai Municipal Corporation]}
+      - {key: mh-pmc, name: Pune Municipal Corporation, kind: local_body}
+      - {key: mh-pcmc, name: Pimpri Chinchwad Municipal Corporation, kind: local_body, aliases: [PCMC]}
+      - {key: mh-nagpurmc, name: Nagpur Municipal Corporation, kind: local_body}
+      - {key: mh-nashikmc, name: Nashik Municipal Corporation, kind: local_body}
+      - {key: mh-thanemc, name: Thane Municipal Corporation, kind: local_body}
+      - {key: mh-nmmc, name: Navi Mumbai Municipal Corporation, kind: local_body, aliases: [NMMC]}
+      - {key: mh-kdmc, name: Kalyan Dombivli Municipal Corporation, kind: local_body, aliases: [KDMC]}
+      - {key: mh-mjp, name: Maharashtra Jeevan Pradhikaran, kind: statutory, sector: Water, aliases: [MJP]}
+      - {key: mh-mhada, name: Maharashtra Housing and Area Development Authority, kind: statutory, aliases: [MHADA]}
+      - {key: mh-sra, name: Slum Rehabilitation Authority, kind: statutory}
+      - {key: mh-msrtc, name: Maharashtra State Road Transport Corporation, kind: statutory, aliases: [MSRTC]}
+      - {key: mh-best, name: Brihanmumbai Electric Supply and Transport Undertaking, kind: local_body, aliases: [BEST, BEST Undertaking]}
+      - {key: mh-pmrda, name: Pune Metropolitan Region Development Authority, kind: statutory, aliases: [PMRDA]}
+      - {key: mh-msidc, name: Maharashtra State Infrastructure Development Corporation Limited, aliases: [MSIDC]}
+      - {key: mh-mmb, name: Maharashtra Maritime Board, kind: statutory, sector: Ports & Shipping}
+      - {key: mh-pwd, name: "Public Works Department, Maharashtra", kind: department, aliases: [PWD Maharashtra]}
+  - state: Manipur
+    entries:
+      - {key: mn-mspdcl, name: Manipur State Power Distribution Company Limited, sector: Power, aliases: [MSPDCL]}
+      - {key: mn-mspcl, name: Manipur State Power Company Limited, sector: Power, aliases: [MSPCL]}
+  - state: Meghalaya
+    entries:
+      - {key: ml-meecl, name: Meghalaya Energy Corporation Limited, sector: Power, aliases: [MeECL]}
+      - {key: ml-mepdcl, name: Meghalaya Power Distribution Corporation Limited, sector: Power, aliases: [MePDCL]}
+      - {key: ml-meptcl, name: Meghalaya Power Transmission Corporation Limited, sector: Transmission, aliases: [MePTCL]}
+      - {key: ml-mepgcl, name: Meghalaya Power Generation Corporation Limited, sector: Power, aliases: [MePGCL]}
+  - state: Mizoram
+    entries:
+      - {key: mz-ped, name: "Power and Electricity Department, Mizoram", kind: department, sector: Power}
+  - state: Nagaland
+    entries:
+      - {key: nl-dop, name: "Department of Power, Nagaland", kind: department, sector: Power}
+  - state: Odisha
+    entries:
+      - {key: gridco, name: GRIDCO Limited, sector: Power, verified: true, aliases: [GRIDCO, Grid Corporation of Odisha Limited]}
+      - {key: od-optcl, name: Odisha Power Transmission Corporation Limited, sector: Transmission, aliases: [OPTCL]}
+      - {key: od-ohpc, name: Odisha Hydro Power Corporation Limited, sector: Power, aliases: [OHPC]}
+      - {key: od-opgc, name: Odisha Power Generation Corporation Limited, sector: Power, aliases: [OPGC]}
+      - {key: od-idco, name: Odisha Industrial Infrastructure Development Corporation, kind: statutory, aliases: [IDCO]}
+      - {key: od-obcc, name: Odisha Bridge and Construction Corporation Limited, aliases: [OBCC]}
+      - {key: od-occ, name: Odisha Construction Corporation Limited}
+      - {key: od-omc, name: Odisha Mining Corporation Limited, sector: Mining}
+      - {key: od-oreda, name: Odisha Renewable Energy Development Agency, kind: department, sector: Renewables, aliases: [OREDA]}
+      - {key: od-ravenshaw, name: Ravenshaw University, kind: autonomous, aliases: [Ravenshaw University Cuttack]}
+      - {key: od-utkal, name: Utkal University, kind: autonomous}
+  - state: Punjab
+    entries:
+      - {key: pb-pspcl, name: Punjab State Power Corporation Limited, sector: Power, aliases: [PSPCL]}
+      - {key: pb-pstcl, name: Punjab State Transmission Corporation Limited, sector: Transmission, aliases: [PSTCL]}
+      - {key: pb-peda, name: Punjab Energy Development Agency, kind: department, sector: Renewables, aliases: [PEDA]}
+      - {key: pb-puda, name: Punjab Urban Planning and Development Authority, kind: statutory, aliases: [PUDA]}
+      - {key: pb-gmada, name: Greater Mohali Area Development Authority, kind: statutory, aliases: [GMADA]}
+      - {key: pb-psiec, name: Punjab Small Industries and Export Corporation Limited, aliases: [PSIEC]}
+      - {key: pb-pwssb, name: Punjab Water Supply and Sewerage Board, kind: statutory, sector: Water, aliases: [PWSSB]}
+  - state: Rajasthan
+    entries:
+      - {key: rj-jvvnl, name: Jaipur Vidyut Vitran Nigam Limited, sector: Power, verified: true, aliases: [JVVNL]}
+      - {key: rj-avvnl, name: Ajmer Vidyut Vitran Nigam Limited, sector: Power, aliases: [AVVNL]}
+      - {key: rj-jdvvnl, name: Jodhpur Vidyut Vitran Nigam Limited, sector: Power, aliases: [JdVVNL, JDVVNL]}
+      - {key: rj-rvpn, name: Rajasthan Rajya Vidyut Prasaran Nigam Limited, sector: Transmission, aliases: [RVPN, RRVPNL, RVPNL]}
+      - {key: rj-rvun, name: Rajasthan Rajya Vidyut Utpadan Nigam Limited, sector: Power, aliases: [RVUN, RVUNL, RRVUNL]}
+      - {key: rj-ruvnl, name: Rajasthan Urja Vikas Nigam Limited, sector: Power, aliases: [RUVNL]}
+      - {key: rj-rrecl, name: Rajasthan Renewable Energy Corporation Limited, sector: Renewables, aliases: [RRECL]}
+      - {key: rj-riico, name: Rajasthan State Industrial Development and Investment Corporation Limited, aliases: [RIICO]}
+      - {key: rj-phed, name: "Public Health Engineering Department, Rajasthan", kind: department, sector: Water, aliases: [PHED Rajasthan]}
+      - {key: rj-ruidp, name: Rajasthan Urban Infrastructure Development Project, kind: department, aliases: [RUIDP]}
+      - {key: rj-rsrdc, name: Rajasthan State Road Development and Construction Corporation Limited, sector: Roads, aliases: [RSRDC]}
+      - {key: rj-jda, name: Jaipur Development Authority, kind: statutory, aliases: [JDA]}
+      - {key: rj-rmscl, name: Rajasthan Medical Services Corporation Limited, sector: Healthcare, aliases: [RMSCL]}
+      - {key: rj-risl, name: RajCOMP Info Services Limited, aliases: [RISL]}
+  - state: Sikkim
+    entries:
+      - {key: sk-epd, name: "Energy and Power Department, Sikkim", kind: department, sector: Power}
+  - state: Tamil Nadu
+    entries:
+      - {key: tn-tneb, name: Tamil Nadu Electricity Board Limited, sector: Power, aliases: [TNEB]}
+      - {key: tn-tnpdcl, name: Tamil Nadu Power Distribution Corporation Limited, sector: Power, aliases: [TNPDCL, TANGEDCO, Tamil Nadu Generation and Distribution Corporation Limited]}
+      - {key: tn-tngecl, name: Tamil Nadu Green Energy Corporation Limited, sector: Renewables, aliases: [TNGECL]}
+      - {key: tn-tnpgcl, name: Tamil Nadu Power Generation Corporation Limited, sector: Power, aliases: [TNPGCL]}
+      - {key: tn-tantransco, name: Tamil Nadu Transmission Corporation Limited, sector: Transmission, aliases: [TANTRANSCO]}
+      - {key: tn-tidco, name: Tamil Nadu Industrial Development Corporation Limited, aliases: [TIDCO]}
+      - {key: tn-sipcot, name: State Industries Promotion Corporation of Tamil Nadu Limited, aliases: [SIPCOT]}
+      - {key: tn-cmwssb, name: Chennai Metropolitan Water Supply and Sewerage Board, kind: statutory, sector: Water, aliases: [CMWSSB, Chennai Metro Water]}
+      - {key: tn-twad, name: Tamil Nadu Water Supply and Drainage Board, kind: statutory, sector: Water, aliases: [TWAD Board, TWAD]}
+      - {key: tn-gcc, name: Greater Chennai Corporation, kind: local_body}
+      - {key: tn-tnhb, name: Tamil Nadu Housing Board, kind: statutory, aliases: [TNHB]}
+      - {key: tn-tnmsc, name: Tamil Nadu Medical Services Corporation Limited, sector: Healthcare, aliases: [TNMSC]}
+      - {key: tn-elcot, name: Electronics Corporation of Tamil Nadu Limited, aliases: [ELCOT]}
+  - state: Telangana
+    entries:
+      - {key: tg-tgspdcl, name: Southern Power Distribution Company of Telangana Limited, sector: Power, aliases: [TGSPDCL, TSSPDCL]}
+      - {key: tg-tgnpdcl, name: Northern Power Distribution Company of Telangana Limited, sector: Power, aliases: [TGNPDCL, TSNPDCL]}
+      - {key: tg-tgtransco, name: Transmission Corporation of Telangana Limited, sector: Transmission, aliases: [TGTRANSCO, TSTRANSCO, TG Transco, TS Transco]}
+      - {key: tg-tggenco, name: Telangana State Power Generation Corporation Limited, sector: Power, aliases: [TGGENCO, TSGENCO, TG Genco, TS Genco]}
+      - {key: tg-tgiic, name: Telangana State Industrial Infrastructure Corporation Limited, aliases: [TGIIC, TSIIC]}
+      - {key: tg-hmwssb, name: Hyderabad Metropolitan Water Supply and Sewerage Board, kind: statutory, sector: Water, aliases: [HMWSSB]}
+      - {key: tg-ghmc, name: Greater Hyderabad Municipal Corporation, kind: local_body, aliases: [GHMC]}
+      - {key: tg-hmda, name: Hyderabad Metropolitan Development Authority, kind: statutory, aliases: [HMDA]}
+      - {key: tg-tgredco, name: Telangana State Renewable Energy Development Corporation Limited, sector: Renewables, aliases: [TGREDCO, TSREDCO]}
+      - {key: tg-sccl, name: The Singareni Collieries Company Limited, sector: Mining, verified: true, aliases: [SCCL, Singareni Collieries Company Limited],
+         holdings: [{holder: gov-telangana, pct: 51}, {holder: goi, pct: 49}]}
+  - state: Tripura
+    entries:
+      - {key: tr-tsecl, name: Tripura State Electricity Corporation Limited, sector: Power, aliases: [TSECL]}
+      - {key: tr-ttdcl, name: Tripura Tourism Development Corporation Limited, aliases: [TTDCL]}
+  - state: Uttar Pradesh
+    entries:
+      - {key: up-uppcl, name: Uttar Pradesh Power Corporation Limited, sector: Power, aliases: [UPPCL]}
+      - {key: up-pvvnl, name: Paschimanchal Vidyut Vitran Nigam Limited, sector: Power, aliases: [PVVNL]}
+      - {key: up-mvvnl, name: Madhyanchal Vidyut Vitran Nigam Limited, sector: Power, aliases: [MVVNL]}
+      - {key: up-dvvnl, name: Dakshinanchal Vidyut Vitran Nigam Limited, sector: Power, aliases: [DVVNL]}
+      - {key: up-puvvnl, name: Purvanchal Vidyut Vitran Nigam Limited, sector: Power, aliases: [PuVVNL, PUVVNL]}
+      - {key: up-kesco, name: Kanpur Electricity Supply Company Limited, sector: Power, aliases: [KESCo, KESCO]}
+      - {key: uprvunl, name: Uttar Pradesh Rajya Vidyut Utpadan Nigam Limited, sector: Power, aliases: [UPRVUNL]}
+      - {key: up-upptcl, name: Uttar Pradesh Power Transmission Corporation Limited, sector: Transmission, aliases: [UPPTCL]}
+      - {key: up-upneda, name: Uttar Pradesh New and Renewable Energy Development Agency, kind: department, sector: Renewables, aliases: [UPNEDA]}
+      - {key: up-upeida, name: Uttar Pradesh Expressways Industrial Development Authority, kind: statutory, sector: Roads, aliases: [UPEIDA]}
+      - {key: up-upsida, name: Uttar Pradesh State Industrial Development Authority, kind: statutory, aliases: [UPSIDA]}
+      - {key: up-yeida, name: Yamuna Expressway Industrial Development Authority, kind: statutory, aliases: [YEIDA]}
+      - {key: up-noida, name: New Okhla Industrial Development Authority, kind: statutory, aliases: [Noida Authority]}
+      - {key: gnida, name: Greater Noida Industrial Development Authority, kind: statutory, verified: true, aliases: [GNIDA, Greater Noida Authority]}
+      - {key: up-upjn, name: Uttar Pradesh Jal Nigam, kind: statutory, sector: Water, aliases: [UP Jal Nigam, UPJN]}
+      - {key: up-uprnn, name: Uttar Pradesh Rajkiya Nirman Nigam Limited, aliases: [UPRNN]}
+      - {key: up-upsbc, name: Uttar Pradesh State Bridge Corporation Limited, sector: Roads, aliases: [UPSBC]}
+      - {key: up-lda, name: Lucknow Development Authority, kind: statutory}
+      - {key: up-upmscl, name: Uttar Pradesh Medical Supplies Corporation Limited, sector: Healthcare, aliases: [UPMSCL]}
+  - state: Uttarakhand
+    entries:
+      - {key: uk-upcl, name: Uttarakhand Power Corporation Limited, sector: Power, aliases: [UPCL]}
+      - {key: uk-ptcul, name: Power Transmission Corporation of Uttarakhand Limited, sector: Transmission, aliases: [PTCUL]}
+      - {key: uk-ujvnl, name: Uttarakhand Jal Vidyut Nigam Limited, sector: Power, aliases: [UJVNL, UJVN]}
+      - {key: uk-ureda, name: Uttarakhand Renewable Energy Development Agency, kind: department, sector: Renewables, aliases: [UREDA]}
+      - {key: uk-siidcul, name: State Infrastructure and Industrial Development Corporation of Uttarakhand Limited, aliases: [SIIDCUL]}
+  - state: West Bengal
+    entries:
+      - {key: wb-wbsedcl, name: West Bengal State Electricity Distribution Company Limited, sector: Power, verified: true, aliases: [WBSEDCL]}
+      - {key: wb-wbsetcl, name: West Bengal State Electricity Transmission Company Limited, sector: Transmission, aliases: [WBSETCL]}
+      - {key: wb-wbpdcl, name: West Bengal Power Development Corporation Limited, sector: Power, aliases: [WBPDCL]}
+      - {key: wb-wbidc, name: West Bengal Industrial Development Corporation Limited, aliases: [WBIDC]}
+      - {key: wb-hidco, name: West Bengal Housing Infrastructure Development Corporation Limited, aliases: [WBHIDCO, HIDCO]}
+      - {key: wb-kmda, name: Kolkata Metropolitan Development Authority, kind: statutory, aliases: [KMDA]}
+      - {key: wb-kmc, name: Kolkata Municipal Corporation, kind: local_body}
+  - state: Puducherry
+    entries:
+      - {key: py-ed, name: "Electricity Department, Puducherry", kind: department, sector: Power, aliases: [Puducherry Electricity Department]}
+  - state: Andaman and Nicobar Islands
+    entries:
+      - {key: an-ed, name: "Electricity Department, Andaman and Nicobar Administration", kind: department, sector: Power}

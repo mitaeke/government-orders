@@ -225,7 +225,7 @@ def words_to_number(text: str) -> Decimal | None:
 # Mentions
 # ---------------------------------------------------------------------------------------------
 
-QUAL_APPROX = r"(?:approx(?:imately|\.)?|appx\.?|about|around|nearly|close\s+to|roughly|estimated(?:\s+at)?|~|c\.|circa|aprox\.?)"
+QUAL_APPROX = r"(?:approx(?:imately|imate|\.)?|appx\.?|about|around|nearly|close\s+to|roughly|estimated(?:\s+at)?|~|c\.|circa|aprox\.?)"
 QUAL_OVER = r"(?:over|more\s+than|above|exceeding|in\s+excess\s+of|upwards\s+of|greater\s+than|beyond)"
 QUAL_UPTO = r"(?:up\s*to|upto|not\s+exceeding|maximum\s+of|max\.?|ceiling\s+of|a\s+maximum\s+of|capped\s+at)"
 
@@ -487,13 +487,53 @@ def _attach_qualifiers(text: str, a: AmountMention) -> None:
     if p:
         tok = p.group(1).lower()
         a.periodic = "per_month" if "month" in tok or tok.replace(" ", "").startswith("p.m") or tok == "pm" else "per_annum"
-    if a.kind == "exact" and (re.search(rf"{QUAL_APPROX}\s*$", window_before, re.I)
-                              or re.match(r"\s*(?:/-\s*)?\(?\s*(?:approx(?:imately|\.)?|appx\.?|approximate(?:ly)?)\b", window_after, re.I)):
+    else:
+        pb = _PERIODIC_BEFORE_RE.search(window_before)
+        if pb:
+            a.periodic = "per_month" if re.search(r"month", pb.group(0), re.I) else "per_annum"
+    if a.kind == "exact" and (re.search(rf"{QUAL_APPROX}\s*{_STRAY_CUR}$", window_before, re.I)
+                              or _APPROX_AFTER_RE.match(window_after)
+                              or _ESTIMATED_VALUE_RE.search(window_before)):
         a.kind = "approx"
-    if a.kind == "exact" and re.search(rf"{QUAL_OVER}\s*$", window_before, re.I):
+    if a.kind == "exact" and re.search(rf"{QUAL_OVER}\s*{_STRAY_CUR}$", window_before, re.I):
         a.kind = "over"
-    if a.kind == "exact" and re.search(rf"{QUAL_UPTO}\s*$", window_before, re.I):
+    if a.kind == "exact" and re.search(rf"{QUAL_UPTO}\s*{_STRAY_CUR}$", window_before, re.I):
         a.kind = "upto"
+
+
+# "approx." after the amount: right after it, after an aside in brackets ("Rs. 252.00 Crores
+# (excluding GST) - Approx."), after the amount in words ("(Rupees Seven Crore Forty-One Lakh
+# (approx.))"), or after up to three words before a bracket ("Rs. 1.21 Crores New Order (approx.)").
+# An aside with digits in it is another amount, and its "approx" is its own: "US $ 49,51,158.554
+# (INR 45 Crores Approx)" and "USD 12.5 million (approx. INR 104 Crores)" are exact dollar
+# figures with a rounded rupee conversion.
+_APPROX_WORD = r"(?:approx(?:imately|\.)?|appx\.?|approximate(?:ly)?)\b"
+_APPROX_AFTER_RE = re.compile(
+    r"\s*(?:/-\s*)?(?:"
+    rf"{_APPROX_WORD}"
+    rf"|\(\s*{_APPROX_WORD}(?![^()]{{0,40}}\d)"
+    rf"|\([^()\d]{{0,80}}\)\s*[-–,]?\s*\(?\s*{_APPROX_WORD}"
+    rf"|\(\s*(?:Rupees|Rs\.?|INR)\b[^()\d]{{0,160}}?\(?\s*{_APPROX_WORD}"
+    rf"|(?:[A-Za-z]+\s+){{1,3}}\(\s*{_APPROX_WORD})",
+    re.I,
+)
+# a currency word or stray bracket left between a qualifier and the matched amount:
+# "Approximate INR ₹2.31 Crore", "(approx. INR [323.40 Lakhs)"
+_STRAY_CUR = r"(?:(?:INR|Rs\.?|Rupees|₹)\s*|[\[(:]\s*)*"
+# "Expected Annual Revenue: ~INR 155 crore", "Annual Concession Fee of ₹19,25,000/-", "monthly billing of Rs …"
+# ("Annual Maintenance Contract value" is a total, not a yearly figure)
+_PERIODIC_BEFORE_RE = re.compile(
+    r"(?:\b(?:annual(?:i[sz]ed)?|yearly|monthly)\s+(?!maintenance\b|rate\s+contract\b|report\b|general\b|turnover\b)"
+    r"(?:[a-z]+\s+){0,2}?(?:fees?|revenues?|rent(?:als?)?|value|billing|income|payments?|charges?|consideration|"
+    r"amount|tariff|lease)|\bper\s+(?:annum|year|month))\b[^.;\n]{0,40}$",
+    re.I,
+)
+# "The estimated contract value is Rs. 2.73 crores", "approximate order value: ₹ 45 Cr"
+_ESTIMATED_VALUE_RE = re.compile(
+    r"\b(?:estimated|approximate|tentative|indicative|approx\.?)\s+(?:[a-z()/]+\s+){0,3}"
+    r"(?:value|cost|amount|consideration|price|size|worth)\b[^.;\n\d]{0,30}$",
+    re.I,
+)
 
 
 _NUMBER_TOKENS = set(_SMALL) - {"a", "an"} | set(_WORD_UNITS) | {"point"}

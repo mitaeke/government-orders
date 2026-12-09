@@ -1,0 +1,48 @@
+# Domestic private awarders that recur in filings. A company not listed here and not resolved
+# otherwise is still classed PRIVATE by rule when its name ends in an Indian company suffix,
+# but marked as inferred. "CESC" alone is ambiguous with CESC Mysore and never matches by itself.
+defaults: {kind: company, parent: null}
+entries:
+  - {key: adanigreen, name: Adani Green Energy Limited, sector: Renewables, aliases: [AGEL, Adani Green Energy, Adani Green]}
+  - {key: aesl, name: Adani Energy Solutions Limited, sector: Transmission, aliases: [AESL, Adani Energy Solutions, Adani Transmission Limited]}
+  - {key: adanipower, name: Adani Power Limited, sector: Power, aliases: [Adani Power]}
+  - {key: apsez, name: Adani Ports and Special Economic Zone Limited, sector: Ports & Shipping, aliases: [APSEZ, Adani Ports & Special Economic Zone Limited, Adani Ports]}
+  - {key: adanient, name: Adani Enterprises Limited, aliases: [Adani Enterprises]}
+  - {key: atgl, name: Adani Total Gas Limited, sector: Oil & Gas, aliases: [ATGL, Adani Total Gas]}
+  - {key: aahl, name: Adani Airport Holdings Limited, sector: Aviation, aliases: [AAHL, Adani Airport Holdings]}
+  - {key: ambuja, name: Ambuja Cements Limited, sector: Cement, aliases: [Ambuja Cements]}
+  - {key: ril, name: Reliance Industries Limited, aliases: [RIL, Reliance Industries]}
+  - {key: jio, name: Reliance Jio Infocomm Limited, sector: Telecom, aliases: [Reliance Jio, Jio]}
+  - {key: ripl, name: Reliance Innoventures Private Limited, aliases: [RIPL]}
+  - {key: rnel, name: Reliance New Energy Limited, sector: Renewables, aliases: [Reliance New Energy]}
+  - {key: rinfra, name: Reliance Infrastructure Limited, aliases: [Reliance Infrastructure, R-Infra, RInfra]}
+  - {key: tatapower, name: The Tata Power Company Limited, sector: Power, aliases: [Tata Power, Tata Power Company Limited, Tata Power Co. Ltd.]}
+  - {key: tprel, name: Tata Power Renewable Energy Limited, sector: Renewables, aliases: [TPREL]}
+  - {key: tatasteel, name: Tata Steel Limited, sector: Metals, aliases: [Tata Steel]}
+  - {key: tatamotors, name: Tata Motors Limited, aliases: [Tata Motors]}
+  - {key: tcs, name: Tata Consultancy Services Limited, sector: IT, aliases: [TCS, Tata Consultancy Services]}
+  - {key: tataprojects, name: Tata Projects Limited, aliases: [Tata Projects]}
+  - {key: lt, name: Larsen & Toubro Limited, aliases: [L&T, Larsen and Toubro Limited, Larsen & Toubro, L & T]}
+  - {key: jswsteel, name: JSW Steel Limited, sector: Metals, aliases: [JSW Steel]}
+  - {key: jswenergy, name: JSW Energy Limited, sector: Power, aliases: [JSW Energy]}
+  - {key: jswinfra, name: JSW Infrastructure Limited, sector: Ports & Shipping, aliases: [JSW Infrastructure]}
+  - {key: vedanta, name: Vedanta Limited, sector: Metals, aliases: [Vedanta]}
+  - {key: hindalco, name: Hindalco Industries Limited, sector: Metals, aliases: [Hindalco]}
+  - {key: utkal, name: Utkal Alumina International Limited, parent: hindalco, sector: Metals, aliases: [Utkal Alumina]}
+  - {key: ultratech, name: UltraTech Cement Limited, sector: Cement, aliases: [UltraTech Cement, UltraTech]}
+  - {key: torrentpower, name: Torrent Power Limited, sector: Power, aliases: [Torrent Power]}
+  - {key: torrentgas, name: Torrent Gas Limited, sector: Oil & Gas, aliases: [Torrent Gas Private Limited]}
+  - {key: cesc, name: CESC Limited, sector: Power, ambiguous: [CESC], aliases: [CESC, Calcutta Electric Supply Corporation]}
+  - {key: meil, name: Megha Engineering & Infrastructures Limited, aliases: [MEIL, Megha Engineering and Infrastructures Limited, Megha Engineering]}
+  - {key: hdfcbank, name: HDFC Bank Limited, sector: Banking, aliases: [HDFC Bank]}
+  - {key: icicibank, name: ICICI Bank Limited, sector: Banking, aliases: [ICICI Bank]}
+  - {key: axisbank, name: Axis Bank Limited, sector: Banking, aliases: [Axis Bank]}
+  - {key: kotakbank, name: Kotak Mahindra Bank Limited, sector: Banking, aliases: [Kotak Mahindra Bank]}
+  - {key: airtel, name: Bharti Airtel Limited, sector: Telecom, aliases: [Bharti Airtel, Airtel]}
+  - {key: industowers, name: Indus Towers Limited, sector: Telecom, aliases: [Indus Towers]}
+  - {key: infosys, name: Infosys Limited, sector: IT, aliases: [Infosys]}
+  - {key: wipro, name: Wipro Limited, sector: IT, aliases: [Wipro]}
+  - {key: siemensindia, name: Siemens Limited, sector: Capital Goods, notes: "Indian listed subsidiary; Siemens AG is a separate, foreign entry.", aliases: [Siemens Ltd]}
+  - {key: creditaccess, name: CreditAccess Grameen Limited, sector: Finance, aliases: [CreditAccess Grameen]}
+  - {key: saraswatbank, name: Saraswat Co-operative Bank Limited, kind: cooperative, ownership: PRIVATE, sector: Banking, aliases: [Saraswat Bank, Saraswat Cooperative Bank Limited]}
+  - {key: pathya, name: "People's Association for Total Help & Youth Applause", kind: non_profit, ownership: PRIVATE, aliases: [Pathya]}

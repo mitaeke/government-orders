@@ -1,0 +1,168 @@
+# Central public sector enterprises (CPSEs: 51% or more held by the Union or other CPSEs),
+# their subsidiaries and government joint ventures, PSU banks and insurers.
+# Acronyms that collide with other organisations are left out on purpose: HCL (HCLTech),
+# RCF (Rail Coach Factory), CBI (the investigation bureau), NIC (National Insurance), HPL (HPL Electric).
+defaults: {kind: cpse}
+entries:
+  # power
+  - {key: ntpc, name: NTPC Limited, parent: mop, sector: Power, isin: INE733E01010, verified: true, aliases: [NTPC, National Thermal Power Corporation, National Thermal Power Corporation Limited]}
+  - {key: ngel, name: NTPC Green Energy Limited, parent: ntpc, sector: Renewables, verified: true, aliases: [NGEL, NTPC Green]}
+  - {key: nrel, name: NTPC Renewable Energy Limited, parent: ngel, sector: Renewables, verified: true, aliases: [NTPC REL]}
+  - {key: nhpc, name: NHPC Limited, parent: mop, sector: Power, verified: true, aliases: [NHPC, National Hydroelectric Power Corporation]}
+  - {key: sjvn, name: SJVN Limited, parent: mop, sector: Power, verified: true, aliases: [SJVN, Satluj Jal Vidyut Nigam, Satluj Jal Vidyut Nigam Limited]}
+  - {key: sgel, name: SJVN Green Energy Limited, parent: sjvn, sector: Renewables, verified: true, aliases: [SGEL, SJVN Green]}
+  - {key: thdc, name: THDC India Limited, parent: ntpc, sector: Power, verified: true, aliases: [THDC, THDCIL, Tehri Hydro Development Corporation]}
+  - {key: neepco, name: North Eastern Electric Power Corporation Limited, parent: ntpc, sector: Power, verified: true, aliases: [NEEPCO]}
+  - {key: nlc, name: NLC India Limited, parent: mocoal, sector: Power, verified: true, aliases: [NLCIL, NLC India, Neyveli Lignite Corporation, Neyveli Lignite Corporation Limited]}
+  - {key: nirl, name: NLC India Renewables Limited, parent: nlc, sector: Renewables, verified: true, aliases: [NIRL]}
+  - {key: nspcl, name: NTPC-SAIL Power Company Limited, kind: govt_jv, parent: ntpc, sector: Power, verified: true, aliases: [NSPCL, NTPC SAIL Power Company],
+     holdings: [{holder: ntpc, pct: 50}, {holder: sail, pct: 50}]}
+  - {key: meja, name: Meja Urja Nigam Private Limited, kind: govt_jv, parent: ntpc, state: Uttar Pradesh, sector: Power, verified: true,
+     notes: "A CPSE joint venture that is a private limited company: 'Pvt Ltd' does not mean private.",
+     aliases: [MUNPL, Meja Urja Nigam], holdings: [{holder: ntpc, pct: 50}, {holder: uprvunl, pct: 50}]}
+  - {key: nvvn, name: NTPC Vidyut Vyapar Nigam Limited, parent: ntpc, sector: Power, verified: true, aliases: [NVVN]}
+  - {key: pvunl, name: Patratu Vidyut Utpadan Nigam Limited, kind: govt_jv, parent: ntpc, state: Jharkhand, sector: Power, aliases: [PVUNL]}
+  - {key: npgc, name: Nabinagar Power Generating Company Limited, parent: ntpc, state: Bihar, sector: Power, aliases: [NPGC, NPGCL]}
+  - {key: powergrid, name: Power Grid Corporation of India Limited, parent: mop, sector: Transmission, verified: true, aliases: [POWERGRID, PGCIL, Power Grid, PowerGrid, Power Grid Corporation of India]}
+  - {key: gridindia, name: Grid Controller of India Limited, parent: mop, sector: Transmission, verified: true, aliases: [Grid-India, Grid India, Power System Operation Corporation, POSOCO]}
+  - {key: pfc, name: Power Finance Corporation Limited, parent: mop, sector: Finance, verified: true, aliases: [PFC, Power Finance Corporation]}
+  - {key: rec, name: REC Limited, parent: pfc, sector: Finance, verified: true, aliases: [REC, Rural Electrification Corporation, Rural Electrification Corporation Limited]}
+  - {key: recpdcl, name: REC Power Development and Consultancy Limited, parent: rec, sector: Power, verified: true, aliases: [RECPDCL, REC PDCL, REC Power Development & Consultancy Limited]}
+  - {key: pfccl, name: PFC Consulting Limited, parent: pfc, sector: Power, verified: true, aliases: [PFCCL]}
+  - {key: seci, name: Solar Energy Corporation of India Limited, parent: mnre, sector: Renewables, verified: true, aliases: [SECI, Solar Energy Corporation of India]}
+  - {key: ireda, name: Indian Renewable Energy Development Agency Limited, parent: mnre, sector: Finance, verified: true, aliases: [IREDA]}
+  - {key: eesl, name: Energy Efficiency Services Limited, kind: govt_jv, parent: mop, sector: Power, verified: true, aliases: [EESL]}
+  - {key: cesl, name: Convergence Energy Services Limited, parent: eesl, sector: Power, verified: true, aliases: [CESL]}
+  - {key: bhel, name: Bharat Heavy Electricals Limited, parent: mhi, sector: Capital Goods, verified: true, aliases: [BHEL]}
+
+  # oil and gas
+  - {key: iocl, name: Indian Oil Corporation Limited, parent: mopng, sector: Oil & Gas, verified: true, aliases: [IOCL, IOC, IndianOil, Indian Oil, Indian Oil Corporation]}
+  - {key: bpcl, name: Bharat Petroleum Corporation Limited, parent: mopng, sector: Oil & Gas, verified: true, aliases: [BPCL, Bharat Petroleum]}
+  - {key: hpcl, name: Hindustan Petroleum Corporation Limited, parent: ongc, sector: Oil & Gas, verified: true, aliases: [HPCL, Hindustan Petroleum],
+     holdings: [{holder: ongc, pct: 54.90, from: 2018-01-31, source: "ONGC acquisition of the Government's stake (Jan 2018)"}]}
+  - {key: ongc, name: Oil and Natural Gas Corporation Limited, parent: mopng, sector: Oil & Gas, verified: true, aliases: [ONGC, Oil & Natural Gas Corporation, Oil and Natural Gas Corporation]}
+  - {key: ovl, name: ONGC Videsh Limited, parent: ongc, sector: Oil & Gas, verified: true, aliases: [OVL, ONGC Videsh]}
+  - {key: oil, name: Oil India Limited, parent: mopng, sector: Oil & Gas, verified: true, aliases: [OIL, Oil India]}
+  - {key: gail, name: GAIL (India) Limited, parent: mopng, sector: Oil & Gas, verified: true, aliases: [GAIL, GAIL India, GAIL (India), Gas Authority of India Limited]}
+  - {key: gailgas, name: GAIL Gas Limited, parent: gail, sector: Oil & Gas, verified: true}
+  - {key: eil, name: Engineers India Limited, parent: mopng, sector: Oil & Gas, verified: true, aliases: [EIL, Engineers India]}
+  - {key: mrpl, name: Mangalore Refinery and Petrochemicals Limited, parent: ongc, sector: Oil & Gas, verified: true, aliases: [MRPL, Mangalore Refinery & Petrochemicals Limited]}
+  - {key: cpcl, name: Chennai Petroleum Corporation Limited, parent: iocl, sector: Oil & Gas, verified: true, aliases: [CPCL]}
+  - {key: nrl, name: Numaligarh Refinery Limited, parent: oil, state: Assam, sector: Oil & Gas, verified: true, aliases: [NRL]}
+  - {key: isprl, name: Indian Strategic Petroleum Reserves Limited, parent: mopng, sector: Oil & Gas, verified: true, aliases: [ISPRL]}
+  - {key: bgrl, name: Bharat Gas Resources Limited, parent: bpcl, sector: Oil & Gas}
+  - {key: hrrl, name: HPCL Rajasthan Refinery Limited, kind: govt_jv, parent: hpcl, state: Rajasthan, sector: Oil & Gas, aliases: [HRRL],
+     holdings: [{holder: hpcl, pct: 74}, {holder: gov-rajasthan, pct: 26}]}
+  - {key: bcpl, name: Brahmaputra Cracker and Polymer Limited, parent: gail, state: Assam, sector: Oil & Gas, aliases: [BCPL]}
+
+  # coal, mining and metals
+  - {key: cil, name: Coal India Limited, parent: mocoal, sector: Mining, verified: true, aliases: [CIL, Coal India]}
+  - {key: bccl, name: Bharat Coking Coal Limited, parent: cil, state: Jharkhand, sector: Mining, verified: true, aliases: [BCCL]}
+  - {key: ccl, name: Central Coalfields Limited, parent: cil, state: Jharkhand, sector: Mining, verified: true, aliases: [CCL]}
+  - {key: ecl, name: Eastern Coalfields Limited, parent: cil, state: West Bengal, sector: Mining, verified: true, aliases: [ECL]}
+  - {key: mcl, name: Mahanadi Coalfields Limited, parent: cil, state: Odisha, sector: Mining, verified: true, aliases: [MCL]}
+  - {key: ncl, name: Northern Coalfields Limited, parent: cil, state: Madhya Pradesh, sector: Mining, verified: true, aliases: [NCL]}
+  - {key: secl, name: South Eastern Coalfields Limited, parent: cil, state: Chhattisgarh, sector: Mining, verified: true, aliases: [SECL]}
+  - {key: wcl, name: Western Coalfields Limited, parent: cil, state: Maharashtra, sector: Mining, verified: true, aliases: [WCL]}
+  - {key: cmpdi, name: Central Mine Planning and Design Institute Limited, parent: cil, state: Jharkhand, sector: Mining, verified: true, aliases: [CMPDI, CMPDIL]}
+  - {key: nmdc, name: NMDC Limited, parent: mosteel, sector: Mining, verified: true, aliases: [NMDC, National Mineral Development Corporation]}
+  - {key: nmdcsteel, name: NMDC Steel Limited, parent: mosteel, sector: Metals, verified: true}
+  - {key: moil, name: MOIL Limited, parent: mosteel, sector: Mining, verified: true, aliases: [MOIL, Manganese Ore (India) Limited]}
+  - {key: kiocl, name: KIOCL Limited, parent: mosteel, sector: Mining, verified: true, aliases: [KIOCL]}
+  - {key: hindcopper, name: Hindustan Copper Limited, parent: momines, sector: Mining, verified: true, aliases: [Hindustan Copper]}
+  - {key: nalco, name: National Aluminium Company Limited, parent: momines, sector: Metals, verified: true, aliases: [NALCO]}
+  - {key: sail, name: Steel Authority of India Limited, parent: mosteel, sector: Metals, verified: true, aliases: [SAIL, Steel Authority of India]}
+  - {key: rinl, name: Rashtriya Ispat Nigam Limited, parent: mosteel, state: Andhra Pradesh, sector: Metals, verified: true, aliases: [RINL, Visakhapatnam Steel Plant, Vizag Steel]}
+  - {key: mecon, name: MECON Limited, parent: mosteel, verified: true, aliases: [MECON]}
+  - {key: mstc, name: MSTC Limited, parent: mosteel, verified: true, aliases: [MSTC]}
+
+  # defence
+  - {key: hal, name: Hindustan Aeronautics Limited, parent: mod, sector: Defence, verified: true, aliases: [HAL]}
+  - {key: bel, name: Bharat Electronics Limited, parent: mod, sector: Defence, verified: true, aliases: [BEL]}
+  - {key: bdl, name: Bharat Dynamics Limited, parent: mod, sector: Defence, verified: true, aliases: [BDL]}
+  - {key: beml, name: BEML Limited, parent: mod, sector: Defence, verified: true, aliases: [BEML, Bharat Earth Movers Limited]}
+  - {key: mdl, name: Mazagon Dock Shipbuilders Limited, parent: mod, sector: Defence, verified: true, aliases: [MDL, Mazagon Dock, Mazagon Dock Limited]}
+  - {key: grse, name: Garden Reach Shipbuilders & Engineers Limited, parent: mod, state: West Bengal, sector: Defence, verified: true, aliases: [GRSE, Garden Reach Shipbuilders and Engineers Limited, Garden Reach Ship Builders and Engineers Limited]}
+  - {key: gsl, name: Goa Shipyard Limited, parent: mod, state: Goa, sector: Defence, verified: true, aliases: [Goa Shipyard]}
+  - {key: hsl, name: Hindustan Shipyard Limited, parent: mod, state: Andhra Pradesh, sector: Defence, verified: true, aliases: [Hindustan Shipyard]}
+  - {key: midhani, name: Mishra Dhatu Nigam Limited, parent: mod, sector: Defence, verified: true, aliases: [MIDHANI]}
+  - {key: aweil, name: Advanced Weapons and Equipment India Limited, parent: mod, sector: Defence, verified: true, aliases: [AWEIL]}
+  - {key: munitions, name: Munitions India Limited, parent: mod, sector: Defence, verified: true, aliases: [MIL]}
+  - {key: avnl, name: Armoured Vehicles Nigam Limited, parent: mod, sector: Defence, verified: true, aliases: [AVNL]}
+  - {key: yil, name: Yantra India Limited, parent: mod, sector: Defence, verified: true}
+  - {key: iol, name: India Optel Limited, parent: mod, sector: Defence, verified: true}
+  - {key: gliders, name: Gliders India Limited, parent: mod, sector: Defence, verified: true}
+  - {key: tcl, name: Troop Comforts Limited, parent: mod, sector: Defence, verified: true}
+
+  # telecom, broadcasting and IT
+  - {key: bsnl, name: Bharat Sanchar Nigam Limited, parent: dot, sector: Telecom, verified: true, aliases: [BSNL]}
+  - {key: mtnl, name: Mahanagar Telephone Nigam Limited, parent: dot, sector: Telecom, verified: true, aliases: [MTNL]}
+  - {key: bbnl, name: Bharat Broadband Nigam Limited, parent: dot, sector: Telecom, verified: true, aliases: [BBNL]}
+  - {key: iti, name: ITI Limited, parent: dot, sector: Telecom, verified: true, aliases: [Indian Telephone Industries]}
+  - {key: tcil, name: Telecommunications Consultants India Limited, parent: dot, sector: Telecom, verified: true, aliases: [TCIL]}
+  - {key: becil, name: Broadcast Engineering Consultants India Limited, parent: mib, verified: true, aliases: [BECIL]}
+  - {key: nsil, name: NewSpace India Limited, parent: dos, sector: Space, verified: true, aliases: [NSIL]}
+  - {key: antrix, name: Antrix Corporation Limited, parent: dos, sector: Space, verified: true}
+  - {key: npcil, name: Nuclear Power Corporation of India Limited, parent: dae, sector: Power, verified: true, aliases: [NPCIL]}
+  - {key: bhavini, name: Bharatiya Nabhikiya Vidyut Nigam Limited, parent: dae, sector: Power, verified: true, aliases: [BHAVINI]}
+  - {key: ucil, name: Uranium Corporation of India Limited, parent: dae, sector: Mining, verified: true, aliases: [UCIL]}
+  - {key: ecil, name: Electronics Corporation of India Limited, parent: dae, verified: true, aliases: [ECIL]}
+  - {key: irel, name: IREL (India) Limited, parent: dae, sector: Mining, verified: true, aliases: [IREL, Indian Rare Earths Limited]}
+
+  # construction, consultancy, housing
+  - {key: nbcc, name: NBCC (India) Limited, parent: mohua, sector: Buildings, verified: true, aliases: [NBCC, NBCC India, National Buildings Construction Corporation, National Buildings Construction Corporation Limited]}
+  - {key: hscc, name: HSCC (India) Limited, parent: nbcc, sector: Healthcare, verified: true, aliases: [HSCC]}
+  - {key: epil, name: Engineering Projects (India) Limited, parent: mhi, verified: true, aliases: [EPIL, Engineering Projects India Limited]}
+  - {key: wapcos, name: WAPCOS Limited, parent: mojs, sector: Water, verified: true, aliases: [WAPCOS]}
+  - {key: npcc, name: National Projects Construction Corporation Limited, parent: wapcos, verified: true, aliases: [NPCC]}
+  - {key: hindprefab, name: Hindustan Prefab Limited, parent: mohua, verified: true}
+  - {key: bridgeroof, name: Bridge & Roof Co. (India) Limited, parent: mhi, verified: true, aliases: [Bridge and Roof Company (India) Limited]}
+  - {key: hudco, name: Housing and Urban Development Corporation Limited, parent: mohua, sector: Finance, verified: true, aliases: [HUDCO]}
+  - {key: pdil, name: Projects & Development India Limited, parent: mocf, verified: true, aliases: [PDIL]}
+  - {key: hll, name: HLL Lifecare Limited, parent: mohfw, sector: Healthcare, verified: true, aliases: [HLL Lifecare]}
+  - {key: hites, name: HLL Infra Tech Services Limited, parent: hll, sector: Healthcare, verified: true, aliases: [HITES]}
+  - {key: nhidcl, name: National Highways and Infrastructure Development Corporation Limited, parent: morth, sector: Roads, verified: true, aliases: [NHIDCL, National Highways & Infrastructure Development Corporation Limited]}
+  - {key: nhlml, name: National Highways Logistics Management Limited, parent: nhai, sector: Roads, verified: true, aliases: [NHLML]}
+  - {key: kpl, name: Kamarajar Port Limited, parent: mopsw, state: Tamil Nadu, sector: Ports & Shipping, verified: true, aliases: [Kamarajar Port, Ennore Port Limited]}
+  - {key: sci, name: The Shipping Corporation of India Limited, parent: mopsw, sector: Ports & Shipping, verified: true, aliases: [Shipping Corporation of India]}
+  - {key: csl, name: Cochin Shipyard Limited, parent: mopsw, state: Kerala, sector: Defence, verified: true, aliases: [Cochin Shipyard]}
+  - {key: dci, name: Dredging Corporation of India Limited, parent: mopsw, sector: Ports & Shipping, verified: true, aliases: [DCI, Dredging Corporation of India]}
+  - {key: itdc, name: India Tourism Development Corporation Limited, parent: motourism, verified: true, aliases: [ITDC]}
+  - {key: itpo, name: India Trade Promotion Organisation, parent: mocai, verified: true, aliases: [ITPO]}
+  - {key: nsic, name: National Small Industries Corporation Limited, parent: msme, verified: true, aliases: [NSIC]}
+  - {key: cwcwh, name: Central Warehousing Corporation, parent: mocafpd, sector: Logistics, verified: true}
+  - {key: stc, name: The State Trading Corporation of India Limited, parent: mocai, verified: true, aliases: [State Trading Corporation of India]}
+  - {key: mmtc, name: MMTC Limited, parent: mocai, verified: true, aliases: [MMTC]}
+  - {key: balmer, name: Balmer Lawrie & Co. Limited, parent: mopng, verified: true, aliases: [Balmer Lawrie]}
+  - {key: nfl, name: National Fertilizers Limited, parent: mocf, sector: Fertilizers, verified: true, aliases: [NFL]}
+  - {key: rcfl, name: Rashtriya Chemicals and Fertilizers Limited, parent: mocf, sector: Fertilizers, verified: true, aliases: [Rashtriya Chemicals & Fertilizers Limited]}
+  - {key: fact, name: The Fertilisers and Chemicals Travancore Limited, parent: mocf, state: Kerala, sector: Fertilizers, verified: true, aliases: [FACT]}
+  - {key: hurl, name: Hindustan Urvarak & Rasayan Limited, kind: govt_jv, parent: mocf, sector: Fertilizers, verified: true, aliases: [HURL, Hindustan Urvarak and Rasayan Limited]}
+  - {key: iifcl, name: India Infrastructure Finance Company Limited, parent: mof, sector: Finance, verified: true, aliases: [IIFCL]}
+  - {key: ifci, name: IFCI Limited, parent: mof, sector: Finance, verified: true, aliases: [IFCI]}
+
+  # banks and insurers in the public sector (government awarders by type)
+  - {key: sbi, name: State Bank of India, kind: psu_bank, parent: mof, sector: Banking, verified: true, aliases: [SBI]}
+  - {key: pnb, name: Punjab National Bank, kind: psu_bank, parent: mof, sector: Banking, verified: true, aliases: [PNB]}
+  - {key: bob, name: Bank of Baroda, kind: psu_bank, parent: mof, sector: Banking, verified: true, aliases: [BoB]}
+  - {key: canara, name: Canara Bank, kind: psu_bank, parent: mof, sector: Banking, verified: true}
+  - {key: unionbank, name: Union Bank of India, kind: psu_bank, parent: mof, sector: Banking, verified: true}
+  - {key: boi, name: Bank of India, kind: psu_bank, parent: mof, sector: Banking, verified: true}
+  - {key: indianbank, name: Indian Bank, kind: psu_bank, parent: mof, sector: Banking, verified: true}
+  - {key: centralbank, name: Central Bank of India, kind: psu_bank, parent: mof, sector: Banking, verified: true}
+  - {key: iob, name: Indian Overseas Bank, kind: psu_bank, parent: mof, sector: Banking, verified: true, aliases: [IOB]}
+  - {key: uco, name: UCO Bank, kind: psu_bank, parent: mof, sector: Banking, verified: true}
+  - {key: bom, name: Bank of Maharashtra, kind: psu_bank, parent: mof, sector: Banking, verified: true}
+  - {key: psb, name: Punjab & Sind Bank, kind: psu_bank, parent: mof, sector: Banking, verified: true, aliases: [Punjab and Sind Bank]}
+  - {key: ippb, name: India Post Payments Bank Limited, kind: psu_bank, parent: posts, sector: Banking, verified: true, aliases: [IPPB, India Post Payments Bank]}
+  - {key: lic, name: Life Insurance Corporation of India, kind: psu_insurer, parent: mof, sector: Insurance, verified: true, aliases: [LIC, LIC of India]}
+  - {key: gicre, name: General Insurance Corporation of India, kind: psu_insurer, parent: mof, sector: Insurance, verified: true, aliases: [GIC Re]}
+  - {key: niacl, name: The New India Assurance Company Limited, kind: psu_insurer, parent: mof, sector: Insurance, verified: true, aliases: [New India Assurance, NIACL]}
+  - {key: uiic, name: United India Insurance Company Limited, kind: psu_insurer, parent: mof, sector: Insurance, verified: true, aliases: [United India Insurance]}
+  - {key: oicl, name: The Oriental Insurance Company Limited, kind: psu_insurer, parent: mof, sector: Insurance, verified: true, aliases: [Oriental Insurance]}
+  - {key: nicl, name: National Insurance Company Limited, kind: psu_insurer, parent: mof, sector: Insurance, verified: true, aliases: [National Insurance Company]}
+  - {key: aic, name: Agriculture Insurance Company of India Limited, kind: psu_insurer, parent: mof, sector: Insurance, verified: true}
+  - {key: idbi, name: IDBI Bank Limited, kind: company, parent: null, sector: Banking, aliases: [IDBI Bank],
+     notes: "Strategic sale announced; re-check the shareholding after any completion.",
+     holdings: [{holder: goi, pct: 45.48, from: 2019-01-21}, {holder: lic, kind: look_through, pct: 49.24, from: 2019-01-21,
+                 source: "LIC holds its stake as promoter, not as a portfolio investment"}]}

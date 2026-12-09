@@ -229,6 +229,128 @@ def extract(
         typer.echo(f"extract: {st}")
 
 
+# ---------------------------------------------------------------------------------------------
+# Awarder registry and resolution
+# ---------------------------------------------------------------------------------------------
+registry_app = typer.Typer(no_args_is_help=True, help="Awarder registry (data/awarders/*.yaml).")
+app.add_typer(registry_app, name="registry")
+
+
+@registry_app.command("check")
+def registry_check() -> None:
+    """Validate the registry files and list aliases shared by unrelated entities."""
+    from govorders.pipeline.resolve.matcher import Matcher
+    from govorders.pipeline.resolve.registry import RegistryError, load_registry
+
+    try:
+        reg = load_registry()
+    except RegistryError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    m = Matcher(reg)
+    kinds: dict[str, int] = {}
+    for e in reg.entries.values():
+        kinds[e.kind] = kinds.get(e.kind, 0) + 1
+    typer.echo(f"registry {reg.version}: {len(reg.entries)} entries, "
+               f"{sum(len(e.holdings) for e in reg.entries.values())} holdings")
+    typer.echo("  " + ", ".join(f"{k}={v}" for k, v in sorted(kinds.items())))
+    for form, keys in sorted(m.collisions.items()):
+        typer.echo(f"  ambiguous alias {form!r}: {', '.join(keys)}")
+
+
+@registry_app.command("load")
+def registry_load() -> None:
+    """Write the registry to the database (upsert by key; removed entries are deleted)."""
+    from govorders.db.base import init_db, session_scope
+    from govorders.pipeline.resolve.registry import sync_registry
+
+    init_db()
+    with session_scope() as session:
+        typer.echo(str(sync_registry(session)))
+
+
+@app.command("resolve")
+def resolve(
+    ids: str = typer.Option("", help="Comma-separated announcement ids (default: every order item)."),
+    verbose: bool = False,
+) -> None:
+    """Match awarders to the registry and classify them (re-runnable without re-extracting)."""
+    _setup_logging(verbose)
+    from govorders.db.base import init_db, session_scope
+    from govorders.pipeline.resolve.resolver import ResolveStage
+
+    s = get_settings()
+    init_db()
+    with session_scope() as session:
+        stage = ResolveStage(session, threshold=s.govt_threshold_pct)
+        typer.echo(str(stage.run(ids=[int(x) for x in ids.split(",") if x] or None)))
+
+
+@app.command("dedup")
+def dedup(verbose: bool = False) -> None:
+    """Cluster order items into order events (BSE/NSE twins, re-filings, revisions, XBRL copies)."""
+    _setup_logging(verbose)
+    import json
+
+    from govorders.db.base import init_db, session_scope
+    from govorders.pipeline.dedup.stage import DedupStage
+
+    init_db()
+    with session_scope() as session:
+        stats = DedupStage(session).run()
+        typer.echo(json.dumps(stats.as_dict(), indent=1))
+
+
+@app.command("eval")
+def eval_labels(
+    labels: list[str] = typer.Argument(None, help="Label files (default: eval/labels/*.yaml)."),
+    show_held: bool = typer.Option(False, help="List the labelled orders the pipeline holds for review."),
+) -> None:
+    """Check the database against hand-audited labels; fails on any silent error or regression."""
+    from pathlib import Path
+
+    from govorders.db.base import init_db, session_scope
+    from govorders.evaluate import evaluate
+
+    paths = [Path(p) for p in labels] if labels else sorted(
+        (Path(__file__).resolve().parents[1] / "eval" / "labels").glob("*.yaml"))
+    if not paths:
+        typer.echo("no label files found", err=True)
+        raise typer.Exit(2)
+    init_db()
+    failed = False
+    with session_scope() as session:
+        for p in paths:
+            rep = evaluate(session, p)
+            typer.echo(f"{p.name}: {rep.summary()}")
+            for key, diffs in rep.silent_errors:
+                typer.echo(f"  SILENT ERROR {key}\n    " + "\n    ".join(diffs))
+            for key, why in rep.regressions:
+                typer.echo(f"  REGRESSION {key}: {why}")
+            for key in rep.missing:
+                typer.echo(f"  missing {key}")
+            if show_held:
+                for key, reasons in rep.held:
+                    typer.echo(f"  held {key}: {', '.join(reasons)}")
+            failed |= not rep.ok
+    if failed:
+        raise typer.Exit(1)
+
+
+@app.command("serve")
+def serve(host: str = "127.0.0.1", port: int = 8000, static: str = typer.Option(
+        "", help="Directory of the built dashboard (default: ../frontend/dist when present)")) -> None:
+    """Run the API (and the built dashboard, when present)."""
+    from pathlib import Path
+
+    import uvicorn
+
+    from govorders.api.app import create_app
+
+    static_dir = Path(static) if static else Path(__file__).resolve().parents[2] / "frontend" / "dist"
+    uvicorn.run(create_app(static_dir=static_dir if static_dir.is_dir() else None), host=host, port=port)
+
+
 def main() -> None:  # pragma: no cover
     app()
 

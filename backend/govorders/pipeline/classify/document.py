@@ -24,6 +24,23 @@ COMPLETION_CERTIFICATE_RE = re.compile(
     r"\b(?:(?:provisional\s+|final\s+)?completion\s+certificate|certificate\s+of\s+(?:provisional\s+)?completion|"
     r"taking[\s-]over\s+certificate)\b", re.I)
 
+# Borrowing and lending ("Utilization of Unsecured Channel Financing Facility", "IREDA secures USD 100
+# million ECB facility from SBI"): their Reg 30 agreement annexure (terms, consideration, related party …)
+# looks like an order annexure.  A "Line of Credit" that funds an export order is not matched.
+LOAN_FACILITY_RE = re.compile(
+    r"\b(?:loan|credit|financing|finance|borrowings?|ecb|overdraft|working[\s-]capital|term[\s-]loan|cash[\s-]credit|"
+    r"channel[\s-]financ\w*|debt|refinanc\w*|bill\s+discounting|factoring)\s+(?:facility|facilities|agreements?|"
+    r"arrangements?|sanction\w*|limits?)\b|"
+    r"\bexternal\s+commercial\s+borrowings?\b|"
+    r"\b(?:sanction|availment|utili[sz]ation|drawdown|disbursement)\s+of\s+(?:(?:an?|the)\s+)?(?:[\w-]+\s+){0,4}?"
+    r"(?:loan|facility|facilities|borrowings?)\b|"
+    r"\b(?:loan|facility|borrowing)\s+(?:of|aggregating|amounting)\b[^.]{0,60}?\b(?:sanctioned|availed|raised)\b",
+    re.I)
+# a loan annexure that is filled in: "Lender: ICICI Bank Limited • Borrower: FX Multitech Limited"
+LENDER_BORROWER_RE = re.compile(r"\blender\s*(?:\(s\))?\s*[:\-–]\s*[A-Z].{0,400}?\bborrower\s*(?:\(s\))?\s*[:\-–]\s*[A-Z]|"
+                                r"\bborrower\s*(?:\(s\))?\s*[:\-–]\s*[A-Z].{0,400}?\blender\s*(?:\(s\))?\s*[:\-–]\s*[A-Z]",
+                                re.S)
+
 HARD_NEGATIVES: list[tuple[str, re.Pattern]] = [
     ("judicial_order", re.compile(_BARE_ORDER + r"[^.]{0,60}?\b(?:passed|issued|pronounced|delivered|made)\s+by\s+(?:the\s+)?"
                                   r"(?:hon'?ble|honourable|learned|ld\.?)\b", re.I)),
@@ -69,7 +86,10 @@ META_NEGATIVES: list[tuple[str, re.Pattern]] = [
         r"incorporation\s+of\s+(?:an?\s+)?(?:new\s+)?(?:wholly[\s-]owned\s+|step[\s-]down\s+)?(?:subsidiary|company|entity)|"
         r"acquisition\s+of\s+(?:\d+(?:\.\d+)?\s*%|(?:the\s+)?(?:equity|shares|stake|controlling|majority|business|undertaking))|"
         r"allotment\s+of\s+(?:\w+\s+){0,3}(?:shares|warrants|debentures|securities)|preferential\s+(?:issue|allotment)|"
-        r"rights\s+issue|scheme\s+of\s+(?:amalgamation|arrangement|merger)|slump\s+sale|disinvestment)\b", re.I)),
+        r"rights\s+issue|scheme\s+of\s+(?:amalgamation|arrangement|merger)|slump\s+sale|disinvestment|"
+        r"business\s+transfer\s+agreement|transfer\s+of\s+(?:the\s+|its\s+)?(?:business|undertaking|division)|"
+        r"sale\s+of\s+(?:the\s+|its\s+|a\s+)?(?:business|undertaking|division|(?:wholly[\s-]owned\s+)?subsidiary|stake))\b", re.I)),
+    ("loan_facility", LOAN_FACILITY_RE),
     ("results_update", re.compile(
         r"\b(?:financial\s+(?:performance|results)|(?:un)?audited\s+(?:standalone\s+|consolidated\s+)?financial|"
         r"(?:half[\s-]year|quarter|year|period)\s+ended|earnings\s+(?:call|presentation)|investors?\s+presentation|"
@@ -184,6 +204,10 @@ def classify_document(
             if mm:
                 return DocDecision("not_order", f"negative:{name}", stage, direction,
                                    reasons + [f"neg_meta:{name}:{mm.group(0)[:80]}"])
+    lb = LENDER_BORROWER_RE.search(f"{annexure_text}\n{head_text}")
+    if lb and "awarder" not in annexure_fields:
+        return DocDecision("not_order", "negative:loan_agreement", stage, direction,
+                           reasons + [f"neg:loan_agreement:{lb.group(0)[:80]}"])
     if strong_negs and not annexure:
         return DocDecision("not_order", f"negative:{strong_negs[0][0]}", stage, direction, reasons + [f"neg:{strong_negs}"])
     if weak_negs and not (pos or annexure):
@@ -202,8 +226,12 @@ def classify_document(
         return DocDecision("order", kind, stage, direction, reasons, pos.group(0) if pos else "")
     if annexure and (pos or official):
         return DocDecision("order", kind, stage, direction, reasons, pos.group(0) if pos else "")
-    if annexure:
+    if annexure and annexure_fields & {"awarder", "domestic_intl"}:
         return DocDecision("order", kind, stage, direction, reasons + ["annexure_only"], "")
+    if annexure:
+        # "significant terms" and "consideration" are shared with the agreements annexure (loans, MoUs,
+        # acquisitions): without the awarding-entity or domestic/international rows nothing says "order"
+        return DocDecision("uncertain", kind, stage, direction, reasons + ["annexure_without_order_rows"])
     if pos and tier in ("hint", "generic", "order"):
         # Order language in a non-order category: accept when the company is the receiver.
         if direction == "inbound" or kind != "order":

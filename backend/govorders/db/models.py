@@ -271,6 +271,7 @@ class OrderItem(ValueColumns, ClassColumns, Base):
     order_date: Mapped[date | None] = mapped_column(Date)
     refs: Mapped[list | None] = mapped_column(JSON)
     counterparty_cin: Mapped[str | None] = mapped_column(String(25))
+    stated_country: Mapped[str | None] = mapped_column(String(60))  # counterparty country as the filing states it
     xbrl_amount: Mapped[str | None] = mapped_column(String(40))
     evidence: Mapped[dict | None] = mapped_column(JSON)
     levels: Mapped[dict | None] = mapped_column(JSON)
@@ -309,11 +310,13 @@ class OrderEvent(ValueColumns, ClassColumns, TimestampMixin, Base):
     bse_announcement_id: Mapped[int | None] = mapped_column(ForeignKey("announcements.id", ondelete="SET NULL"))
     nse_announcement_id: Mapped[int | None] = mapped_column(ForeignKey("announcements.id", ondelete="SET NULL"))
     first_exchange: Mapped[str | None] = mapped_column(String(4))
-    exchange_lag_s: Mapped[int | None] = mapped_column(Integer)
+    exchange_lag_s: Mapped[int | None] = mapped_column(Integer)  # first NSE minus first BSE filing (s)
     n_members: Mapped[int] = mapped_column(Integer, default=1)
     dedup_rule: Mapped[str | None] = mapped_column(String(60))
     materiality_pct: Mapped[float | None] = mapped_column(Float)  # value / market cap
     sector: Mapped[str | None] = mapped_column(String(60))
+    # where the shown fields came from, NSE history listings, possible-duplicate flags
+    provenance: Mapped[dict | None] = mapped_column(JSON)
 
     members: Mapped[list[OrderEventMember]] = relationship(back_populates="event", cascade="all, delete-orphan")
     company: Mapped[Company | None] = relationship()

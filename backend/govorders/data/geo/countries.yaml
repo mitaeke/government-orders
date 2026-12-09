@@ -1,0 +1,181 @@
+# Countries other than India. `aliases` name the country itself (or one of its major cities) and
+# are strong evidence that an awarder is foreign; `demonyms` ("a Danish company") are weaker and
+# are only read in descriptions of undisclosed awarders, because Indian company names use them too
+# ("Danish Power Limited").
+countries:
+  - {name: Afghanistan, demonyms: [Afghan], aliases: [Kabul]}
+  - {name: Algeria, demonyms: [Algerian], aliases: [Algiers]}
+  - {name: Angola, demonyms: [Angolan], aliases: [Luanda]}
+  - {name: Argentina, demonyms: [Argentine, Argentinian], aliases: [Buenos Aires]}
+  - {name: Armenia, demonyms: [Armenian], aliases: [Yerevan]}
+  - {name: Australia, demonyms: [Australian], aliases: [Sydney, Melbourne, Perth, Brisbane]}
+  - {name: Austria, demonyms: [Austrian], aliases: [Vienna]}
+  - {name: Azerbaijan, demonyms: [Azerbaijani], aliases: [Baku]}
+  - {name: Bahrain, demonyms: [Bahraini], aliases: [Kingdom of Bahrain, Manama]}
+  - {name: Bangladesh, demonyms: [Bangladeshi], aliases: [Dhaka, Chittagong, Chattogram]}
+  - {name: Belarus, demonyms: [Belarusian], aliases: [Minsk]}
+  - {name: Belgium, demonyms: [Belgian], aliases: [Brussels, Antwerp]}
+  - {name: Benin, demonyms: [Beninese], aliases: [Cotonou]}
+  - {name: Bhutan, demonyms: [Bhutanese], aliases: [Thimphu, Kingdom of Bhutan]}
+  - {name: Bolivia, demonyms: [Bolivian], aliases: [La Paz]}
+  - {name: Botswana, demonyms: [Botswanan], aliases: [Gaborone]}
+  - {name: Brazil, demonyms: [Brazilian], aliases: [Sao Paulo, Rio de Janeiro, Brasilia]}
+  - {name: Brunei, demonyms: [Bruneian], aliases: [Brunei Darussalam]}
+  - {name: Bulgaria, demonyms: [Bulgarian], aliases: [Sofia]}
+  - {name: Burkina Faso, demonyms: [Burkinabe], aliases: [Ouagadougou]}
+  - {name: Burundi, demonyms: [Burundian], aliases: [Bujumbura]}
+  - {name: Cambodia, demonyms: [Cambodian], aliases: [Phnom Penh]}
+  - {name: Cameroon, demonyms: [Cameroonian], aliases: [Yaounde, Douala]}
+  - {name: Canada, demonyms: [Canadian], aliases: [Toronto, Vancouver, Montreal, Ottawa]}
+  - {name: Chile, demonyms: [Chilean], aliases: [Santiago]}
+  - {name: China, demonyms: [Chinese], aliases: [People's Republic of China, PRC, Beijing, Shanghai, Shenzhen]}
+  - {name: Colombia, demonyms: [Colombian], aliases: [Bogota]}
+  - {name: Democratic Republic of the Congo, demonyms: [Congolese], aliases: [DR Congo, DRC, Kinshasa]}
+  - {name: Republic of the Congo, aliases: [Congo Brazzaville, Brazzaville]}
+  - {name: Costa Rica, demonyms: [Costa Rican], aliases: [San Jose]}
+  - {name: Cote d'Ivoire, demonyms: [Ivorian], aliases: [Ivory Coast, Côte d'Ivoire, Abidjan]}
+  - {name: Croatia, demonyms: [Croatian], aliases: [Zagreb]}
+  - {name: Cuba, demonyms: [Cuban], aliases: [Havana]}
+  - {name: Cyprus, demonyms: [Cypriot], aliases: [Nicosia]}
+  - {name: Czech Republic, demonyms: [Czech], aliases: [Czechia, Prague]}
+  - {name: Denmark, demonyms: [Danish, Dane], aliases: [Copenhagen]}
+  - {name: Djibouti, demonyms: [Djiboutian], aliases: []}
+  - {name: Dominican Republic, demonyms: [Dominican], aliases: [Santo Domingo]}
+  - {name: Ecuador, demonyms: [Ecuadorian], aliases: [Quito]}
+  - {name: Egypt, demonyms: [Egyptian], aliases: [Cairo, Alexandria]}
+  - {name: El Salvador, demonyms: [Salvadoran], aliases: [San Salvador]}
+  - {name: Eritrea, demonyms: [Eritrean], aliases: [Asmara]}
+  - {name: Estonia, demonyms: [Estonian], aliases: [Tallinn]}
+  - {name: Eswatini, demonyms: [Swazi], aliases: [Swaziland]}
+  - {name: Ethiopia, demonyms: [Ethiopian], aliases: [Addis Ababa]}
+  - {name: Fiji, demonyms: [Fijian], aliases: [Suva]}
+  - {name: Finland, demonyms: [Finnish], aliases: [Helsinki]}
+  - {name: France, demonyms: [French], aliases: [Paris]}
+  - {name: Gabon, demonyms: [Gabonese], aliases: [Libreville]}
+  - {name: Gambia, demonyms: [Gambian], aliases: [The Gambia, Banjul]}
+  - {name: Germany, demonyms: [German], aliases: [Berlin, Munich, Frankfurt, Hamburg]}
+  - {name: Ghana, demonyms: [Ghanaian], aliases: [Accra, Kumasi]}
+  - {name: Greece, demonyms: [Greek], aliases: [Athens]}
+  - {name: Guatemala, demonyms: [Guatemalan], aliases: []}
+  - {name: Guinea, demonyms: [Guinean], aliases: [Conakry]}
+  - {name: Guyana, demonyms: [Guyanese], aliases: [Georgetown]}
+  - {name: Honduras, demonyms: [Honduran], aliases: [Tegucigalpa]}
+  - {name: Hong Kong, demonyms: [], aliases: [HKSAR]}
+  - {name: Hungary, demonyms: [Hungarian], aliases: [Budapest]}
+  - {name: Indonesia, demonyms: [Indonesian], aliases: [Jakarta]}
+  - {name: Iran, demonyms: [Iranian], aliases: [Tehran]}
+  - {name: Iraq, demonyms: [Iraqi], aliases: [Baghdad, Basra]}
+  - {name: Ireland, demonyms: [Irish], aliases: [Dublin]}
+  - {name: Israel, demonyms: [Israeli], aliases: [Tel Aviv, Jerusalem]}
+  - {name: Italy, demonyms: [Italian], aliases: [Rome, Milan]}
+  - {name: Jamaica, demonyms: [Jamaican], aliases: [Kingston]}
+  - {name: Japan, demonyms: [Japanese], aliases: [Tokyo, Osaka]}
+  - {name: Jordan, demonyms: [Jordanian], aliases: [Amman, Hashemite Kingdom of Jordan]}
+  - {name: Kazakhstan, demonyms: [Kazakh], aliases: [Astana, Almaty]}
+  - {name: Kenya, demonyms: [Kenyan], aliases: [Nairobi, Mombasa]}
+  - {name: Kuwait, demonyms: [Kuwaiti], aliases: [State of Kuwait, Kuwait City]}
+  - {name: Kyrgyzstan, demonyms: [Kyrgyz], aliases: [Bishkek]}
+  - {name: Laos, demonyms: [Lao, Laotian], aliases: [Vientiane, Lao PDR]}
+  - {name: Latvia, demonyms: [Latvian], aliases: [Riga]}
+  - {name: Lebanon, demonyms: [Lebanese], aliases: [Beirut]}
+  - {name: Lesotho, demonyms: [Basotho], aliases: [Maseru]}
+  - {name: Liberia, demonyms: [Liberian], aliases: [Monrovia]}
+  - {name: Libya, demonyms: [Libyan], aliases: [Tripoli]}
+  - {name: Lithuania, demonyms: [Lithuanian], aliases: [Vilnius]}
+  - {name: Luxembourg, demonyms: [Luxembourgish], aliases: []}
+  - {name: Madagascar, demonyms: [Malagasy], aliases: [Antananarivo]}
+  - {name: Malawi, demonyms: [Malawian], aliases: [Lilongwe, Blantyre]}
+  - {name: Malaysia, demonyms: [Malaysian], aliases: [Kuala Lumpur]}
+  - {name: Maldives, demonyms: [Maldivian], aliases: [Male]}
+  - {name: Mali, demonyms: [Malian], aliases: [Bamako]}
+  - {name: Malta, demonyms: [Maltese], aliases: [Valletta]}
+  - {name: Mauritania, demonyms: [Mauritanian], aliases: [Nouakchott]}
+  - {name: Mauritius, demonyms: [Mauritian], aliases: [Port Louis]}
+  - {name: Mexico, demonyms: [Mexican], aliases: [Mexico City, Monterrey]}
+  - {name: Moldova, demonyms: [Moldovan], aliases: [Chisinau]}
+  - {name: Mongolia, demonyms: [Mongolian], aliases: [Ulaanbaatar]}
+  - {name: Montenegro, demonyms: [Montenegrin], aliases: [Podgorica]}
+  - {name: Morocco, demonyms: [Moroccan], aliases: [Rabat, Casablanca]}
+  - {name: Mozambique, demonyms: [Mozambican], aliases: [Maputo]}
+  - {name: Myanmar, demonyms: [Burmese], aliases: [Burma, Yangon, Naypyidaw]}
+  - {name: Namibia, demonyms: [Namibian], aliases: [Windhoek]}
+  - {name: Nepal, demonyms: [Nepalese, Nepali], aliases: [Kathmandu, Federal Democratic Republic of Nepal]}
+  - {name: Netherlands, demonyms: [Dutch], aliases: [Holland, Amsterdam, Rotterdam, The Hague]}
+  - {name: New Zealand, demonyms: [], aliases: [Auckland, Wellington]}
+  - {name: Nicaragua, demonyms: [Nicaraguan], aliases: [Managua]}
+  - {name: Niger, demonyms: [Nigerien], aliases: [Niamey]}
+  - {name: Nigeria, demonyms: [Nigerian], aliases: [Lagos, Abuja, Port Harcourt]}
+  - {name: North Macedonia, demonyms: [Macedonian], aliases: [Skopje]}
+  - {name: Norway, demonyms: [Norwegian], aliases: [Oslo]}
+  - {name: Oman, demonyms: [Omani], aliases: [Sultanate of Oman, Muscat, Sohar, Duqm]}
+  - {name: Pakistan, demonyms: [Pakistani], aliases: [Karachi, Lahore, Islamabad]}
+  - {name: Panama, demonyms: [Panamanian], aliases: []}
+  - {name: Papua New Guinea, demonyms: [], aliases: [Port Moresby]}
+  - {name: Paraguay, demonyms: [Paraguayan], aliases: [Asuncion]}
+  - {name: Peru, demonyms: [Peruvian], aliases: [Lima]}
+  - {name: Philippines, demonyms: [Filipino, Philippine], aliases: [Manila]}
+  - {name: Poland, demonyms: [Polish], aliases: [Warsaw]}
+  - {name: Portugal, demonyms: [Portuguese], aliases: [Lisbon]}
+  - {name: Qatar, demonyms: [Qatari], aliases: [State of Qatar, Doha]}
+  - {name: Romania, demonyms: [Romanian], aliases: [Bucharest]}
+  - {name: Russia, demonyms: [Russian], aliases: [Russian Federation, Moscow]}
+  - {name: Rwanda, demonyms: [Rwandan], aliases: [Kigali]}
+  - {name: Saudi Arabia, demonyms: [Saudi], aliases: [Kingdom of Saudi Arabia, KSA, Riyadh, Jeddah, Dammam]}
+  - {name: Senegal, demonyms: [Senegalese], aliases: [Dakar]}
+  - {name: Serbia, demonyms: [Serbian], aliases: [Belgrade]}
+  - {name: Seychelles, demonyms: [Seychellois], aliases: [Victoria]}
+  - {name: Sierra Leone, demonyms: [Sierra Leonean], aliases: [Freetown]}
+  - {name: Singapore, demonyms: [Singaporean], aliases: []}
+  - {name: Slovakia, demonyms: [Slovak], aliases: [Bratislava]}
+  - {name: Slovenia, demonyms: [Slovenian], aliases: [Ljubljana]}
+  - {name: Somalia, demonyms: [Somali], aliases: [Mogadishu]}
+  - {name: South Africa, demonyms: [South African], aliases: [Johannesburg, Cape Town, Pretoria, Durban]}
+  - {name: South Korea, demonyms: [Korean], aliases: [Republic of Korea, Korea, Seoul]}
+  - {name: South Sudan, demonyms: [South Sudanese], aliases: [Juba]}
+  - {name: Spain, demonyms: [Spanish], aliases: [Madrid, Barcelona]}
+  - {name: Sri Lanka, demonyms: [Sri Lankan], aliases: [Colombo, Ceylon]}
+  - {name: Sudan, demonyms: [Sudanese], aliases: [Khartoum]}
+  - {name: Suriname, demonyms: [Surinamese], aliases: [Paramaribo]}
+  - {name: Sweden, demonyms: [Swedish], aliases: [Stockholm]}
+  - {name: Switzerland, demonyms: [Swiss], aliases: [Zurich, Geneva, Bern]}
+  - {name: Syria, demonyms: [Syrian], aliases: [Damascus]}
+  - {name: Taiwan, demonyms: [Taiwanese], aliases: [Taipei]}
+  - {name: Tajikistan, demonyms: [Tajik], aliases: [Dushanbe]}
+  - {name: Tanzania, demonyms: [Tanzanian], aliases: [Dar es Salaam, Dodoma]}
+  - {name: Thailand, demonyms: [Thai], aliases: [Bangkok]}
+  - {name: Togo, demonyms: [Togolese], aliases: [Lome]}
+  - {name: Trinidad and Tobago, demonyms: [Trinidadian], aliases: [Port of Spain]}
+  - {name: Tunisia, demonyms: [Tunisian], aliases: [Tunis]}
+  - {name: Turkey, demonyms: [Turkish], aliases: [Türkiye, Turkiye, Istanbul, Ankara]}
+  - {name: Turkmenistan, demonyms: [Turkmen], aliases: [Ashgabat]}
+  - {name: Uganda, demonyms: [Ugandan], aliases: [Kampala]}
+  - {name: Ukraine, demonyms: [Ukrainian], aliases: [Kyiv, Kiev]}
+  - {name: United Arab Emirates, demonyms: [Emirati], aliases: [UAE, U.A.E., Dubai, Abu Dhabi, Sharjah, Ajman, Ras Al Khaimah, Fujairah]}
+  - {name: United Kingdom, demonyms: [British], aliases: [UK, U.K., Great Britain, England, Scotland, Wales, London]}
+  - {name: United States, demonyms: [American], aliases: [USA, U.S.A., United States of America, US, U.S., New York, Texas, California, Houston]}
+  - {name: Uruguay, demonyms: [Uruguayan], aliases: [Montevideo]}
+  - {name: Uzbekistan, demonyms: [Uzbek], aliases: [Tashkent]}
+  - {name: Venezuela, demonyms: [Venezuelan], aliases: [Caracas]}
+  - {name: Vietnam, demonyms: [Vietnamese], aliases: [Viet Nam, Hanoi, Ho Chi Minh City]}
+  - {name: Yemen, demonyms: [Yemeni], aliases: [Sanaa, Aden]}
+  - {name: Zambia, demonyms: [Zambian], aliases: [Lusaka]}
+  - {name: Zimbabwe, demonyms: [Zimbabwean], aliases: [Harare]}
+regions:
+  # words that place a counterparty abroad without naming one country
+  - Middle East
+  - Middle Eastern
+  - GCC
+  - Gulf
+  - Europe
+  - European
+  - Africa
+  - African
+  - Latin America
+  - North America
+  - South East Asia
+  - Southeast Asia
+  - ASEAN
+  - Overseas
+  - Foreign
+  - International
+  - Global

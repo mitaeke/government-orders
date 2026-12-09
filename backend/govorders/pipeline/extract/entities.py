@@ -19,7 +19,10 @@ ORDER_NOUN = (
     r"agreements?|assignments?|award|engagement|notification\s+of\s+award)"
 )
 
-RECEIVE_VERB = r"(?:receiv\w*|bag\w*|secur\w*|won|wins?|winning|obtain\w*|grab\w*|clinch\w*|been\s+awarded|been\s+issued|been\s+given|been\s+placed|got|gets|accept\w*)"
+# whole verb forms only: "secur\w*" also matched "Security", "receiv\w*" "receivables", "bag\w*" "baggage"
+RECEIVE_VERB = (r"(?:receiv(?:e|es|ed|ing)|bag(?:s|ged|ging)?|secur(?:e|es|ed|ing)|won|wins?|winning|obtain(?:s|ed|ing)?|"
+                r"grab(?:s|bed|bing)?|clinch(?:es|ed|ing)?|been\s+awarded|been\s+issued|been\s+given|been\s+placed|got|gets|"
+                r"accept(?:s|ed|ing|ance)?)")
 
 # Tokens that end an awarder span (case-insensitive, matched at word boundaries).
 BOUNDARY = re.compile(

@@ -1,0 +1,217 @@
+import { useEffect, useState } from "react";
+import type { Meta, Summary } from "../lib/api";
+import { STAGES, subclassLabel } from "../lib/format";
+import { DEFAULTS, presetRange, type DatePreset, type Filters } from "../lib/filters";
+import { SizeFilter } from "./SizeFilter";
+import { Segmented, Toggle } from "./ui";
+
+const PRESETS: { id: DatePreset; label: string; title?: string }[] = [
+  { id: "7d", label: "7D" },
+  { id: "30d", label: "30D" },
+  { id: "90d", label: "90D" },
+  { id: "fytd", label: "FYTD", title: "Financial year to date (from 1 April)" },
+  { id: "all", label: "All" },
+  { id: "custom", label: "Custom" },
+];
+
+function Select(props: { label: string; value: string; onChange: (v: string) => void; options: { id: string; label: string }[]; title?: string }) {
+  return (
+    <label className="inline-flex items-center gap-1.5 text-xs text-ink-2" title={props.title}>
+      {props.label}
+      <select className="rounded-md border border-line bg-surface px-2 py-1 text-xs text-ink" value={props.value} onChange={(e) => props.onChange(e.target.value)}>
+        {props.options.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/** One filter block above everything it scopes: every chart, tile and the table re-render
+ * against the same slice. */
+export function FilterBar({ filters, update, meta, summary }: { filters: Filters; update: (p: Partial<Filters>) => void; meta?: Meta; summary?: Summary }) {
+  const [q, setQ] = useState(filters.q);
+  useEffect(() => setQ(filters.q), [filters.q]);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      if (q !== filters.q) update({ q });
+    }, 300);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q]);
+
+  const stageValue = filters.stages.length === 1 ? filters.stages[0] : filters.inflow_only ? "__inflow" : "__all";
+  const range = filters.preset === "custom" ? { from: filters.date_from, to: filters.date_to } : presetRange(filters.preset);
+
+  const facets: { key: string; label: string; clear: Partial<Filters> }[] = [];
+  if (filters.company_id !== null) facets.push({ key: "co", label: `Company: ${filters.company_name ?? filters.company_id}`, clear: { company_id: null, company_name: null } });
+  if (filters.awarder_id !== null) facets.push({ key: "aw", label: `Awarder: ${filters.awarder_name ?? filters.awarder_id}`, clear: { awarder_id: null, awarder_name: null } });
+  if (filters.state) facets.push({ key: "st", label: `State: ${filters.state}`, clear: { state: null } });
+  if (filters.country) facets.push({ key: "ct", label: `Country: ${filters.country}`, clear: { country: null } });
+  for (const s of filters.subclass) facets.push({ key: `sc:${s}`, label: `Type: ${subclassLabel(s)}`, clear: { subclass: filters.subclass.filter((x) => x !== s) } });
+
+  const changed =
+    facets.length > 0 ||
+    filters.preset !== DEFAULTS.preset ||
+    filters.bands.length > 0 ||
+    filters.value_min_cr !== null ||
+    filters.value_max_cr !== null ||
+    !filters.include_undisclosed ||
+    filters.threshold !== DEFAULTS.threshold ||
+    filters.include_fi ||
+    filters.end_client ||
+    filters.stages.length > 0 ||
+    !filters.inflow_only ||
+    filters.exchange !== null ||
+    filters.q !== "" ||
+    filters.review !== DEFAULTS.review;
+
+  return (
+    <div className="space-y-3 rounded-xl border border-line bg-surface p-4">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Segmented
+          label="Date range"
+          value={filters.preset}
+          options={PRESETS}
+          onChange={(p) => update(p === "custom" ? { preset: p, date_from: range.from, date_to: range.to } : { preset: p, date_from: null, date_to: null })}
+        />
+        {filters.preset === "custom" && (
+          <span className="inline-flex items-center gap-1 text-xs text-ink-2">
+            <input
+              type="date"
+              aria-label="From date"
+              className="rounded-md border border-line bg-surface px-1.5 py-0.5 text-xs text-ink"
+              value={filters.date_from ?? ""}
+              min={meta?.date_range.min ?? undefined}
+              onChange={(e) => update({ date_from: e.target.value || null })}
+            />
+            –
+            <input
+              type="date"
+              aria-label="To date"
+              className="rounded-md border border-line bg-surface px-1.5 py-0.5 text-xs text-ink"
+              value={filters.date_to ?? ""}
+              max={meta?.date_range.max ?? undefined}
+              onChange={(e) => update({ date_to: e.target.value || null })}
+            />
+          </span>
+        )}
+        <Select
+          label="Stage"
+          value={stageValue}
+          title="Inflow stages: letters of award, work and purchase orders, contracts, repeat orders. L1, MoUs, empanelments, rate contracts and order-book updates are not inflow."
+          onChange={(v) =>
+            v === "__inflow" ? update({ stages: [], inflow_only: true }) : v === "__all" ? update({ stages: [], inflow_only: false }) : update({ stages: [v], inflow_only: false })
+          }
+          options={[
+            { id: "__inflow", label: "Order inflow (LoA, WO, PO…)" },
+            { id: "__all", label: "All stages (incl. L1, MoU…)" },
+            ...(meta?.stages ?? []).map((s) => ({ id: s, label: STAGES[s] ?? s })),
+          ]}
+        />
+        <Select
+          label="Exchange"
+          value={filters.exchange ?? ""}
+          onChange={(v) => update({ exchange: v || null })}
+          options={[
+            { id: "", label: "Any" },
+            { id: "both", label: "Filed on both" },
+            { id: "bse_only", label: "BSE only" },
+            { id: "nse_only", label: "NSE only" },
+          ]}
+        />
+        <Select
+          label="Status"
+          value={filters.review}
+          title="Accepted orders passed every evidence check. Orders needing review are shown only when asked for and are marked."
+          onChange={(v) => update({ review: v as Filters["review"] })}
+          options={[
+            { id: "accepted", label: "Accepted" },
+            { id: "all", label: "Accepted + needs review" },
+            { id: "review", label: "Needs review only" },
+          ]}
+        />
+        <label className="ml-auto inline-flex min-w-[200px] flex-1 items-center sm:flex-none">
+          <span className="sr-only">Search company, awarder or headline</span>
+          <input
+            type="search"
+            placeholder="Search company, awarder, headline"
+            className="w-full rounded-md border border-line bg-surface px-2.5 py-1 text-xs text-ink placeholder:text-ink-2 sm:w-64"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
+        </label>
+      </div>
+
+      <SizeFilter filters={filters} update={update} summary={summary} />
+
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line pt-3">
+        <label className="inline-flex items-center gap-1.5 text-xs text-ink" title="A private company counts as a government awarder when governments and PSUs together hold at least this share">
+          Govt-linked at ≥
+          <select
+            className="rounded-md border border-line bg-surface px-1.5 py-0.5 text-xs"
+            value={filters.threshold}
+            onChange={(e) => update({ threshold: Number(e.target.value) })}
+          >
+            {[10, 20, 24, 26, 33, 40, 49, 51].map((t) => (
+              <option key={t} value={t}>
+                {t}%
+              </option>
+            ))}
+          </select>
+          government holding
+        </label>
+        <Toggle
+          checked={filters.include_fi}
+          onChange={(v) => update({ include_fi: v })}
+          label="Count LIC / bank / insurer stakes as government"
+          hint="Portfolio stakes of state-owned financial investors are excluded by default"
+        />
+        <Toggle
+          checked={filters.end_client}
+          onChange={(v) => update({ end_client: v })}
+          label="Count sub-contracts for a government end client"
+          hint="A private main contractor's order for, say, an NHAI project moves to Government"
+        />
+        {changed && (
+          <button
+            type="button"
+            className="ml-auto rounded-md px-2 py-1 text-xs text-ink-2 underline-offset-2 hover:underline"
+            onClick={() =>
+              update({
+                ...DEFAULTS,
+                tab: filters.tab,
+                sort: filters.sort,
+                metric: filters.metric,
+                order: null,
+              })
+            }
+          >
+            Reset filters
+          </button>
+        )}
+      </div>
+
+      {facets.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {facets.map((f) => (
+            <button
+              key={f.key}
+              type="button"
+              onClick={() => update(f.clear)}
+              className="inline-flex items-center gap-1 rounded-full border border-line bg-hover px-2.5 py-0.5 text-xs text-ink hover:border-ink-2"
+              aria-label={`Remove filter ${f.label}`}
+            >
+              {f.label}
+              <span aria-hidden className="text-ink-2">
+                ×
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

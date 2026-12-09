@@ -1,0 +1,81 @@
+# Indian Railways (zones, production units, organisations), railway PSUs, high-speed and
+# regional rail, and metro rail companies. Two-letter zone acronyms (CR, ER, NR, SR, WR) and
+# "NCR" (also the National Capital Region) are deliberately not aliases.
+defaults: {parent: mor, sector: Railways}
+entries:
+  # zones
+  - {key: cr, name: Central Railway, kind: department, state: Maharashtra, verified: true, aliases: [Central Railways]}
+  - {key: er, name: Eastern Railway, kind: department, state: West Bengal, verified: true, aliases: [Eastern Railways]}
+  - {key: ecr, name: East Central Railway, kind: department, state: Bihar, verified: true, aliases: [ECR, East Central Railways]}
+  - {key: ecor, name: East Coast Railway, kind: department, state: Odisha, verified: true, aliases: [ECoR, East Coast Railways]}
+  - {key: nr, name: Northern Railway, kind: department, state: Delhi, verified: true, aliases: [Northern Railways]}
+  - {key: ncr, name: North Central Railway, kind: department, state: Uttar Pradesh, verified: true, aliases: [North Central Railways]}
+  - {key: ner, name: North Eastern Railway, kind: department, state: Uttar Pradesh, verified: true, aliases: [NER, North Eastern Railways, N.E. Railway]}
+  - {key: nfr, name: Northeast Frontier Railway, kind: department, state: Assam, verified: true, aliases: [NFR, North East Frontier Railway, Northeast Frontier Railways, N.F. Railway]}
+  - {key: nwr, name: North Western Railway, kind: department, state: Rajasthan, verified: true, aliases: [NWR, North Western Railways, North West Railway]}
+  - {key: sr, name: Southern Railway, kind: department, state: Tamil Nadu, verified: true, aliases: [Southern Railways]}
+  - {key: scr, name: South Central Railway, kind: department, state: Telangana, verified: true, aliases: [SCR, South Central Railways]}
+  - {key: ser, name: South Eastern Railway, kind: department, state: West Bengal, verified: true, aliases: [SER, South Eastern Railways]}
+  - {key: secr, name: South East Central Railway, kind: department, state: Chhattisgarh, verified: true, aliases: [SECR, South East Central Railways]}
+  - {key: swr, name: South Western Railway, kind: department, state: Karnataka, verified: true, aliases: [SWR, South Western Railways]}
+  - {key: wr, name: Western Railway, kind: department, state: Maharashtra, verified: true, aliases: [Western Railways]}
+  - {key: wcr, name: West Central Railway, kind: department, state: Madhya Pradesh, verified: true, aliases: [WCR, West Central Railways]}
+  - {key: scor, name: South Coast Railway, kind: department, state: Andhra Pradesh, verified: true, aliases: [SCoR, South Coast Railways]}
+  - {key: metrokolkata, name: "Metro Railway, Kolkata", kind: department, state: West Bengal, verified: true, aliases: [Metro Railway Kolkata, Kolkata Metro Railway, Kolkata Metro]}
+
+  # production units and organisations
+  - {key: icf, name: Integral Coach Factory, kind: department, state: Tamil Nadu, verified: true, aliases: [ICF, Integral Coach Factory Chennai]}
+  - {key: rcfkxh, name: "Rail Coach Factory, Kapurthala", kind: department, state: Punjab, verified: true, aliases: [Rail Coach Factory, Rail Coach Factory Kapurthala, RCF Kapurthala]}
+  - {key: mcf, name: "Modern Coach Factory, Raebareli", kind: department, state: Uttar Pradesh, verified: true, aliases: [Modern Coach Factory, MCF Raebareli, MCF Rae Bareli]}
+  - {key: clw, name: Chittaranjan Locomotive Works, kind: department, state: West Bengal, verified: true, aliases: [CLW]}
+  - {key: blw, name: Banaras Locomotive Works, kind: department, state: Uttar Pradesh, verified: true, aliases: [BLW, Diesel Locomotive Works, DLW Varanasi]}
+  - {key: plw, name: Patiala Locomotive Works, kind: department, state: Punjab, verified: true, aliases: [PLW, Diesel Loco Modernisation Works, DMW Patiala]}
+  - {key: rwf, name: Rail Wheel Factory, kind: department, state: Karnataka, verified: true, aliases: [RWF, Wheel and Axle Plant]}
+  - {key: rwp, name: "Rail Wheel Plant, Bela", kind: department, state: Bihar, verified: true, aliases: [Rail Wheel Plant, RWP Bela]}
+  - {key: rdso, name: Research Designs and Standards Organisation, kind: department, state: Uttar Pradesh, verified: true, aliases: [RDSO, Research Designs & Standards Organisation]}
+  - {key: core, name: Central Organisation for Railway Electrification, kind: department, state: Uttar Pradesh, verified: true, aliases: [CORE]}
+  - {key: cris, name: Centre for Railway Information Systems, kind: autonomous, verified: true, aliases: [CRIS]}
+  - {key: rlda, name: Rail Land Development Authority, kind: statutory, verified: true, aliases: [RLDA]}
+
+  # railway public sector enterprises and joint ventures
+  - {key: rvnl, name: Rail Vikas Nigam Limited, kind: cpse, verified: true, aliases: [RVNL]}
+  - {key: ircon, name: IRCON International Limited, kind: cpse, verified: true, aliases: [IRCON, Ircon International]}
+  - {key: rites, name: RITES Limited, kind: cpse, verified: true, aliases: [RITES]}
+  - {key: irctc, name: Indian Railway Catering and Tourism Corporation Limited, kind: cpse, verified: true, aliases: [IRCTC, Indian Railway Catering & Tourism Corporation]}
+  - {key: irfc, name: Indian Railway Finance Corporation Limited, kind: cpse, verified: true, aliases: [IRFC]}
+  - {key: concor, name: Container Corporation of India Limited, kind: cpse, sector: Logistics, verified: true, aliases: [CONCOR, Container Corporation of India]}
+  - {key: railtel, name: RailTel Corporation of India Limited, kind: cpse, sector: Telecom, verified: true, aliases: [RailTel, RailTel Corporation]}
+  - {key: dfccil, name: Dedicated Freight Corridor Corporation of India Limited, kind: cpse, verified: true, aliases: [DFCCIL, DFCC, Dedicated Freight Corridor Corporation]}
+  - {key: krcl, name: Konkan Railway Corporation Limited, kind: cpse, verified: true, aliases: [KRCL, Konkan Railway]}
+  - {key: braithwaite, name: Braithwaite & Co. Limited, kind: cpse, verified: true, aliases: [Braithwaite and Co]}
+  - {key: nhsrcl, name: National High Speed Rail Corporation Limited, kind: govt_jv, verified: true, aliases: [NHSRCL],
+     holdings: [{holder: mor, pct: 50}, {holder: gov-gujarat, pct: 25}, {holder: gov-maharashtra, pct: 25}]}
+  - {key: mrvc, name: Mumbai Railway Vikas Corporation Limited, kind: govt_jv, state: Maharashtra, verified: true, aliases: [MRVC],
+     holdings: [{holder: mor, pct: 51}, {holder: gov-maharashtra, pct: 49}]}
+  - {key: ncrtc, name: National Capital Region Transport Corporation, kind: govt_jv, parent: mohua, sector: Metro & Regional Rail, verified: true, aliases: [NCRTC]}
+  - {key: krail, name: Kerala Rail Development Corporation Limited, kind: govt_jv, parent: gov-kerala, state: Kerala, aliases: [K-Rail, KRDCL]}
+  - {key: kride, name: Rail Infrastructure Development Company (Karnataka) Limited, kind: govt_jv, parent: gov-karnataka, state: Karnataka, aliases: [K-RIDE]}
+  - {key: hridc, name: Haryana Rail Infrastructure Development Corporation Limited, kind: govt_jv, parent: gov-haryana, state: Haryana, aliases: [HRIDC]}
+  - {key: mridc, name: Maharashtra Rail Infrastructure Development Corporation Limited, kind: govt_jv, parent: gov-maharashtra, state: Maharashtra, aliases: [MahaRail, MRIDC]}
+
+  # metro rail (GoI and the state 50:50 unless noted)
+  - {key: dmrc, name: Delhi Metro Rail Corporation Limited, kind: govt_jv, parent: mohua, state: Delhi, sector: Metro & Regional Rail, verified: true, aliases: [DMRC, Delhi Metro],
+     holdings: [{holder: goi, pct: 50}, {holder: gov-delhi, pct: 50}]}
+  - {key: bmrcl, name: Bangalore Metro Rail Corporation Limited, kind: govt_jv, parent: mohua, state: Karnataka, sector: Metro & Regional Rail, verified: true, aliases: [BMRCL, Namma Metro, Bengaluru Metro Rail Corporation Limited]}
+  - {key: cmrl, name: Chennai Metro Rail Limited, kind: govt_jv, parent: mohua, state: Tamil Nadu, sector: Metro & Regional Rail, verified: true, aliases: [CMRL]}
+  - {key: mmrcl, name: Mumbai Metro Rail Corporation Limited, kind: govt_jv, parent: mohua, state: Maharashtra, sector: Metro & Regional Rail, verified: true, aliases: [MMRCL, MMRC]}
+  - {key: mahametro, name: Maharashtra Metro Rail Corporation Limited, kind: govt_jv, parent: mohua, state: Maharashtra, sector: Metro & Regional Rail, verified: true, aliases: [Maha-Metro, MahaMetro, Maha Metro]}
+  - {key: kmrl, name: Kochi Metro Rail Limited, kind: govt_jv, parent: mohua, state: Kerala, sector: Metro & Regional Rail, verified: true, aliases: [KMRL]}
+  - {key: gmrc, name: Gujarat Metro Rail Corporation Limited, kind: govt_jv, parent: mohua, state: Gujarat, sector: Metro & Regional Rail, verified: true, aliases: [GMRC, Gujarat Metro Rail Corporation]}
+  - {key: upmrc, name: Uttar Pradesh Metro Rail Corporation Limited, kind: govt_jv, parent: mohua, state: Uttar Pradesh, sector: Metro & Regional Rail, verified: true, aliases: [UPMRC, UP Metro Rail Corporation]}
+  - {key: mpmrcl, name: Madhya Pradesh Metro Rail Corporation Limited, kind: govt_jv, parent: mohua, state: Madhya Pradesh, sector: Metro & Regional Rail, verified: true, aliases: [MPMRCL, MP Metro Rail Corporation]}
+  - {key: pmrcl, name: Patna Metro Rail Corporation Limited, kind: govt_jv, parent: mohua, state: Bihar, sector: Metro & Regional Rail, verified: true, aliases: [PMRCL]}
+  - {key: bhubaneswarmetro, name: Bhubaneswar Metro Rail Corporation Limited, kind: spse, parent: gov-odisha, state: Odisha, sector: Metro & Regional Rail, verified: true}
+  - {key: rmrc, name: Rajasthan Metro Rail Corporation Limited, kind: spse, parent: gov-rajasthan, state: Rajasthan, sector: Metro & Regional Rail, verified: true, aliases: [RMRC, Jaipur Metro Rail Corporation]}
+  - {key: nmrc, name: Noida Metro Rail Corporation, kind: spse, parent: gov-uttar-pradesh, state: Uttar Pradesh, sector: Metro & Regional Rail, verified: true, aliases: [NMRC]}
+  - {key: hmrtc, name: Haryana Mass Rapid Transport Corporation Limited, kind: spse, parent: gov-haryana, state: Haryana, sector: Metro & Regional Rail, verified: true, aliases: [HMRTC]}
+  - {key: gmrl, name: Gurugram Metro Rail Limited, kind: spse, parent: hmrtc, state: Haryana, sector: Metro & Regional Rail, aliases: [GMRL]}
+  - {key: hmrl, name: Hyderabad Metro Rail Limited, kind: spse, parent: gov-telangana, state: Telangana, sector: Metro & Regional Rail, verified: true, aliases: [HMRL]}
+  - {key: mmopl, name: Mumbai Metro One Private Limited, kind: company, parent: null, state: Maharashtra, sector: Metro & Regional Rail, verified: true, aliases: [MMOPL, Mumbai Metro One],
+     source: "Reliance Infrastructure 74%, MMRDA 26% (Construction World, 2024-25 reporting on the proposed buy-out)",
+     holdings: [{holder: mmrda, pct: 26, verified: true}, {holder_name: Reliance Infrastructure Limited, kind: private, pct: 74, verified: true}]}

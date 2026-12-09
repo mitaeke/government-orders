@@ -36,6 +36,7 @@ from govorders.pipeline.extract.assemble import (
     ValueInfo,
     apply_acceptance,
     assemble_items,
+    plausible_order_date,
 )
 from govorders.pipeline.extract.fields import counts_as_inflow, detect_stage_scoped, parse_period
 from govorders.pipeline.extract.labels import match_label
@@ -46,7 +47,7 @@ from govorders.pipeline.pdftext.reader import read_pdf
 
 log = logging.getLogger(__name__)
 
-PIPELINE_VERSION = "m1.2"
+PIPELINE_VERSION = "m1.4"
 DOC_CACHE_SIZE = 128  # documents kept in memory during a run (BSE/NSE copies of one file sort together)
 CRORE = Decimal(10) ** 7
 PROCESS_TIERS = ("order", "hint", "generic")
@@ -326,7 +327,7 @@ class ExtractStage:
             d.nature = (o.get("nature") or None)
             d.terms = (o.get("terms") or None)
             d.period_text = (o.get("period") or None)
-            d.order_date = _parse_iso_date(o.get("order_date"))
+            d.order_date = plausible_order_date(_parse_iso_date(o.get("order_date")), a.ist_date)
             per = parse_period(d.period_text, d.order_date or a.ist_date) if d.period_text else None
             d.period_months = per.months if per else None
             d.promoter_interest, d.related_party = o.get("promoter_interest"), o.get("related_party")
@@ -340,7 +341,9 @@ class ExtractStage:
     # -- persistence ------------------------------------------------------------------------------------
     def _item_row(self, a: Announcement, d: ItemDraft, idx: int) -> OrderItem:
         v = d.value
-        day = d.order_date or a.ist_date
+        # FX as of the disclosure: order dates can be weeks earlier, and are missing or cited wrongly more
+        # often than the dissemination date
+        day = a.ist_date or d.order_date
         rate = None
         if v is not None and v.currency and v.currency != "INR" and not v.amount_inr_stated:
             rate = self.fx.inr_per_unit(v.currency, day)
@@ -365,7 +368,7 @@ class ExtractStage:
             awarder_undisclosed=d.awarder_undisclosed, awarder_descriptor=d.awarder_descriptor,
             awarder_level=d.awarder_level, awarder_hints=jsonable(d.awarder_hints) if d.awarder_hints else None,
             end_client=d.end_client, recipient=d.recipient, share_pct=d.share_pct, domestic_intl=d.domestic_intl,
-            country=d.country, nature=d.nature, terms=d.terms, period_months=d.period_months,
+            country=d.country, stated_country=d.country, nature=d.nature, terms=d.terms, period_months=d.period_months,
             period_text=d.period_text, order_date=d.order_date, refs=jsonable(d.refs) if d.refs else None,
             promoter_interest=d.promoter_interest, related_party=d.related_party, stage=d.stage,
             counts_as_inflow=counts_as_inflow(d.stage), direction=d.direction, needs_review=bool(reasons) or d.needs_review,

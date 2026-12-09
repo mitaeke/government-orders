@@ -1,0 +1,190 @@
+// Dashboard state lives in the URL, so every view can be shared and reloaded as is.
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { SectionId } from "./api";
+
+export type Tab = "overview" | SectionId;
+export const TABS: Tab[] = ["overview", "government", "private", "international", "mixed"];
+
+export type DatePreset = "7d" | "30d" | "90d" | "fytd" | "all" | "custom";
+export type Review = "accepted" | "all" | "review";
+export type Metric = "value" | "count";
+
+export interface Filters {
+  tab: Tab;
+  preset: DatePreset;
+  date_from: string | null;
+  date_to: string | null;
+  bands: string[];
+  value_min_cr: number | null;
+  value_max_cr: number | null;
+  include_undisclosed: boolean;
+  threshold: number;
+  include_fi: boolean;
+  end_client: boolean;
+  stages: string[];
+  inflow_only: boolean;
+  exchange: string | null;
+  q: string;
+  review: Review;
+  subclass: string[];
+  state: string | null;
+  country: string | null;
+  company_id: number | null;
+  company_name: string | null;
+  awarder_id: number | null;
+  awarder_name: string | null;
+  sort: "date" | "value";
+  metric: Metric;
+  order: string | null; // key of the order open in the drawer
+}
+
+export const DEFAULTS: Filters = {
+  tab: "overview",
+  preset: "all",
+  date_from: null,
+  date_to: null,
+  bands: [],
+  value_min_cr: null,
+  value_max_cr: null,
+  include_undisclosed: true,
+  threshold: 24,
+  include_fi: false,
+  end_client: false,
+  stages: [],
+  inflow_only: true,
+  exchange: null,
+  q: "",
+  review: "accepted",
+  subclass: [],
+  state: null,
+  country: null,
+  company_id: null,
+  company_name: null,
+  awarder_id: null,
+  awarder_name: null,
+  sort: "date",
+  metric: "value",
+  order: null,
+};
+
+const LIST_KEYS = new Set(["bands", "stages", "subclass"]);
+const NUM_KEYS = new Set(["value_min_cr", "value_max_cr", "threshold", "company_id", "awarder_id"]);
+const BOOL_KEYS = new Set(["include_undisclosed", "include_fi", "end_client", "inflow_only"]);
+
+export function parseFilters(search: string): Filters {
+  const p = new URLSearchParams(search);
+  const f: Record<string, unknown> = { ...DEFAULTS };
+  for (const [k, def] of Object.entries(DEFAULTS)) {
+    const raw = p.get(k);
+    if (raw === null) continue;
+    if (LIST_KEYS.has(k)) f[k] = raw ? raw.split(",").filter(Boolean) : [];
+    else if (NUM_KEYS.has(k)) {
+      const n = Number(raw);
+      f[k] = Number.isFinite(n) ? n : def;
+    } else if (BOOL_KEYS.has(k)) f[k] = raw === "1" || raw === "true";
+    else f[k] = raw;
+  }
+  const out = f as unknown as Filters;
+  if (!TABS.includes(out.tab)) out.tab = "overview";
+  return out;
+}
+
+export function serializeFilters(f: Filters): string {
+  const p = new URLSearchParams();
+  for (const [k, def] of Object.entries(DEFAULTS)) {
+    const v = (f as unknown as Record<string, unknown>)[k];
+    if (LIST_KEYS.has(k)) {
+      const arr = v as string[];
+      if (arr.length) p.set(k, arr.join(","));
+    } else if (BOOL_KEYS.has(k)) {
+      if (v !== def) p.set(k, v ? "1" : "0");
+    } else if (v !== def && v !== null && v !== "") p.set(k, String(v));
+  }
+  return p.toString();
+}
+
+function isoDay(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+/** Date bounds for a preset (Indian financial year starts 1 April). */
+export function presetRange(preset: DatePreset, today = new Date()): { from: string | null; to: string | null } {
+  const t = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const back = (n: number) => {
+    const d = new Date(t);
+    d.setDate(d.getDate() - (n - 1));
+    return isoDay(d);
+  };
+  switch (preset) {
+    case "7d":
+      return { from: back(7), to: isoDay(t) };
+    case "30d":
+      return { from: back(30), to: isoDay(t) };
+    case "90d":
+      return { from: back(90), to: isoDay(t) };
+    case "fytd": {
+      const fyStart = t.getMonth() >= 3 ? t.getFullYear() : t.getFullYear() - 1;
+      return { from: `${fyStart}-04-01`, to: isoDay(t) };
+    }
+    default:
+      return { from: null, to: null };
+  }
+}
+
+/** Query string for the API: the filters that scope data (not view state such as sort or tab). */
+export function apiQuery(f: Filters, opts: { withSection?: boolean } = {}): string {
+  const p = new URLSearchParams();
+  const withSection = opts.withSection ?? true;
+  if (withSection && f.tab !== "overview") p.set("section", f.tab);
+  const r = f.preset === "custom" ? { from: f.date_from, to: f.date_to } : presetRange(f.preset);
+  if (r.from) p.set("date_from", r.from);
+  if (r.to) p.set("date_to", r.to);
+  if (f.bands.length) p.set("bands", f.bands.join(","));
+  if (f.value_min_cr !== null) p.set("value_min_cr", String(f.value_min_cr));
+  if (f.value_max_cr !== null) p.set("value_max_cr", String(f.value_max_cr));
+  if (!f.include_undisclosed) p.set("include_undisclosed", "false");
+  if (f.threshold !== DEFAULTS.threshold) p.set("threshold", String(f.threshold));
+  if (f.include_fi) p.set("include_fi", "true");
+  if (f.end_client) p.set("end_client", "true");
+  if (f.stages.length) p.set("stages", f.stages.join(","));
+  if (f.inflow_only) p.set("inflow_only", "true");
+  if (f.exchange) p.set("exchange", f.exchange);
+  if (f.q.trim()) p.set("q", f.q.trim());
+  if (f.review !== "accepted") p.set("review", f.review);
+  if (f.subclass.length) p.set("subclass", f.subclass.join(","));
+  if (f.state) p.set("state", f.state);
+  if (f.country) p.set("country", f.country);
+  if (f.company_id !== null) p.set("company_id", String(f.company_id));
+  if (f.awarder_id !== null) p.set("awarder_id", String(f.awarder_id));
+  return p.toString();
+}
+
+/** URL-backed filter state. `push` adds a history entry (tab changes); other edits replace it. */
+export function useFilters(): [Filters, (patch: Partial<Filters>, opts?: { push?: boolean }) => void] {
+  const [filters, setFilters] = useState<Filters>(() => parseFilters(window.location.search));
+  const current = useRef(filters);
+
+  useEffect(() => {
+    const onPop = () => {
+      current.current = parseFilters(window.location.search);
+      setFilters(current.current);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  const update = useCallback((patch: Partial<Filters>, opts: { push?: boolean } = {}) => {
+    const next = { ...current.current, ...patch };
+    current.current = next;
+    const qs = serializeFilters(next);
+    const url = `${window.location.pathname}${qs ? `?${qs}` : ""}`;
+    if (opts.push) window.history.pushState(null, "", url);
+    else window.history.replaceState(null, "", url);
+    setFilters(next);
+  }, []);
+
+  return [filters, update];
+}

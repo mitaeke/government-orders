@@ -69,15 +69,31 @@ def read_pdf(
         from govorders.pipeline.extract.labels import is_label_start as _ils
 
         is_label_start = _ils
-    try:
-        pdf = pdfplumber.open(io.BytesIO(content))
-    except Exception as exc:  # pdfminer raises a zoo of exception types
-        msg = f"{type(exc).__name__}: {exc}"
-        return DocText(pages=[], kv=[], narrative="", full_text="", n_pages=0,
-                       encrypted="password" in msg.lower() or "encrypt" in msg.lower(), error=msg)
     warnings: list[str] = []
     raw_pages: list[tuple[int, float, float, list[dict], list[Table], int]] = []
-    with pdf:
+    try:
+        n_pages = _plumber_pages(pdfplumber, content, max_pages, raw_pages, warnings)
+    except Exception as exc:  # pdfminer raises a zoo of exception types
+        msg = f"{type(exc).__name__}: {exc}"
+        if "password" in msg.lower() or "encrypt" in msg.lower():
+            return DocText(pages=[], kv=[], narrative="", full_text="", n_pages=0, encrypted=True, error=msg)
+        # pdfminer rejects some files that other readers open ("No /Root object", broken font
+        # dictionaries): read the words with pdfium instead (no ruled-table detection there)
+        raw_pages.clear()
+        try:
+            n_pages = _pdfium_pages(content, max_pages, raw_pages)
+        except Exception as exc2:
+            return DocText(pages=[], kv=[], narrative="", full_text="", n_pages=0, encrypted=False,
+                           error=f"{msg}; pdfium: {type(exc2).__name__}: {exc2}")
+        warnings.append(f"pdfminer failed ({msg[:120]}); words read with pdfium")
+        if n_pages > max_pages:
+            warnings.append(f"truncated to {max_pages} of {n_pages} pages")
+    return _finish(content, raw_pages, n_pages, warnings, is_label_start=is_label_start, ocr=ocr,
+                   tesseract_cmd=tesseract_cmd, max_ocr_pages=max_ocr_pages)
+
+
+def _plumber_pages(pdfplumber, content: bytes, max_pages: int, raw_pages: list, warnings: list[str]) -> int:
+    with pdfplumber.open(io.BytesIO(content)) as pdf:
         n_pages = len(pdf.pages)
         if n_pages > max_pages:
             warnings.append(f"truncated to {max_pages} of {n_pages} pages")
@@ -99,7 +115,49 @@ def read_pdf(
                 warnings.append(f"page {page.page_number}: tables failed: {exc}")
             n_images = len(page.images) if hasattr(page, "images") else 0
             raw_pages.append((page.page_number, float(page.width), float(page.height), words, tables, n_images))
+    return n_pages
 
+
+def _pdfium_pages(content: bytes, max_pages: int, raw_pages: list) -> int:
+    """Word boxes from pdfium's text layer, in pdfplumber's dict shape (top-left origin)."""
+    import pypdfium2 as pdfium
+
+    doc = pdfium.PdfDocument(content)
+    try:
+        n_pages = len(doc)
+        for index in range(min(n_pages, max_pages)):
+            page = doc[index]
+            width, height = page.get_size()
+            textpage = page.get_textpage()
+            words: list[dict] = []
+            cur: dict | None = None
+            for ci in range(textpage.count_chars()):
+                ch = textpage.get_text_range(ci, 1)
+                if not ch or ch.isspace() or ch == "\ufffe":
+                    cur = None
+                    continue
+                left, bottom, right, top = textpage.get_charbox(ci)
+                size = float(pdfium.raw.FPDFText_GetFontSize(textpage.raw, ci)) or (top - bottom)
+                y0, y1 = height - top, height - bottom
+                gap_ok = cur is not None and left - cur["x1"] < 0.3 * max(size, 1.0) and abs(y0 - cur["top"]) < 0.5 * max(size, 1.0)
+                if gap_ok:
+                    cur["text"] += ch
+                    cur["x1"] = max(cur["x1"], right)
+                    cur["top"], cur["bottom"] = min(cur["top"], y0), max(cur["bottom"], y1)
+                else:
+                    cur = {"text": ch, "x0": left, "x1": right, "top": y0, "bottom": y1, "size": size}
+                    words.append(cur)
+            n_images = sum(1 for _ in page.get_objects(filter=[pdfium.raw.FPDF_PAGEOBJ_IMAGE]))
+            raw_pages.append((index + 1, float(width), float(height), words, [], n_images))
+            textpage.close()
+            page.close()
+    finally:
+        doc.close()
+    return n_pages
+
+
+def _finish(content: bytes, raw_pages: list, n_pages: int, warnings: list[str], *, is_label_start, ocr: bool,
+            tesseract_cmd: str | None, max_ocr_pages: int) -> DocText:
     # ---- CID ligature repair (document-wide vote) ------------------------------------------
     all_words = [w["text"] for _, _, _, words, _, _ in raw_pages for w in words]
     clean_vocab = {w.lower() for w in all_words if w.isalpha() and len(w) >= 3}

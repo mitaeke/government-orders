@@ -1,6 +1,6 @@
 import pytest
 
-from govorders.pipeline.classify.document import classify_document
+from govorders.pipeline.classify.document import POSITIVE_RE, classify_document
 from govorders.pipeline.extract.fields import detect_stage_scoped
 
 ANNEX = {"awarder", "consideration", "nature", "period", "domestic_intl", "terms"}
@@ -134,3 +134,52 @@ def test_empanelment_letter_stays_empanelment():
                                "contract from Maharashtra State Electricity Distribution Company Limited",
                           annexure_fields=ANNEX)
     assert (d.decision, d.stage) == ("order", "EMPANELMENT")
+
+
+# -- audit m1.3: borrowing, lending and business sales are not orders -----------------------------------
+def test_loan_facilities_are_not_orders():
+    # FX Multitech: the agreements annexure (terms, consideration, related party) looks like an order annexure
+    d = classify_document(
+        subject="Intimation Under Regulation 30 Of The SEBI (Listing Obligations And Disclosure Requirements) "
+                "Regulations, 2015 - Utilization Of Unsecured Channel Financing Facility",
+        headline="We wish to inform you that FX Multitech Limited has utilized the unsecured channel financing "
+                 "facility sanctioned by ICICI Bank Limited.", tier="generic",
+        text="• Lender: ICICI Bank Limited • Borrower: FX Multitech Limited • Nature of Loan: Unsecured Channel "
+             "Financing Facility • Total Amount Sanctioned: ₹ 30,000,000/-",
+        annexure_fields={"consideration", "promoter_interest", "related_party", "terms"})
+    assert d.decision == "not_order"
+    # IREDA: "Secures USD 100 Million ECB Facility from SBI" ("Security: … unsecured facility" is no "secured")
+    d = classify_document(
+        subject="Announcement under Regulation 30 (LODR)-Memorandum of Understanding /Agreements",
+        headline="Disclosure under Regulation 30 of SEBI LODR Regulations, 2015-IREDA Secures USD 100 Million ECB "
+                 "Facility from SBI", tier="generic",
+        text="Lender: State Bank of India (SBI), IFSC Banking Unit, GIFT City Borrower: Indian Renewable Energy "
+             "Development Agency Limited. Security: Not Applicable, as it is an unsecured facility",
+        annexure_fields={"consideration", "period", "promoter_interest", "related_party", "terms"})
+    assert d.decision == "not_order"
+    # an export order funded by a Line of Credit is still an order
+    d = classify_document(subject=OFFICIAL, headline="Receipt of order", tier="order",
+                          text="The Company has received an order worth USD 20 million from the Ministry of Energy, "
+                               "Kenya under the Line of Credit extended by EXIM Bank.", annexure_fields=ANNEX)
+    assert d.decision == "order"
+
+
+def test_security_is_not_a_receive_verb():
+    assert not POSITIVE_RE.search("Security: Not Applicable, as it is an unsecured facility. Any other agreement")
+    assert POSITIVE_RE.search("The Company has secured an order from NHAI")
+
+
+def test_business_transfer_is_not_an_order():
+    d = classify_document(subject="Business Transfer Agreement", headline="Business Transfer Agreement",
+                          tier="generic", annexure_fields={"consideration", "terms", "awarder"},
+                          text="The Company has received the full consideration from the Purchaser by NEFT of "
+                               "₹1,00,000/- (Rupees One Lakh only). On the same date, the assets, assumed liabilities, "
+                               "Specified Business Division were handed over to the Purchaser.")
+    assert d.decision == "not_order"
+
+
+def test_agreement_annexure_without_order_rows_goes_to_review():
+    d = classify_document(subject="Intimation under Regulation 30", headline="Disclosure of agreement",
+                          tier="generic", text="Details of the agreement are enclosed.",
+                          annexure_fields={"consideration", "terms", "related_party"})
+    assert d.decision == "uncertain"

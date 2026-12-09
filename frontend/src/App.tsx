@@ -1,0 +1,108 @@
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useCallback } from "react";
+import { FilterBar } from "./components/FilterBar";
+import { OrderDrawer } from "./components/OrderDrawer";
+import { OrdersTable } from "./components/OrdersTable";
+import { api } from "./lib/api";
+import { apiQuery, useFilters, type Tab } from "./lib/filters";
+import { count, day, SECTION_ORDER, SECTIONS } from "./lib/format";
+import { useTheme } from "./lib/theme";
+import { Dashboard } from "./pages/Dashboard";
+
+function ThemeToggle() {
+  const [theme, setTheme] = useTheme();
+  const next = theme === "dark" ? "light" : "dark";
+  return (
+    <button
+      type="button"
+      onClick={() => setTheme(next)}
+      className="rounded-md border border-line px-2.5 py-1 text-xs text-ink hover:bg-hover"
+      aria-label={`Switch to ${next} mode`}
+    >
+      {theme === "dark" ? "Light mode" : "Dark mode"}
+    </button>
+  );
+}
+
+export default function App() {
+  const [filters, update] = useFilters();
+  const qs = apiQuery(filters);
+  const meta = useQuery({ queryKey: ["meta"], queryFn: ({ signal }) => api.meta(signal), staleTime: 5 * 60_000 });
+  const summary = useQuery({
+    queryKey: ["summary", qs],
+    queryFn: ({ signal }) => api.summary(qs, signal),
+    placeholderData: keepPreviousData,
+  });
+  const closeDrawer = useCallback(() => update({ order: null }), [update]);
+
+  const s = summary.data;
+  const tabs: { id: Tab; label: string; n?: number; color?: string }[] = [
+    { id: "overview", label: "Overview", n: s?.sections.reduce((a, x) => a + x.events, 0) },
+    ...SECTION_ORDER.map((id) => ({ id, label: SECTIONS[id].label, n: s?.sections.find((x) => x.section === id)?.events, color: SECTIONS[id].color })),
+  ];
+
+  return (
+    <div className="min-h-screen bg-page">
+      <header className="border-b border-line bg-surface">
+        <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <div>
+            <h1 className="text-lg font-semibold text-ink">OrderWatch India</h1>
+            <p className="text-xs text-ink-2">
+              Order wins disclosed by BSE- and NSE-listed companies, each counted once across both exchanges
+              {meta.data?.date_range.min && meta.data.date_range.max
+                ? ` · filings ${day(meta.data.date_range.min)} – ${day(meta.data.date_range.max)}`
+                : ""}
+            </p>
+          </div>
+          <ThemeToggle />
+        </div>
+        <nav className="mx-auto flex max-w-[1400px] gap-1 overflow-x-auto px-4" aria-label="Sections">
+          {tabs.map((t) => {
+            const on = filters.tab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                aria-current={on ? "page" : undefined}
+                onClick={() => update({ tab: t.id, subclass: [], order: null }, { push: true })}
+                className={`-mb-px inline-flex items-center gap-2 whitespace-nowrap border-b-2 px-3 py-2 text-sm ${on ? "border-ink font-medium text-ink" : "border-transparent text-ink-2 hover:text-ink"}`}
+              >
+                {t.color && <span aria-hidden className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: t.color }} />}
+                {t.label}
+                {t.n !== undefined && <span className="tnum rounded-full bg-hover px-1.5 text-[11px] text-ink-2">{count(t.n)}</span>}
+              </button>
+            );
+          })}
+        </nav>
+      </header>
+
+      <main className="mx-auto max-w-[1400px] space-y-4 px-4 py-4">
+        <FilterBar filters={filters} update={update} meta={meta.data} summary={s} />
+        {filters.tab !== "overview" && <p className="text-xs text-ink-2">{SECTIONS[filters.tab].blurb}.</p>}
+        {summary.isError && (
+          <p className="rounded-lg border border-[color:var(--status-critical)] bg-surface p-3 text-sm text-ink">Could not load the summary: {String(summary.error)}</p>
+        )}
+        {s ? (
+          <div className={`transition-opacity ${summary.isPlaceholderData ? "opacity-60" : ""}`}>
+            <Dashboard s={s} filters={filters} update={update} qs={qs} />
+          </div>
+        ) : (
+          !summary.isError && <p className="py-20 text-center text-sm text-ink-2">Loading…</p>
+        )}
+        <OrdersTable filters={filters} qs={qs} update={update} showSection={filters.tab === "overview"} />
+        <footer className="space-y-1 pb-8 pt-2 text-[11px] leading-4 text-ink-2">
+          <p>
+            Disclosed orders only. Listed companies must disclose material orders under SEBI LODR Regulation 30; many also disclose smaller ones. Values in ₹
+            crore (1 crore = 10 million); banded and undisclosed values are shown separately, never added to the disclosed total.
+          </p>
+          <p>
+            Every figure comes from a deterministic parser with evidence for each field. Orders whose value or awarder could not be confirmed are held for review
+            and are excluded unless you include them. Source filings: BSE and NSE corporate announcements. Not investment advice.
+          </p>
+        </footer>
+      </main>
+
+      {filters.order && <OrderDrawer orderKey={filters.order} qs={qs} onClose={closeDrawer} />}
+    </div>
+  );
+}

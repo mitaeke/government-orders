@@ -52,7 +52,8 @@ REJECT_ALWAYS_RE = re.compile(
     r"turnover|net\s+worth|networth|liquidated\s+damages|\bld\b|mobili[sz]ation\s+advance|"
     r"order\s+book|order\s+inflows?|cumulative\s+(?:order|inflow)|till\s+date|so\s+far|ytd|year\s+to\s+date|total\s+orders|"
     r"paid[\s-]up|share\s+capital|market\s+cap\w*|profit|ebitda|loan|borrowing|debt|credit\s+facilit\w+|penalty|fine|"
-    r"dividend|equity|preferential|warrants?|ipo|issue\s+size|fund\s+rais\w+|nav\b|tender\s+fee|processing\s+fee)\b",
+    r"dividend|equity|preferential|warrants?|ipo|issue\s+size|fund\s+rais\w+|nav\b|tender\s+fee|processing\s+fee|"
+    r"concession\s+fees?|licen[cs]e\s+fees?|lease\s+rent\w*|royalty|upfront\s+premium)\b",
     re.I,
 )
 # Additionally rejected in free text (in a labelled consideration cell they describe the order itself).
@@ -64,6 +65,21 @@ REJECT_NARRATIVE_RE = re.compile(
     re.I,
 )
 REJECT_CONTEXT_RE = re.compile(REJECT_ALWAYS_RE.pattern + "|" + REJECT_NARRATIVE_RE.pattern, re.I)
+# Money the company pays (concession / licence fees, lease rent, premium): never the order value.
+PAYABLE_BY_COMPANY_RE = re.compile(
+    r"\bpayable\s+by\s+(?:the\s+|our\s+)?(?:company|us|concessionaire|licensee|lessee|successful\s+bidder|bidder|operator)\b|"
+    r"\b(?:to\s+be\s+)?paid\s+by\s+(?:the\s+|our\s+)?company\s+to\b",
+    re.I,
+)
+
+
+def _clause_after(text: str, pos: int, reach: int = 220) -> str:
+    """Text after an amount up to the end of its sentence (bounded)."""
+    tail = text[pos:pos + reach]
+    m = re.search(r"\.(?:\s|$)|;|\n\s*\n", tail)
+    return tail[:m.start()] if m else tail
+
+
 ORDER_VALUE_CONTEXT_RE = re.compile(
     r"\b(worth|valued|value|amounting|aggregating|totalling|totaling|consideration|size|for\s+an?\s+(?:amount|sum)|"
     r"of\s+(?:approx|about|around)|orders?|contracts?|loas?|lois?|pos?|purchase\s+orders?|work\s+orders?|awards?|"
@@ -257,6 +273,37 @@ def unit_slip(a: ValueInfo, b: ValueInfo) -> str | None:
     return None
 
 
+_DATE_RX = r"(\d{1,2}(?:st|nd|rd|th)?\s+\w+,?\s+\d{4}|\w+\s+\d{1,2},?\s+\d{4}|\d{1,2}[./-]\d{1,2}[./-]\d{2,4})"
+# "LoA No. … dated 12.11.2026", "work order dt. 3rd December 2026"; never "SEBI Master Circular … dated July 13, 2023"
+_ORDER_DATED_RE = re.compile(
+    r"\b(?:lo[aiu]s?|noa|order|po|contract|agreement|award|letter(?:\s+of\s+(?:award|intent|acceptance))?|"
+    r"acceptance|intent|indent|notification\s+of\s+award)\b(?P<gap>(?:\b(?:[Nn]os?|[Rr]ef|[Dd]t)\.|[^.;\n]|\.(?!\s+[A-Z][a-z])){0,120}?)\b(?:dated|dt\.?)\s*:?\s+"
+    + _DATE_RX,
+    re.I)
+_REGULATORY_REF_RE = re.compile(r"\b(?:circulars?|notifications?|regulations?|sebi|gazette|act|rules|clause|schedule|"
+                                r"listing\s+obligations|lodr)\b", re.I)
+MAX_ORDER_DATE_AGE_DAYS = 400
+
+
+def plausible_order_date(d: date | None, disseminated: date | None) -> date | None:
+    """An order date can't be after the filing, and Reg 30 filings follow the award within days or
+    months: a date older than ~13 months is a cited document (circular, tender), not the award."""
+    if d is None or disseminated is None:
+        return d
+    age = (disseminated - d).days
+    return d if -1 <= age <= MAX_ORDER_DATE_AGE_DAYS else None
+
+
+def _narrative_order_date(text: str, disseminated: date | None) -> date | None:
+    for m in _ORDER_DATED_RE.finditer(text):
+        if _REGULATORY_REF_RE.search(m.group("gap")):
+            continue
+        d = plausible_order_date(parse_date(m.group(2)), disseminated)
+        if d:
+            return d
+    return None
+
+
 def _pick_value_from_text(text: str, *, level: int, source: str, default_unit=None, default_currency=None,
                           narrative: bool = False) -> tuple[ValueInfo | None, list[str]]:
     """Choose the order value among amount mentions in ``text``. Returns (value, notes)."""
@@ -272,7 +319,13 @@ def _pick_value_from_text(text: str, *, level: int, source: str, default_unit=No
         if reject_rx.search(before) and not re.search(r"\b(order|contract|loa|po)\s+(?:value|worth|of)\s*$", before, re.I):
             notes.append(f"rejected:{a.text}:{reject_rx.search(before).group(0)}")
             continue
-        if re.match(r"\s*(?:per\s+share|/share|per\s+unit|/unit|per\s+kwh|/kwh|per\s+mt|/mt|per\s+tonne|per\s+km)", after, re.I):
+        payable = PAYABLE_BY_COMPANY_RE.search(_clause_after(text, a.end))
+        if payable:
+            # "Annual Concession Fee of ₹19,25,000/- … payable by the Company to the Authority"
+            notes.append(f"rejected_payable_by_company:{a.text}")
+            continue
+        if re.match(r"\s*(?:per\s+share|/share|per\s+unit|/unit|per\s+kwh|/kwh|per\s+mt|/mt|per\s+tonne|per\s+km|per\s+mw\b|/\s*mw\b|per\s+kw\b|/\s*kw\b|per\s+kl\b|/\s*kl\b)",
+                    after, re.I):
             notes.append(f"rejected_unit_price:{a.text}")
             continue
         if narrative and not ORDER_VALUE_CONTEXT_RE.search(text[max(0, a.start - 120):a.start]):
@@ -820,16 +873,11 @@ def _assemble_one(idx, col, narrative, ctx: ExtractionContext, *, stage, directi
         if p:
             it.period_months = p.months
     if "order_date" in col:
-        it.order_date = parse_date(col["order_date"][0])
+        it.order_date = plausible_order_date(parse_date(col["order_date"][0]), ctx.disseminated)
     if not it.order_date and xb and xb.get("order_date"):
-        it.order_date = parse_date(xb["order_date"], dayfirst=False)
+        it.order_date = plausible_order_date(parse_date(xb["order_date"], dayfirst=False), ctx.disseminated)
     if not it.order_date:
-        m = re.search(r"\b(?:dated|dt\.?)\s+(\d{1,2}(?:st|nd|rd|th)?\s+\w+,?\s+\d{4}|\w+\s+\d{1,2},?\s+\d{4}|\d{1,2}[./-]\d{1,2}[./-]\d{2,4})",
-                      narrative[:3000], re.I)
-        if m:
-            d = parse_date(m.group(1))
-            if d and (not ctx.disseminated or d <= ctx.disseminated):
-                it.order_date = d
+        it.order_date = _narrative_order_date(narrative[:3000], ctx.disseminated)
     if "promoter_interest" in col:
         it.promoter_interest = parse_yes_no(col["promoter_interest"][0])
     if "related_party" in col:

@@ -184,3 +184,38 @@ def test_sanity_reasons():
     assert sanity_reasons(2_000 * 10**7, mcap_cr=500) == ["value:exceeds_3x_mcap"]
     assert sanity_reasons(50 * 10**7, mcap_cr=500) == []
     assert sanity_reasons(None, mcap_cr=None) == []
+
+
+
+# -- audit m1.3 ------------------------------------------------------------------------------------------
+def test_order_date_ignores_circular_dates_and_stale_dates():
+    from datetime import date
+
+    from govorders.pipeline.extract.assemble import _narrative_order_date, plausible_order_date
+    filed = date(2026, 11, 17)
+    text = ("the details as required under SEBI Master Circular No. SEBI/HO/CFD/PoD2/CIR/P/0155 dated November 11, "
+            "2024 are enclosed. The Company has received LoA No. NHAI/123 dated 14.11.2026 from NHAI")
+    assert _narrative_order_date(text, filed) == date(2026, 11, 14)
+    assert _narrative_order_date("Purchase Order No. 4500012 dt. 3rd November 2026 received", filed) == date(2026, 11, 3)
+    # Newgen, Indobell, Seamec: the circular date became the order date and the FX date
+    assert _narrative_order_date("received an order as per the SEBI circular dated July 13, 2023", filed) is None
+    assert plausible_order_date(date(2023, 7, 13), filed) is None
+    assert plausible_order_date(date(2026, 11, 18), filed) == date(2026, 11, 18)  # a day ahead: time zones
+    assert plausible_order_date(date(2026, 11, 25), filed) is None
+
+
+def test_money_payable_by_the_company_is_not_the_order_value():
+    from govorders.pipeline.extract.assemble import _pick_value_from_text
+    # Jungle Camps: an eco-tourism concession whose annual fee the company pays
+    v, notes = _pick_value_from_text(
+        "Annual Concession Fee of ₹19,25,000/- (Rupees Nineteen Lakh Twenty-Five Thousand Only) plus applicable "
+        "taxes, payable by the Company to the Authority, with 3% annual escalation", level=E3, source="annexure")
+    assert v is None and notes
+    v, _ = _pick_value_from_text("Order value Rs 45 crore payable by the client in milestones", level=E3,
+                                 source="annexure")
+    assert v is not None and v.amount == "450000000"
+    # Tata Power / SJVN: the per-MW rate is a unit price, the total is a yearly figure
+    v, _ = _pick_value_from_text("Annual Fixed Charge of ~₹1.164 crore/ MW /Year with Annual Cycle loss of 24.61%. "
+                                 "Total Annual Fixed Charge for 330 MW Capacity - ~₹384 crores.", level=E3,
+                                 source="annexure")
+    assert v is not None and v.amount == "3840000000" and v.periodic == "per_annum"

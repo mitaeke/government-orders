@@ -52,13 +52,16 @@ class FxConverter:
         return self._mem[key]
 
     def _lookup(self, cur: str, day: date) -> Decimal | None:
-        row = self.session.scalar(select(FxRate).where(FxRate.currency == cur, FxRate.day <= day,
-                                                       FxRate.day >= day - timedelta(days=6))
-                                  .order_by(FxRate.day.desc()))
+        # The cache is keyed by the day asked for: a rate cached for an earlier day is not the
+        # rate of this day (the ECB publishes every working day), so it is used only offline.
+        row = self.session.scalar(select(FxRate).where(FxRate.currency == cur, FxRate.day == day))
         if row is not None:
             return Decimal(str(row.inr_per_unit))
         if self.offline or self.client is None:
-            return None
+            row = self.session.scalar(select(FxRate).where(FxRate.currency == cur, FxRate.day < day,
+                                                           FxRate.day >= day - timedelta(days=6))
+                                      .order_by(FxRate.day.desc()))
+            return Decimal(str(row.inr_per_unit)) if row is not None else None
         try:
             resp = self.client.get(f"{FRANKFURTER}/{day.isoformat()}", params={"base": cur, "symbols": "INR"})
             data = resp.json()
@@ -67,6 +70,8 @@ class FxConverter:
         except Exception as exc:  # network or format problem: no rate, value goes to review
             log.warning("FX %s %s unavailable: %s", cur, day, exc)
             return None
-        self.session.add(FxRate(day=published, currency=cur, inr_per_unit=float(rate), source="ecb/frankfurter"))
+        # stored under the day asked for; the source names the ECB publication day it carries
+        self.session.add(FxRate(day=day, currency=cur, inr_per_unit=float(rate),
+                                source=f"ecb/frankfurter:{published.isoformat()}"))
         self.session.flush()
         return rate

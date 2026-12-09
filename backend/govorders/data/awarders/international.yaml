@@ -1,0 +1,76 @@
+# Foreign governments' agencies, foreign state-owned enterprises (government awarders abroad),
+# multilateral institutions and foreign private companies that award orders to Indian companies.
+# Foreign ministries and departments are also caught by rule ("Ministry of …, Nepal").
+defaults: {parent: null}
+entries:
+  # foreign governments and agencies
+  - {key: saudiwater, name: Saudi Water Authority, kind: foreign_govt, country: Saudi Arabia, sector: Water, verified: true, aliases: [SWA, Saline Water Conversion Corporation, SWCC]}
+  - {key: costaricaina, name: Instituto Nacional de Aprendizaje, kind: foreign_govt, country: Costa Rica, verified: true,
+     aliases: [Costa Rica's National Training Institute, National Training Institute of Costa Rica, "Costa Rica's National Training Institute (INA)"]}
+  - {key: bpdb, name: Bangladesh Power Development Board, kind: foreign_govt, country: Bangladesh, sector: Power, verified: true, aliases: [BPDB]}
+  - {key: breb, name: Bangladesh Rural Electrification Board, kind: foreign_govt, country: Bangladesh, sector: Power, verified: true, aliases: [BREB]}
+  - {key: ewabahrain, name: Electricity and Water Authority, kind: foreign_govt, country: Bahrain, sector: Power, verified: true, aliases: [Electricity & Water Authority Bahrain, EWA Bahrain]}
+  - {key: cebmauritius, name: Central Electricity Board, kind: foreign_soe, country: Mauritius, sector: Power, verified: true, aliases: [CEB, Central Electricity Board Mauritius]}
+
+  # foreign state-owned enterprises
+  - {key: diriyah, name: Diriyah Company, kind: foreign_soe, country: Saudi Arabia, sector: Buildings, verified: true, aliases: [Diriyah Gate Development Authority, DGDA],
+     holdings: [{holder_name: Public Investment Fund, kind: foreign_sovereign, pct: 100}]}
+  - {key: ooredoo, name: Ooredoo Q.P.S.C., kind: foreign_soe, country: Qatar, sector: Telecom, notes: "Majority held by Qatari state entities.", aliases: [Ooredoo QPSC, Ooredoo]}
+  - {key: aramco, name: Saudi Arabian Oil Company, kind: foreign_soe, country: Saudi Arabia, sector: Oil & Gas, verified: true, aliases: [Saudi Aramco, Aramco]}
+  - {key: sec, name: Saudi Electricity Company, kind: foreign_soe, country: Saudi Arabia, sector: Power, verified: true, aliases: [Saudi Electricity Co]}
+  - {key: neom, name: NEOM Company, kind: foreign_soe, country: Saudi Arabia, verified: true, aliases: [NEOM]}
+  - {key: adnoc, name: Abu Dhabi National Oil Company, kind: foreign_soe, country: United Arab Emirates, sector: Oil & Gas, verified: true, aliases: [ADNOC]}
+  - {key: taqa, name: Abu Dhabi National Energy Company PJSC, kind: foreign_soe, country: United Arab Emirates, sector: Power, verified: true, aliases: [TAQA]}
+  - {key: dewa, name: Dubai Electricity and Water Authority, kind: foreign_soe, country: United Arab Emirates, sector: Power, verified: true, aliases: [DEWA, Dubai Electricity & Water Authority]}
+  - {key: ewec, name: Emirates Water and Electricity Company, kind: foreign_soe, country: United Arab Emirates, sector: Power, verified: true, aliases: [EWEC]}
+  - {key: masdar, name: Abu Dhabi Future Energy Company, kind: foreign_soe, country: United Arab Emirates, sector: Renewables, verified: true, aliases: [Masdar]}
+  - {key: qatarenergy, name: QatarEnergy, kind: foreign_soe, country: Qatar, sector: Oil & Gas, verified: true, aliases: [Qatar Petroleum, Qatar Energy]}
+  - {key: kahramaa, name: Qatar General Electricity and Water Corporation, kind: foreign_soe, country: Qatar, sector: Power, verified: true, aliases: [Kahramaa]}
+  - {key: nama, name: Nama Holding, kind: foreign_soe, country: Oman, sector: Power, verified: true, aliases: [Nama Group, Oman Electricity Transmission Company, OETC]}
+  - {key: oq, name: OQ SAOC, kind: foreign_soe, country: Oman, sector: Oil & Gas, verified: true, aliases: [OQ Group]}
+  - {key: pdo, name: Petroleum Development Oman, kind: foreign_soe, country: Oman, sector: Oil & Gas, verified: true, aliases: [PDO]}
+  - {key: koc, name: Kuwait Oil Company, kind: foreign_soe, country: Kuwait, sector: Oil & Gas, verified: true, aliases: [KOC]}
+  - {key: knpc, name: Kuwait National Petroleum Company, kind: foreign_soe, country: Kuwait, sector: Oil & Gas, verified: true, aliases: [KNPC]}
+  - {key: pgcb, name: Power Grid Company of Bangladesh Limited, kind: foreign_soe, country: Bangladesh, sector: Transmission, verified: true, aliases: [PGCB]}
+  - {key: nea, name: Nepal Electricity Authority, kind: foreign_soe, country: Nepal, sector: Power, verified: true}
+  - {key: cebsl, name: Ceylon Electricity Board, kind: foreign_soe, country: Sri Lanka, sector: Power, verified: true, aliases: [CEB]}
+  - {key: dgpc, name: Druk Green Power Corporation Limited, kind: foreign_soe, country: Bhutan, sector: Power, verified: true, aliases: [DGPC, Druk Green Power]}
+  - {key: bpcbhutan, name: Bhutan Power Corporation Limited, kind: foreign_soe, country: Bhutan, sector: Power, verified: true, aliases: [Bhutan Power Corporation]}
+  - {key: kplc, name: Kenya Power and Lighting Company PLC, kind: foreign_soe, country: Kenya, sector: Power, verified: true, aliases: [Kenya Power, KPLC, Kenya Power & Lighting Company]}
+  - {key: ketraco, name: Kenya Electricity Transmission Company Limited, kind: foreign_soe, country: Kenya, sector: Transmission, verified: true, aliases: [KETRACO]}
+  - {key: tanesco, name: Tanzania Electric Supply Company Limited, kind: foreign_soe, country: Tanzania, sector: Power, verified: true, aliases: [TANESCO]}
+  - {key: eep, name: Ethiopian Electric Power, kind: foreign_soe, country: Ethiopia, sector: Power, verified: true}
+  - {key: zesco, name: ZESCO Limited, kind: foreign_soe, country: Zambia, sector: Power, verified: true, aliases: [ZESCO]}
+  - {key: ecg, name: Electricity Company of Ghana Limited, kind: foreign_soe, country: Ghana, sector: Power, verified: true, aliases: [Electricity Company of Ghana]}
+  - {key: tcn, name: Transmission Company of Nigeria, kind: foreign_soe, country: Nigeria, sector: Transmission, verified: true}
+  - {key: edm, name: Electricidade de Mocambique, kind: foreign_soe, country: Mozambique, sector: Power, verified: true, aliases: [Electricidade de Moçambique]}
+
+  # multilateral institutions
+  - {key: worldbank, name: World Bank, kind: multilateral, verified: true, aliases: [International Bank for Reconstruction and Development, IBRD, The World Bank]}
+  - {key: adb, name: Asian Development Bank, kind: multilateral, verified: true, aliases: [ADB]}
+  - {key: afdb, name: African Development Bank, kind: multilateral, verified: true, aliases: [AfDB]}
+  - {key: aiib, name: Asian Infrastructure Investment Bank, kind: multilateral, verified: true, aliases: [AIIB]}
+  - {key: ndb, name: New Development Bank, kind: multilateral, verified: true}
+  - {key: ifc, name: International Finance Corporation, kind: multilateral, verified: true, aliases: [IFC]}
+  - {key: undp, name: United Nations Development Programme, kind: multilateral, verified: true, aliases: [UNDP]}
+  - {key: unicef, name: United Nations Children's Fund, kind: multilateral, verified: true, aliases: [UNICEF]}
+  - {key: unops, name: United Nations Office for Project Services, kind: multilateral, verified: true, aliases: [UNOPS]}
+  - {key: who, name: World Health Organization, kind: multilateral, verified: true}
+  - {key: wfp, name: World Food Programme, kind: multilateral, verified: true, aliases: [WFP]}
+
+  # foreign private companies
+  - {key: bakerhughes, name: Baker Hughes Company, kind: foreign_company, country: United States, sector: Oil & Gas, aliases: [Baker Hughes]}
+  - {key: nisource, name: NiSource Inc., kind: foreign_company, country: United States, sector: Power, aliases: [NiSource, Nisource Generation Company LLC, NiSource Generation Company LLC]}
+  - {key: dangote, name: Dangote Petroleum Refinery & Petrochemicals, kind: foreign_company, country: Nigeria, sector: Oil & Gas, aliases: [Dangote Petroleum Refinery, Dangote Group, Dangote Petroleum Refinery and Petrochemicals FZE]}
+  - {key: siemensag, name: Siemens AG, kind: foreign_company, country: Germany, sector: Capital Goods}
+  - {key: siemensenergy, name: Siemens Energy AG, kind: foreign_company, country: Germany, sector: Capital Goods, aliases: [Siemens Energy]}
+  - {key: gevernova, name: GE Vernova Inc., kind: foreign_company, country: United States, sector: Capital Goods, aliases: [GE Vernova]}
+  - {key: hitachienergy, name: Hitachi Energy Ltd, kind: foreign_company, country: Switzerland, sector: Capital Goods, aliases: [Hitachi Energy]}
+  - {key: abbltd, name: ABB Ltd, kind: foreign_company, country: Switzerland, sector: Capital Goods}
+  - {key: saipem, name: Saipem S.p.A., kind: foreign_company, country: Italy, sector: Oil & Gas, aliases: [Saipem]}
+  - {key: technip, name: Technip Energies N.V., kind: foreign_company, country: France, sector: Oil & Gas, aliases: [Technip Energies]}
+  - {key: mcdermott, name: McDermott International, kind: foreign_company, country: United States, sector: Oil & Gas, aliases: [McDermott]}
+  - {key: petrofac, name: Petrofac Limited, kind: foreign_company, country: United Kingdom, sector: Oil & Gas, aliases: [Petrofac]}
+  - {key: samsungct, name: Samsung C&T Corporation, kind: foreign_company, country: South Korea, aliases: [Samsung C&T]}
+  - {key: hyundaiec, name: Hyundai Engineering & Construction Co. Ltd., kind: foreign_company, country: South Korea, aliases: [Hyundai E&C, Hyundai Engineering and Construction]}
+  - {key: axabio, name: axabio NV, kind: foreign_company, country: Belgium, aliases: [axabio]}

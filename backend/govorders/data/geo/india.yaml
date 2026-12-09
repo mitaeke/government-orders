@@ -1,0 +1,40 @@
+# Indian states and union territories: the names that identify them in an awarder's name, the
+# state code used in company identification numbers (CIN), and major cities and districts.
+# A city listed under two states (Aurangabad, Bilaspur, Hamirpur) is left out on purpose.
+states:
+  - {name: Andhra Pradesh, cin: [AP], aliases: [Andhra], cities: [Visakhapatnam, Vizag, Vijayawada, Guntur, Tirupati, Nellore, Kurnool, Kakinada, Rajahmundry, Rajamahendravaram, Anantapur, Anantapuramu, Kadapa, Amaravati, Ongole, Eluru, Srikakulam, Vizianagaram, Machilipatnam]}
+  - {name: Arunachal Pradesh, cin: [AR], aliases: [Arunachal], cities: [Itanagar, Tawang, Pasighat]}
+  - {name: Assam, cin: [AS], cities: [Guwahati, Dibrugarh, Silchar, Jorhat, Tezpur, Numaligarh, Bongaigaon, Digboi, Tinsukia]}
+  - {name: Bihar, cin: [BR], cities: [Patna, Gaya, Bhagalpur, Muzaffarpur, Darbhanga, Purnea, Begusarai, Barauni, Pirpainti, Nalanda, Buxar]}
+  - {name: Chhattisgarh, cin: [CT, CG], aliases: [Chattisgarh], cities: [Raipur, Bhilai, Durg, Korba, Raigarh, Jagdalpur, Naya Raipur, Ambikapur]}
+  - {name: Goa, cin: [GA], cities: [Panaji, Panjim, Vasco da Gama, Margao, Mormugao]}
+  - {name: Gujarat, cin: [GJ], cities: [Ahmedabad, Surat, Vadodara, Baroda, Rajkot, Bhavnagar, Jamnagar, Gandhinagar, Kutch, Kachchh, Bhuj, Kandla, Mundra, Dahej, Hazira, Anand, Bharuch, Junagadh, Morbi, Navsari, Valsad, Vapi, Porbandar, Mehsana, Dholera, Ankleshwar]}
+  - {name: Haryana, cin: [HR], cities: [Gurugram, Gurgaon, Faridabad, Panipat, Hisar, Rohtak, Karnal, Ambala, Sonipat, Panchkula, Yamunanagar, Manesar]}
+  - {name: Himachal Pradesh, cin: [HP], aliases: [Himachal], cities: [Shimla, Mandi, Kullu, Dharamshala, Solan, Kangra, Chamba, Kinnaur, Una, Nahan]}
+  - {name: Jharkhand, cin: [JH], cities: [Ranchi, Jamshedpur, Dhanbad, Bokaro, Hazaribagh, Deoghar, Patratu, Giridih]}
+  - {name: Karnataka, cin: [KA], cities: [Bengaluru, Bangalore, Mysuru, Mysore, Mangaluru, Mangalore, Hubballi, Hubli, Dharwad, Belagavi, Belgaum, Kalaburagi, Gulbarga, Ballari, Bellary, Shivamogga, Shimoga, Tumakuru, Tumkur, Udupi, Raichur, Hassan, Davangere, Bidar, Karwar]}
+  - {name: Kerala, cin: [KL], cities: [Thiruvananthapuram, Trivandrum, Kochi, Cochin, Kozhikode, Calicut, Thrissur, Kollam, Kannur, Alappuzha, Palakkad, Kottayam, Vizhinjam, Ernakulam]}
+  - {name: Madhya Pradesh, cin: [MP], cities: [Bhopal, Indore, Jabalpur, Gwalior, Ujjain, Rewa, Sagar, Satna, Singrauli, Katni, Khandwa]}
+  - {name: Maharashtra, cin: [MH, PN], aliases: [Maharastra], cities: [Mumbai, Bombay, Pune, Nagpur, Nashik, Thane, Navi Mumbai, Chhatrapati Sambhajinagar, Solapur, Kolhapur, Amravati, Nanded, Akola, Latur, Jalgaon, Raigad, Ratnagiri, Chandrapur, Satara, Sangli, Dhule, Wardha, Palghar, Kalyan, Panvel, Pimpri Chinchwad]}
+  - {name: Manipur, cin: [MN], cities: [Imphal]}
+  - {name: Meghalaya, cin: [ML], cities: [Shillong]}
+  - {name: Mizoram, cin: [MZ], cities: [Aizawl]}
+  - {name: Nagaland, cin: [NL], cities: [Kohima, Dimapur]}
+  - {name: Odisha, cin: [OR, OD], aliases: [Orissa], cities: [Bhubaneswar, Cuttack, Rourkela, Sambalpur, Berhampur, Brahmapur, Puri, Paradip, Balasore, Angul, Jharsuguda, Talcher, Kalinganagar, Keonjhar, Koraput]}
+  - {name: Punjab, cin: [PB], cities: [Ludhiana, Amritsar, Jalandhar, Patiala, Bathinda, Mohali, Kapurthala, Rupnagar, Ropar, Pathankot, Hoshiarpur]}
+  - {name: Rajasthan, cin: [RJ], cities: [Jaipur, Jodhpur, Udaipur, Kota, Ajmer, Bikaner, Alwar, Bhilwara, Jaisalmer, Barmer, Sikar, Jhalawar, Aklera, Chittorgarh, Bharatpur, Sri Ganganagar]}
+  - {name: Sikkim, cin: [SK], cities: [Gangtok]}
+  - {name: Tamil Nadu, cin: [TN, TZ], cities: [Chennai, Madras, Coimbatore, Madurai, Tiruchirappalli, Trichy, Salem, Tirunelveli, Thoothukudi, Tuticorin, Vellore, Erode, Tiruppur, Hosur, Kanchipuram, Ennore, Kudankulam, Neyveli]}
+  - {name: Telangana, cin: [TG, TS], cities: [Hyderabad, Secunderabad, Warangal, Karimnagar, Nizamabad, Khammam, Ramagundam, Sangareddy]}
+  - {name: Tripura, cin: [TR], cities: [Agartala]}
+  - {name: Uttar Pradesh, cin: [UP], cities: [Lucknow, Kanpur, Varanasi, Prayagraj, Allahabad, Agra, Ghaziabad, Noida, Greater Noida, Meerut, Gorakhpur, Bareilly, Aligarh, Moradabad, Jhansi, Ayodhya, Mathura, Rae Bareli, Raebareli, Saharanpur, Sonbhadra, Mirzapur, Jewar]}
+  - {name: Uttarakhand, cin: [UR, UK], aliases: [Uttaranchal], cities: [Dehradun, Haridwar, Rishikesh, Haldwani, Roorkee, Nainital, Rudrapur, Tehri]}
+  - {name: West Bengal, cin: [WB], aliases: [Bengal], cities: [Kolkata, Calcutta, Howrah, Durgapur, Asansol, Siliguri, Haldia, Kharagpur, Chittaranjan, Bardhaman, Burdwan]}
+  - {name: Andaman and Nicobar Islands, cin: [AN], aliases: [Andaman, Andaman & Nicobar], ut: true, cities: [Port Blair, Sri Vijaya Puram]}
+  - {name: Chandigarh, cin: [CH], ut: true, cities: []}
+  - {name: Dadra and Nagar Haveli and Daman and Diu, cin: [DN, DD], aliases: [Dadra and Nagar Haveli, Daman and Diu, DNH, DNHDD], ut: true, cities: [Silvassa, Daman, Diu]}
+  - {name: Delhi, cin: [DL], aliases: [NCT of Delhi, National Capital Territory of Delhi, New Delhi, GNCTD], ut: true, cities: []}
+  - {name: Jammu and Kashmir, cin: [JK], aliases: [Jammu & Kashmir, J&K], ut: true, cities: [Srinagar, Jammu, Udhampur, Katra]}
+  - {name: Ladakh, cin: [LA], ut: true, cities: [Leh, Kargil]}
+  - {name: Lakshadweep, cin: [LD], ut: true, cities: [Kavaratti]}
+  - {name: Puducherry, cin: [PY], aliases: [Pondicherry], ut: true, cities: [Karaikal]}

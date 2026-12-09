@@ -129,3 +129,45 @@ def test_incomplete_words_are_not_compared():
 )
 def test_words_scale_multiplies_what_precedes(words, value):
     assert Decimal(str(words_to_number(words))) == value
+
+
+# -- audit m1.3 ------------------------------------------------------------------------------------------
+@pytest.mark.parametrize(("text", "kind"), [
+    ("The estimated contract value is Rs. 2.73 crores.", "approx"),  # Aptech
+    ("Estimated LOA value is Rs. 1,44,69,66,618.21/- excluding all applicable taxes.", "approx"),  # Krystal
+    ("broad consideration: Approximate INR ₹2.31 Crore revenue spanning over duration of 3-year.", "approx"),
+    ("Approximate INR ₹33.04 lakh.", "approx"),
+    # Oneindig: a stray bracket between the currency and the digits
+    ("for a PPA period of 70 months (approx. INR [323.40 Lakhs)", "approx"),
+    # approx. after an aside, after the amount in words, after a few words before a bracket
+    ("Broad Consideration: Rs. 252.00 Crores (excluding GST) - Approx.", "approx"),  # Ahluwalia
+    ("The order size is Rs. 7.41 Crores (Rupees Seven Crore Forty-One Lakh (approx.))", "approx"),  # NACDAC
+    ("Broad consideration or size of the Order/Contract: Rs. 1.21 Crores New Order (approx.)", "approx"),  # Raksan
+    # approximately about something else is not about the value
+    ("Rs. 5.00 Crores for supply of approximately 100 units", "exact"),
+    ("Rs. 81,30,332/- (Rupees Eighty One Lakhs ~ Thirty Thousand Three, Hundred Thirty Two Only)", "exact"),
+    ("Value of order: Rs 45 crore", "exact"),
+])
+def test_estimated_and_approximate_values(text, kind):
+    assert [m.kind for m in find_amounts(text)] == [kind]
+
+
+@pytest.mark.parametrize("text", [
+    # Kiaasa: the stated dollar figure is exact; only its rupee conversion is rounded
+    "Broad consideration or size of the order(s)/contract(s): US $ 49,51,158.554 (INR 45 Crores Approx)",
+    "Contract value USD 12.5 million (approx. INR 104 Crores)",
+])
+def test_rounded_conversion_in_brackets_keeps_the_stated_figure_exact(text):
+    assert [(m.currency, m.kind) for m in find_amounts(text)] == [("USD", "exact"), ("INR", "approx")]
+
+
+@pytest.mark.parametrize(("text", "periodic"), [
+    ("Expected Annual Revenue: ~INR 155 crore", "per_annum"),  # Juniper Green / NTPC PPA
+    ("Total Annual Fixed Charge for 330 MW Capacity - ~₹384 crores.", "per_annum"),  # Tata Power / SJVN
+    ("Rs 12 lakh per month", "per_month"),
+    ("Annual Maintenance Contract value of Rs 5.2 crore", None),  # a total, not a yearly figure
+    ("Annual Rate Contract for Rs 13.93 crore", None),
+])
+def test_periodic_values(text, periodic):
+    ams = find_amounts(text)
+    assert ams and ams[-1].periodic == periodic
