@@ -22,6 +22,9 @@ _STAGE_RULES: list[tuple[str, re.Pattern]] = [
     ("TERMINATION", re.compile(r"\b(terminat\w+|cancell?ation|cancell?ed|foreclos\w+|short[\s-]?clos\w+|withdrawn)\b.{0,60}\b(order|contract|loa|agreement|work)", re.I)),
     ("ORDER_BOOK_UPDATE", re.compile(r"\border\s+book\s+(?:stands|position|as\s+(?:on|at)|of|is|at)\b|\b(?:outstanding|unexecuted|total)\s+order\s+book\b", re.I)),
     ("AGGREGATE_UPDATE", re.compile(r"\b(?:order\s+inflows?|orders?\s+received)\s+(?:during|in|for)\s+(?:the\s+)?(?:month|quarter|year|period|fy|q[1-4]|h[12])\b|"
+                                    r"\b(?:order\s+inflows?|(?:orders|order\s*\(s\))\s+(?:received|bagged|secured|won))\s+(?:during|in|for)\s+"
+                                    r"(?:the\s+)?(?:month\s+of\s+)?(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|"
+                                    r"aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b|"
                                     r"\bmonthly\s+business\s+update\b|\b(?:ytd|year\s+to\s+date)\b.{0,40}\border|\bcumulative\s+order", re.I)),
     ("L1", re.compile(r"\b(?:declared|emerged|been\s+declared|identified|stood|being|is|as)\s+(?:as\s+)?(?:the\s+)?(?:L-?1|lowest\s+bidder|lowest\s+\(L-?1\))\b|"
                       r"\bL-?1\s+(?:bidder|position|status)\b|\blowest\s+bidder\b", re.I)),
@@ -57,7 +60,8 @@ def detect_stage(text: str, *, only: set[str] | None = None) -> tuple[str, str]:
     return "UNKNOWN", ""
 
 
-def detect_stage_scoped(*, meta: str, focus: str = "", body: str = "") -> tuple[str, str]:
+def detect_stage_scoped(*, meta: str, focus: str = "", body: str = "", exclude: frozenset[str] = frozenset()
+                        ) -> tuple[str, str]:
     """Stage from the parts of a filing that describe *this* order.
 
     Special stages (amendment, L1, empanelment, order-book update …) count only when they appear
@@ -67,7 +71,7 @@ def detect_stage_scoped(*, meta: str, focus: str = "", body: str = "") -> tuple[
     from the first scope that names one.
     """
     for scope in (meta, focus):
-        st, txt = detect_stage(scope, only=SPECIAL_STAGES)
+        st, txt = detect_stage(scope, only=SPECIAL_STAGES - exclude)
         if st != "UNKNOWN":
             return st, txt
     base = set(STAGES) - SPECIAL_STAGES - {"UNKNOWN"}
@@ -94,7 +98,10 @@ def counts_as_inflow(stage: str, *, amendment_adds_value: bool = False) -> bool:
 
 OUTBOUND_RE = re.compile(
     r"\b(?:company|we|it)\s+(?:has|have)\s+(?:\w+\s+){0,3}(?:awarded|placed|issued|given)\s+(?:an?\s+|the\s+)?"
-    r"(?:\w+\s+){0,4}(?:orders?|contracts?|loa|loi|work\s+orders?|purchase\s+orders?)\s+(?:\w+\s+){0,6}?(?:on|to)\s+(?:m/s\.?\s*)?[A-Z]|"
+    r"(?:\w+\s+){0,4}(?:orders?|contracts?|loa|loi|work\s+orders?|purchase\s+orders?|letters?\s+of\s+(?:award|intent|acceptance))"
+    r"\s+(?:\w+\s+){0,6}?(?:on|to)\s+(?:m/s\.?\s*)?[A-Z]|"
+    r"\b(?:letters?\s+of\s+(?:award|intent|acceptance)|loa|loi|work\s+orders?|purchase\s+orders?)\s+(?:has\s+been\s+)?"
+    r"(?:issued\s+|awarded\s+|placed\s+|given\s+)?(?:to|on)\s+m/s\.?\s*[A-Z]|"
     r"\b(?:placed|placing)\s+(?:an?\s+)?(?:\w+\s+){0,3}orders?\s+(?:\w+\s+){0,4}?on\s+(?:m/s\.?\s*)?[A-Z]|"
     r"\bissued\s+(?:an?\s+|the\s+)?(?:loa|letter\s+of\s+award|work\s+order|purchase\s+order)\s+to\s+(?:m/s\.?\s*)?[A-Z]|"
     r"\bappointed\s+(?:m/s\.?\s*)?[A-Z][\w&.\- ]{2,80}\s+as\s+(?:the\s+)?(?:epc|bop|civil|main)\s+contractor",

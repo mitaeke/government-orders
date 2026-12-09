@@ -1,0 +1,15 @@
+# Hand-reviewed company format profile (never learned from data).
+company: Larsen & Toubro Limited
+match:
+  nse_symbol: LT
+  bse_scrip: 500510
+# L&T announces most orders by value band, with this legend printed in its press releases
+# ("L&T classifies its orders: …").  Values in ₹ crore; max_cr null = open-ended.
+bands:
+  significant: {pattern: '\(\s*significant\s*\*?\s*\)', min_cr: 1000, max_cr: 2500}
+  large: {pattern: '\(\s*large\s*\*?\s*\)', min_cr: 2500, max_cr: 5000}
+  major: {pattern: '\(\s*major\s*\*?\s*\)', min_cr: 5000, max_cr: 10000}
+  mega: {pattern: '\(\s*mega\s*\*?\s*\)', min_cr: 10000, max_cr: 15000}
+  ultra-mega: {pattern: '\(\s*ultra[\s-]?mega\s*\*?\s*\)', min_cr: 15000, max_cr: null}
+source: band legend in L&T order press releases (verified against the Dec 2026 filings in the corpus)
+verified: true

@@ -12,7 +12,8 @@ class Segment:
     text: str
     x0: float
     x1: float
-    after_bar: bool = False  # split off a '|' (OCR'd table border): x position is estimated
+    after_bar: bool = False  # split off a '|' (OCR'd table border)
+    words: list[tuple[str, float, float]] = field(default_factory=list)  # (text, x0, x1) of each word
 
 
 @dataclass

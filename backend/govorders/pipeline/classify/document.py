@@ -20,6 +20,10 @@ _REGULATOR = (r"(?:sebi|rbi|irdai|cci|nhb|pfrda|epfo|esic|provident\s+fund|emplo
 # a bare "order" (not "work order", "purchase order" …)
 _BARE_ORDER = r"(?<!work )(?<!purchase )(?<!supply )(?<!service )(?<!job )(?<!sale )(?<!sales )(?<!repeat )(?<!release )\border(?:s)?\b"
 
+COMPLETION_CERTIFICATE_RE = re.compile(
+    r"\b(?:(?:provisional\s+|final\s+)?completion\s+certificate|certificate\s+of\s+(?:provisional\s+)?completion|"
+    r"taking[\s-]over\s+certificate)\b", re.I)
+
 HARD_NEGATIVES: list[tuple[str, re.Pattern]] = [
     ("judicial_order", re.compile(_BARE_ORDER + r"[^.]{0,60}?\b(?:passed|issued|pronounced|delivered|made)\s+by\s+(?:the\s+)?"
                                   r"(?:hon'?ble|honourable|learned|ld\.?)\b", re.I)),
@@ -46,18 +50,44 @@ HARD_NEGATIVES: list[tuple[str, re.Pattern]] = [
                                r"\b(?:award|awards|trophy|recognition|accolade|certification)\b(?:\s+(?:for|at|in|by|under)\s+(?:the\s+)?"
                                r"(?:excellence|best|outstanding|innovation|category|summit|conclave|ceremony|awards?|\d{4}))", re.I)),
     ("l2_l3", re.compile(r"\b(?:become|became|emerged|declared|stood|is|as)\s+(?:the\s+)?L-?[2-9]\b|\bL-?[2-9]\s+bidder\b", re.I)),
-    ("completion", re.compile(r"\b(?:completion\s+certificate|successfully\s+completed|commissioning\s+of|commercial\s+operation|"
+    ("completion_certificate", COMPLETION_CERTIFICATE_RE),
+    ("completion", re.compile(r"\b(?:successfully\s+completed|commissioning\s+of|commercial\s+operation|"
                               r"\bcod\b|commenced\s+(?:commercial\s+)?(?:production|operations?))\b", re.I)),
     ("insurance_claim", re.compile(r"\binsurance\s+claim|\bclaim\s+(?:amount|settle\w*)\b", re.I)),
 ]
 
-NEGATIVE_ONLY_IF_NO_POSITIVE = {"completion", "prize_award", "regulatory_order", "insurance_claim"}
+NEGATIVE_ONLY_IF_NO_POSITIVE = {"completion", "prize_award", "regulatory_order", "insurance_claim", "completion_certificate"}
+
+# Events that are not orders when the company's own subject/headline names them and says nothing of
+# receiving an order — their disclosure annexures (target entity, consideration, period …) look like
+# an order annexure.
+META_NEGATIVES: list[tuple[str, re.Pattern]] = [
+    ("completion_certificate", COMPLETION_CERTIFICATE_RE),
+    ("corporate_action", re.compile(
+        r"\b(?:share\s+(?:purchase|subscription)\s+agreement|shareholders?['’]?\s+agreement|"
+        r"(?:investment|invest)\s+in\s+(?:the\s+|its\s+|a\s+)?(?:wholly[\s-]owned\s+|step[\s-]down\s+|material\s+)?subsidiar(?:y|ies)|"
+        r"incorporation\s+of\s+(?:an?\s+)?(?:new\s+)?(?:wholly[\s-]owned\s+|step[\s-]down\s+)?(?:subsidiary|company|entity)|"
+        r"acquisition\s+of\s+(?:\d+(?:\.\d+)?\s*%|(?:the\s+)?(?:equity|shares|stake|controlling|majority|business|undertaking))|"
+        r"allotment\s+of\s+(?:\w+\s+){0,3}(?:shares|warrants|debentures|securities)|preferential\s+(?:issue|allotment)|"
+        r"rights\s+issue|scheme\s+of\s+(?:amalgamation|arrangement|merger)|slump\s+sale|disinvestment)\b", re.I)),
+    ("results_update", re.compile(
+        r"\b(?:financial\s+(?:performance|results)|(?:un)?audited\s+(?:standalone\s+|consolidated\s+)?financial|"
+        r"(?:half[\s-]year|quarter|year|period)\s+ended|earnings\s+(?:call|presentation)|investors?\s+presentation|"
+        r"(?:q[1-4]|h[12]|9m)\s*(?:fy\s?'?\d{2,4}\s*)?(?:financial\s+)?results)\b", re.I)),
+]
 
 
-def _sentence_around(text: str, pos: int) -> str:
-    s = max(text.rfind(". ", 0, pos), text.rfind("\n\n", 0, pos), text.rfind("|", 0, pos))
-    e = text.find(". ", pos)
-    return text[s + 1 if s >= 0 else 0:e + 1 if e >= 0 else min(len(text), pos + 400)]
+_SENT_END_RE = re.compile(r"\.(?=\s)|\n\s*\n|\||:\s*\n")
+
+
+def _sentence_around(text: str, pos: int, reach: int = 400) -> str:
+    """The sentence containing ``pos`` (bounded to ``reach`` characters either side)."""
+    lo = max(0, pos - reach)
+    starts = [m.end() for m in _SENT_END_RE.finditer(text, lo, pos)]
+    s = starts[-1] if starts else lo
+    m = _SENT_END_RE.search(text, pos, min(len(text), pos + reach))
+    e = m.start() + 1 if m else min(len(text), pos + reach)
+    return text[s:e]
 
 POSITIVE_RE = re.compile(
     rf"\b{RECEIVE_VERB}\b[^.;]{{0,140}}?\b{ORDER_NOUN}\b|\b{ORDER_NOUN}\b[^.;]{{0,60}}?\b(?:received|bagged|secured|won|awarded|issued)\b|"
@@ -117,7 +147,14 @@ def classify_document(
             meta_negs.append((name, mm.group(0)[:80]))
     focus = (_sentence_around(body, pos.start()) if pos else "") + "\n" + (annexure_text or "")
     stage, _stage_txt = detect_stage_scoped(meta=meta, focus=focus, body=head_text[:2500])
-    direction, dir_txt = detect_direction(head_text[:4000] or meta)
+    text_pos = POSITIVE_RE.search(head_text) if head_text else None
+    if stage == "ORDER_BOOK_UPDATE" and annexure and text_pos:
+        # "Press release pertaining to total order book" announcing a new order: the order, not the book
+        focus = _sentence_around(head_text, text_pos.start()) + "\n" + (annexure_text or "")
+        stage, _stage_txt = detect_stage_scoped(meta=meta, focus=focus, body=head_text[:2500],
+                                                exclude=frozenset({"ORDER_BOOK_UPDATE"}))
+        reasons.append("order_book_mention_with_new_order")
+    direction, dir_txt = detect_direction(f"{meta}\n{head_text[:4000]}")
     if direction != "unknown":
         reasons.append(f"direction:{direction}:{dir_txt[:60]}")
     if "outbound_party" in annexure_fields:
@@ -139,8 +176,14 @@ def classify_document(
         return DocDecision("not_order", "negative:l2_l3", stage, direction, reasons + [f"neg:{negs}"])
     # a negative in the company's own subject/headline ("Order from GST", "order passed by Hon'ble …")
     # decides unless the document carries a real order annexure
-    if meta_negs and not annexure and meta_negs[0][0] not in ("completion", "prize_award"):
+    if meta_negs and not annexure and meta_negs[0][0] not in ("completion", "prize_award", "completion_certificate"):
         return DocDecision("not_order", f"negative:{meta_negs[0][0]}", stage, direction, reasons + [f"neg_meta:{meta_negs}"])
+    if not POSITIVE_RE.search(meta) or any(name == "completion_certificate" for name, _ in meta_negs):
+        for name, rx in META_NEGATIVES:
+            mm = rx.search(meta)
+            if mm:
+                return DocDecision("not_order", f"negative:{name}", stage, direction,
+                                   reasons + [f"neg_meta:{name}:{mm.group(0)[:80]}"])
     if strong_negs and not annexure:
         return DocDecision("not_order", f"negative:{strong_negs[0][0]}", stage, direction, reasons + [f"neg:{strong_negs}"])
     if weak_negs and not (pos or annexure):

@@ -19,6 +19,8 @@ fields:
       - '\bcost of acquisition\b'
       - '\bbrief background\b'
       - '\b(industry|turnover|net ?worth) of\b'
+      - '\bwhether (the )?counter ?party\b'
+      - '\b(ordinary|normal) course of business\b'
     variants: []
 
   outbound_party:
@@ -61,6 +63,16 @@ fields:
     variants:
       - Whether order(s)/contract(s) have been awarded by domestic/international entity
       - Whether domestic or international
+
+  country:
+    # "Name of the country in which the counterparty exists" (XBRL-era annexures): the awarder's
+    # country, never the awarder itself
+    rules:
+      - '^(name of )?(the )?country\b'
+      - '\bcountry (in which|where|of)\b'
+    variants:
+      - Name of the country in which the counterparty exists
+      - Country of the awarding entity
 
   terms:
     rules:

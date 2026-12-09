@@ -1,0 +1,412 @@
+"""Database schema.
+
+Money: INR values are stored as whole rupees in BIGINT columns (``*_inr_*``); the stated
+amount is kept verbatim as a decimal string with its currency.  Ranges and bands use
+``value_inr_min``/``value_inr_max`` (``max`` NULL = open-ended); ``value_inr_sort`` is the
+point value, the midpoint of a closed range, or the lower bound of an open one.
+
+Times: aware datetimes, stored as naive UTC (:class:`UTCDateTime`); ``ist_date`` is the
+dissemination date in India Standard Time, which is what users filter on.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Boolean,
+    Date,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from govorders.db.base import Base, UTCDateTime
+
+
+class TimestampMixin:
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, server_default=func.now(), nullable=True)
+    updated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+# ---------------------------------------------------------------------------------------------
+# Companies (the listed entities that disclose orders)
+# ---------------------------------------------------------------------------------------------
+class Company(TimestampMixin, Base):
+    __tablename__ = "companies"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(300))
+    bse_scrip: Mapped[int | None] = mapped_column(Integer, unique=True, index=True)
+    bse_symbol: Mapped[str | None] = mapped_column(String(40))
+    nse_symbol: Mapped[str | None] = mapped_column(String(40), unique=True, index=True)
+    isin: Mapped[str | None] = mapped_column(String(12), index=True)
+    is_sme: Mapped[bool] = mapped_column(Boolean, default=False)
+    industry: Mapped[str | None] = mapped_column(String(200))
+    bse_group: Mapped[str | None] = mapped_column(String(8))
+    mcap_cr: Mapped[float | None] = mapped_column(Float)  # latest market cap (₹ crore), scrip master
+    mcap_as_of: Mapped[date | None] = mapped_column(Date)
+    name_norm: Mapped[str | None] = mapped_column(String(300), index=True)
+    source: Mapped[str] = mapped_column(String(40), default="master")  # master | announcement | xbrl
+
+    isins: Mapped[list[CompanyIsin]] = relationship(back_populates="company", cascade="all, delete-orphan")
+
+
+class CompanyIsin(Base):
+    __tablename__ = "company_isins"
+    __table_args__ = (UniqueConstraint("company_id", "isin"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    isin: Mapped[str] = mapped_column(String(12), index=True)
+    first_seen: Mapped[date | None] = mapped_column(Date)
+    last_seen: Mapped[date | None] = mapped_column(Date)
+
+    company: Mapped[Company] = relationship(back_populates="isins")
+
+
+# ---------------------------------------------------------------------------------------------
+# Announcements and documents
+# ---------------------------------------------------------------------------------------------
+class Document(TimestampMixin, Base):
+    """A distinct attachment (content-addressed).  The same file filed on BSE and NSE is one row."""
+
+    __tablename__ = "documents"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sha256: Mapped[str] = mapped_column(String(64), unique=True)
+    ext: Mapped[str] = mapped_column(String(8))
+    size: Mapped[int] = mapped_column(Integer)
+    path: Mapped[str] = mapped_column(String(300))  # relative to the corpus root
+    n_pages: Mapped[int | None] = mapped_column(Integer)
+    quality: Mapped[float | None] = mapped_column(Float)
+    ocr_pages: Mapped[list | None] = mapped_column(JSON)
+    text_hash: Mapped[str | None] = mapped_column(String(64), index=True)  # normalised body text
+    body_text: Mapped[str | None] = mapped_column(Text)  # normalised body (addressee/letterhead removed)
+    warnings: Mapped[list | None] = mapped_column(JSON)
+    error: Mapped[str | None] = mapped_column(Text)
+    version: Mapped[str | None] = mapped_column(String(40))
+
+
+class Announcement(TimestampMixin, Base):
+    __tablename__ = "announcements"
+    __table_args__ = (
+        UniqueConstraint("exchange", "exch_id"),
+        Index("ix_ann_company_time", "company_id", "disseminated_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    exchange: Mapped[str] = mapped_column(String(4))  # BSE | NSE
+    source: Mapped[str] = mapped_column(String(16))  # bse_api | bse_rss | nse_rss | nse_pr | nse_api
+    exch_id: Mapped[str] = mapped_column(String(160))
+    company_id: Mapped[int | None] = mapped_column(ForeignKey("companies.id"), index=True)
+    company_name: Mapped[str] = mapped_column(String(300))  # as filed
+    scrip: Mapped[str | None] = mapped_column(String(40))  # BSE scrip code / NSE symbol as filed
+    subject: Mapped[str] = mapped_column(Text, default="")
+    headline: Mapped[str] = mapped_column(Text, default="")
+    category: Mapped[str | None] = mapped_column(String(120))
+    subcategory: Mapped[str | None] = mapped_column(String(160))
+    disseminated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, index=True)
+    submitted_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    ist_date: Mapped[date] = mapped_column(Date, index=True)
+    attachment_url: Mapped[str | None] = mapped_column(String(500))
+    attachment_kind: Mapped[str | None] = mapped_column(String(8))  # pdf | xbrl | other
+    is_xbrl: Mapped[bool] = mapped_column(Boolean, default=False)
+    tier: Mapped[str] = mapped_column(String(12), index=True)  # triage tier
+    document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id"), index=True)
+    raw: Mapped[dict | None] = mapped_column(JSON)
+
+    # pipeline result for the filing as a whole
+    status: Mapped[str] = mapped_column(String(16), default="new", index=True)  # new|processed|skipped|error
+    decision: Mapped[str | None] = mapped_column(String(16), index=True)  # order | not_order | review
+    decision_kind: Mapped[str | None] = mapped_column(String(60))
+    stage: Mapped[str | None] = mapped_column(String(24))
+    direction: Mapped[str | None] = mapped_column(String(16))
+    decision_reasons: Mapped[list | None] = mapped_column(JSON)
+    pipeline_version: Mapped[str | None] = mapped_column(String(40))
+    error: Mapped[str | None] = mapped_column(Text)
+
+    company: Mapped[Company | None] = relationship()
+    document: Mapped[Document | None] = relationship()
+    items: Mapped[list[OrderItem]] = relationship(back_populates="announcement", cascade="all, delete-orphan",
+                                                  order_by="OrderItem.item_index")
+
+
+# ---------------------------------------------------------------------------------------------
+# Awarders (who gave the order) and their ownership
+# ---------------------------------------------------------------------------------------------
+class Awarder(TimestampMixin, Base):
+    __tablename__ = "awarders"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(120), unique=True)  # registry slug
+    name: Mapped[str] = mapped_column(String(300))
+    short_name: Mapped[str | None] = mapped_column(String(60))
+    kind: Mapped[str] = mapped_column(String(40))  # central_govt | ministry | department | statutory | cpse | ...
+    domicile: Mapped[str] = mapped_column(String(16), default="DOMESTIC")  # DOMESTIC | INTERNATIONAL
+    ownership: Mapped[str] = mapped_column(String(16))  # GOVERNMENT | GOVT_LINKED | PRIVATE | UNKNOWN (as of today)
+    subclass: Mapped[str | None] = mapped_column(String(40))
+    state: Mapped[str | None] = mapped_column(String(60))
+    country: Mapped[str | None] = mapped_column(String(60))
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("awarders.id"))
+    cin: Mapped[str | None] = mapped_column(String(25))
+    sector: Mapped[str | None] = mapped_column(String(60))
+    notes: Mapped[str | None] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(String(16), default="registry")  # registry | review
+    verified: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    parent: Mapped[Awarder | None] = relationship(remote_side=[id])
+    aliases: Mapped[list[AwarderAlias]] = relationship(back_populates="awarder", cascade="all, delete-orphan")
+    shareholdings: Mapped[list[AwarderShareholding]] = relationship(
+        back_populates="awarder", cascade="all, delete-orphan", foreign_keys="AwarderShareholding.awarder_id"
+    )
+
+
+class AwarderAlias(Base):
+    __tablename__ = "awarder_aliases"
+    __table_args__ = (UniqueConstraint("awarder_id", "alias_norm"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    awarder_id: Mapped[int] = mapped_column(ForeignKey("awarders.id", ondelete="CASCADE"), index=True)
+    alias: Mapped[str] = mapped_column(String(300))
+    alias_norm: Mapped[str] = mapped_column(String(300), index=True)
+    is_acronym: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    awarder: Mapped[Awarder] = relationship(back_populates="aliases")
+
+
+class AwarderShareholding(Base):
+    """An effective-dated shareholding in an awarder (who holds what share, from when to when)."""
+
+    __tablename__ = "awarder_shareholdings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    awarder_id: Mapped[int] = mapped_column(ForeignKey("awarders.id", ondelete="CASCADE"), index=True)
+    holder_name: Mapped[str] = mapped_column(String(300))
+    holder_awarder_id: Mapped[int | None] = mapped_column(ForeignKey("awarders.id"))
+    # central_govt | state_govt | govt_entity | fi_portfolio | foreign_sovereign | private
+    holder_kind: Mapped[str] = mapped_column(String(24))
+    pct: Mapped[float] = mapped_column(Float)
+    effective_from: Mapped[date | None] = mapped_column(Date)
+    effective_to: Mapped[date | None] = mapped_column(Date)
+    source: Mapped[str | None] = mapped_column(Text)
+    verified: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    awarder: Mapped[Awarder] = relationship(back_populates="shareholdings", foreign_keys=[awarder_id])
+
+
+# ---------------------------------------------------------------------------------------------
+# Extracted order items (one per order in a filing) and deduplicated order events
+# ---------------------------------------------------------------------------------------------
+class ValueColumns:
+    # exact|approx|range|band|upto|over|computed|undisclosed
+    value_basis: Mapped[str | None] = mapped_column(String(16))
+    currency: Mapped[str | None] = mapped_column(String(3))
+    amount: Mapped[str | None] = mapped_column(String(40))  # as stated, in currency units (low end of ranges)
+    amount_high: Mapped[str | None] = mapped_column(String(40))
+    amount_inr_stated: Mapped[str | None] = mapped_column(String(40))
+    gst: Mapped[str | None] = mapped_column(String(8))  # incl | excl | plus | None
+    band: Mapped[str | None] = mapped_column(String(40))
+    undisclosed_reason: Mapped[str | None] = mapped_column(Text)
+    value_inr_min: Mapped[int | None] = mapped_column(BigInteger)
+    value_inr_max: Mapped[int | None] = mapped_column(BigInteger)
+    value_inr_sort: Mapped[int | None] = mapped_column(BigInteger, index=True)
+    fx_rate: Mapped[float | None] = mapped_column(Float)
+    value_level: Mapped[int | None] = mapped_column(Integer)
+    value_source: Mapped[str | None] = mapped_column(String(16))
+
+
+class ClassColumns:
+    awarder_name: Mapped[str | None] = mapped_column(String(300))
+    awarder_unit: Mapped[str | None] = mapped_column(String(300))
+    awarder_undisclosed: Mapped[bool] = mapped_column(Boolean, default=False)
+    awarder_descriptor: Mapped[str | None] = mapped_column(String(300))
+    awarder_level: Mapped[int | None] = mapped_column(Integer)
+    domicile: Mapped[str | None] = mapped_column(String(16))  # DOMESTIC | INTERNATIONAL | UNKNOWN
+    ownership: Mapped[str | None] = mapped_column(String(16))  # GOVERNMENT | GOVT_LINKED | PRIVATE | UNKNOWN
+    subclass: Mapped[str | None] = mapped_column(String(40))
+    govt_pct: Mapped[float | None] = mapped_column(Float)  # govt holding (excl. financial investors) at order date
+    govt_pct_fi: Mapped[float | None] = mapped_column(Float)  # incl. LIC / bank / insurer portfolio stakes
+    class_source: Mapped[str | None] = mapped_column(String(40))  # registry | cin | rule:<name> | hint | xbrl
+    class_confidence: Mapped[str | None] = mapped_column(String(8))  # high | medium | low
+    state: Mapped[str | None] = mapped_column(String(60))
+    country: Mapped[str | None] = mapped_column(String(60))
+    end_client: Mapped[str | None] = mapped_column(String(300))
+    end_client_ownership: Mapped[str | None] = mapped_column(String(16))
+    stage: Mapped[str | None] = mapped_column(String(24))
+    counts_as_inflow: Mapped[bool] = mapped_column(Boolean, default=True)
+    nature: Mapped[str | None] = mapped_column(Text)
+    period_months: Mapped[float | None] = mapped_column(Float)
+    period_text: Mapped[str | None] = mapped_column(Text)
+    domestic_intl: Mapped[str | None] = mapped_column(String(16))  # as stated in the filing
+    related_party: Mapped[bool | None] = mapped_column(Boolean)
+    promoter_interest: Mapped[bool | None] = mapped_column(Boolean)
+    needs_review: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    review_reasons: Mapped[list | None] = mapped_column(JSON)
+
+
+class OrderItem(ValueColumns, ClassColumns, Base):
+    __tablename__ = "order_items"
+    __table_args__ = (UniqueConstraint("announcement_id", "item_index"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    announcement_id: Mapped[int] = mapped_column(ForeignKey("announcements.id", ondelete="CASCADE"), index=True)
+    item_index: Mapped[int] = mapped_column(Integer, default=0)
+    company_id: Mapped[int | None] = mapped_column(ForeignKey("companies.id"), index=True)
+    awarder_id: Mapped[int | None] = mapped_column(ForeignKey("awarders.id"), index=True)
+    awarder_raw: Mapped[str | None] = mapped_column(Text)
+    awarder_match: Mapped[dict | None] = mapped_column(JSON)  # {method, score, alias}
+    awarder_hints: Mapped[dict | None] = mapped_column(JSON)
+    recipient: Mapped[str | None] = mapped_column(String(300))
+    share_pct: Mapped[float | None] = mapped_column(Float)
+    terms: Mapped[str | None] = mapped_column(Text)
+    order_date: Mapped[date | None] = mapped_column(Date)
+    refs: Mapped[list | None] = mapped_column(JSON)
+    counterparty_cin: Mapped[str | None] = mapped_column(String(25))
+    xbrl_amount: Mapped[str | None] = mapped_column(String(40))
+    evidence: Mapped[dict | None] = mapped_column(JSON)
+    levels: Mapped[dict | None] = mapped_column(JSON)
+    direction: Mapped[str | None] = mapped_column(String(16))
+    is_xbrl: Mapped[bool] = mapped_column(Boolean, default=False)
+    event_id: Mapped[int | None] = mapped_column(ForeignKey("order_events.id", ondelete="SET NULL"), index=True)
+    version: Mapped[str | None] = mapped_column(String(40))
+
+    announcement: Mapped[Announcement] = relationship(back_populates="items")
+    awarder: Mapped[Awarder | None] = relationship()
+
+
+class OrderEvent(ValueColumns, ClassColumns, TimestampMixin, Base):
+    """One real-world order, merged from all its filings (BSE/NSE PDFs, XBRL copies, revisions)."""
+
+    __tablename__ = "order_events"
+    __table_args__ = (
+        Index("ix_event_date_value", "ist_date", "value_inr_sort"),
+        Index("ix_event_company_date", "company_id", "ist_date"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(64), unique=True)  # stable id: hash of the earliest member
+    company_id: Mapped[int | None] = mapped_column(ForeignKey("companies.id"), index=True)
+    company_name: Mapped[str] = mapped_column(String(300))
+    awarder_id: Mapped[int | None] = mapped_column(ForeignKey("awarders.id"), index=True)
+    primary_item_id: Mapped[int | None] = mapped_column(ForeignKey("order_items.id", ondelete="SET NULL"))
+    first_disseminated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, index=True)
+    ist_date: Mapped[date] = mapped_column(Date, index=True)
+    fy: Mapped[str] = mapped_column(String(8), index=True)  # "FY27" = Apr 2026 – Mar 2027
+    fy_q: Mapped[str] = mapped_column(String(10))  # "FY27-Q3"
+    headline: Mapped[str | None] = mapped_column(Text)
+    on_bse: Mapped[bool] = mapped_column(Boolean, default=False)
+    on_nse: Mapped[bool] = mapped_column(Boolean, default=False)
+    has_xbrl: Mapped[bool] = mapped_column(Boolean, default=False)
+    bse_announcement_id: Mapped[int | None] = mapped_column(ForeignKey("announcements.id", ondelete="SET NULL"))
+    nse_announcement_id: Mapped[int | None] = mapped_column(ForeignKey("announcements.id", ondelete="SET NULL"))
+    first_exchange: Mapped[str | None] = mapped_column(String(4))
+    exchange_lag_s: Mapped[int | None] = mapped_column(Integer)
+    n_members: Mapped[int] = mapped_column(Integer, default=1)
+    dedup_rule: Mapped[str | None] = mapped_column(String(60))
+    materiality_pct: Mapped[float | None] = mapped_column(Float)  # value / market cap
+    sector: Mapped[str | None] = mapped_column(String(60))
+
+    members: Mapped[list[OrderEventMember]] = relationship(back_populates="event", cascade="all, delete-orphan")
+    company: Mapped[Company | None] = relationship()
+    awarder: Mapped[Awarder | None] = relationship()
+
+
+class OrderEventMember(Base):
+    __tablename__ = "order_event_members"
+    __table_args__ = (UniqueConstraint("event_id", "item_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    event_id: Mapped[int] = mapped_column(ForeignKey("order_events.id", ondelete="CASCADE"), index=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("order_items.id", ondelete="CASCADE"), index=True)
+    role: Mapped[str] = mapped_column(String(16))  # primary | twin | xbrl | revision | listing
+    rule: Mapped[str | None] = mapped_column(String(60))  # dedup rule that attached it
+    features: Mapped[dict | None] = mapped_column(JSON)  # the evidence for the merge ("why merged")
+
+    event: Mapped[OrderEvent] = relationship(back_populates="members")
+    item: Mapped[OrderItem] = relationship()
+
+
+class EventRedirect(Base):
+    """Old event keys that were merged into another event (keeps links stable)."""
+
+    __tablename__ = "event_redirects"
+
+    old_key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    new_key: Mapped[str] = mapped_column(String(64), index=True)
+    at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+
+class LinkConstraint(Base):
+    """A reviewer's must-link / cannot-link decision between two order items."""
+
+    __tablename__ = "link_constraints"
+    __table_args__ = (UniqueConstraint("item_a", "item_b"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    item_a: Mapped[int] = mapped_column(ForeignKey("order_items.id", ondelete="CASCADE"))
+    item_b: Mapped[int] = mapped_column(ForeignKey("order_items.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(12))  # must | cannot
+    note: Mapped[str | None] = mapped_column(Text)
+    at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+
+# ---------------------------------------------------------------------------------------------
+# Review and audit
+# ---------------------------------------------------------------------------------------------
+class FieldOverride(Base):
+    """A reviewer's correction of one field of one item; survives reprocessing."""
+
+    __tablename__ = "field_overrides"
+    __table_args__ = (UniqueConstraint("announcement_id", "item_index", "field"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    announcement_id: Mapped[int] = mapped_column(ForeignKey("announcements.id", ondelete="CASCADE"), index=True)
+    item_index: Mapped[int] = mapped_column(Integer, default=0)
+    field: Mapped[str] = mapped_column(String(40))
+    value: Mapped[dict | list | str | int | float | bool | None] = mapped_column(JSON)
+    note: Mapped[str | None] = mapped_column(Text)
+    at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_log"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[datetime] = mapped_column(UTCDateTime)
+    actor: Mapped[str] = mapped_column(String(60))
+    action: Mapped[str] = mapped_column(String(60))
+    target: Mapped[str] = mapped_column(String(120))
+    detail: Mapped[dict | None] = mapped_column(JSON)
+
+
+# ---------------------------------------------------------------------------------------------
+# Operations
+# ---------------------------------------------------------------------------------------------
+class IngestState(Base):
+    """Cursors and run bookkeeping for each source (e.g. the last BSE day fully ingested)."""
+
+    __tablename__ = "ingest_state"
+
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)
+    value: Mapped[dict | None] = mapped_column(JSON)
+    updated_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+
+class FxRate(Base):
+    __tablename__ = "fx_rates"
+    __table_args__ = (UniqueConstraint("day", "currency"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    day: Mapped[date] = mapped_column(Date)
+    currency: Mapped[str] = mapped_column(String(3))
+    inr_per_unit: Mapped[float] = mapped_column(Float)
+    source: Mapped[str] = mapped_column(String(40))

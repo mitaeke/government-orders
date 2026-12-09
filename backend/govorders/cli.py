@@ -20,8 +20,10 @@ def _setup_logging(verbose: bool = False) -> None:
         level=logging.DEBUG if verbose else logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
-    for noisy in ("urllib3", "httpx", "pdfminer", "pdfplumber"):
+    for noisy in ("urllib3", "httpx"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
+    for noisy in ("pdfminer", "pdfplumber"):  # font-descriptor chatter on many real filings
+        logging.getLogger(noisy).setLevel(logging.ERROR)
 
 
 def _parse_day(value: str | None, default: date) -> date:
@@ -134,6 +136,97 @@ def capture_watch(
             typer.echo(f"poll failed: {exc!r}")
         elapsed = (datetime.now() - started).total_seconds()
         time.sleep(max(5.0, interval - elapsed))
+
+
+# ---------------------------------------------------------------------------------------------
+# Database, masters and ingestion
+# ---------------------------------------------------------------------------------------------
+db_app = typer.Typer(no_args_is_help=True, help="Database management.")
+app.add_typer(db_app, name="db")
+masters_app = typer.Typer(no_args_is_help=True, help="Company scrip masters (BSE + NSE).")
+app.add_typer(masters_app, name="masters")
+
+
+@db_app.command("init")
+def db_init() -> None:
+    """Create missing tables (SQLite/dev); use Alembic for upgrades in production."""
+    from govorders.db.base import get_engine, init_db
+
+    init_db()
+    typer.echo(f"database ready: {get_engine().url.render_as_string(hide_password=True)}")
+
+
+@masters_app.command("fetch")
+def masters_fetch(load: bool = True, verbose: bool = False) -> None:
+    """Download BSE and NSE scrip masters into the corpus, then load them."""
+    _setup_logging(verbose)
+    from govorders.ingest.companies import fetch_masters
+
+    cap = _capturer()
+    typer.echo(f"fetched: {fetch_masters(cap.corpus, cap.bse, cap.nse)}")
+    if load:
+        masters_load()
+
+
+@masters_app.command("load")
+def masters_load() -> None:
+    """Load the scrip masters saved in the corpus into ``companies``."""
+    from govorders.capture.corpus import Corpus
+    from govorders.db.base import init_db, session_scope
+    from govorders.ingest.companies import load_masters
+
+    init_db()
+    with session_scope() as s:
+        typer.echo(f"companies: {load_masters(s, Corpus(get_settings().corpus_dir))}")
+
+
+@app.command("ingest")
+def ingest(
+    bse: bool = True, nse_rss: bool = True, nse_pr: bool = True, verbose: bool = False,
+) -> None:
+    """Load captured announcements from the corpus into the database (idempotent)."""
+    _setup_logging(verbose)
+    from govorders.capture.corpus import Corpus
+    from govorders.db.base import init_db, session_scope
+    from govorders.ingest import announcements as ia
+    from govorders.ingest.companies import CompanyResolver
+
+    init_db()
+    corpus = Corpus(get_settings().corpus_dir)
+    with session_scope() as s:
+        companies = CompanyResolver(s)
+        if bse:
+            typer.echo(f"BSE: {ia.ingest_bse_corpus(s, corpus, companies=companies)}")
+        if nse_rss:  # RSS before PR: PR rows already seen in the RSS are not added again
+            typer.echo(f"NSE RSS: {ia.ingest_nse_rss_corpus(s, corpus, companies=companies)}")
+        if nse_pr:
+            typer.echo(f"NSE PR: {ia.ingest_nse_pr_corpus(s, corpus, companies=companies)}")
+
+
+@app.command("extract")
+def extract(
+    tiers: str = typer.Option("order,hint,generic", help="Triage tiers to process."),
+    reprocess: bool = typer.Option(False, help="Re-run filings already processed by this pipeline version."),
+    limit: int = typer.Option(0, help="Process at most this many announcements (0 = all)."),
+    ids: str = typer.Option("", help="Comma-separated announcement ids."),
+    ocr: bool = typer.Option(True, help="OCR pages without a text layer (order/hint tiers)."),
+    verbose: bool = False,
+) -> None:
+    """Read documents, classify filings and extract order items."""
+    _setup_logging(verbose)
+    from govorders.db.base import init_db, session_scope
+    from govorders.enrich.fx import FxConverter
+    from govorders.pipeline.runner import ExtractStage
+    from govorders.sources.http import PoliteClient
+
+    s = get_settings()
+    init_db()
+    with session_scope() as session:
+        stage = ExtractStage(session, s.corpus_dir, fx=FxConverter(session, PoliteClient(s)),
+                             ocr=ocr and s.enable_ocr, tesseract_cmd=s.tesseract_cmd)
+        st = stage.run(tiers=tuple(t for t in tiers.split(",") if t), reprocess=reprocess, limit=limit or None,
+                       ids=[int(x) for x in ids.split(",") if x] or None)
+        typer.echo(f"extract: {st}")
 
 
 def main() -> None:  # pragma: no cover

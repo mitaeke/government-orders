@@ -117,3 +117,26 @@ def parse_order_xbrl(content: bytes) -> XbrlFiling:
     et = (out.header.get("event_type") or "") + " " + " ".join(out.subtypes)
     out.is_orders_event = bool(re.search(r"order|contract", et, re.I))
     return out
+
+
+_PLACEHOLDER_RE = re.compile(r"^(?:n\.?\s*a\.?|nil|none|null|-+|0|not\s+(?:applicable|available|disclosed)|confidential)$", re.I)
+_CIN_FULL_RE = re.compile(r"[LU]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6}")
+
+
+def counterparty_facts(order: dict) -> dict | None:
+    """The XBRL counterparty facts that help classify an awarder named only by description: whether it is
+    listed, the listed group it belongs to ("Holding Company: The TATA Power Company Limited") and a
+    registration number that is not a CIN."""
+    out: dict = {}
+    for k in ("counterparty_listed", "counterparty_in_listed_group", "counterparty_group_name",
+              "counterparty_group_relation", "counterparty_group_isin", "counterparty_group_symbol",
+              "counterparty_group_scrip"):
+        v = order.get(k)
+        if v not in (None, "") and not (isinstance(v, str) and _PLACEHOLDER_RE.match(v.strip())):
+            out[k.removeprefix("counterparty_")] = v
+    raw = re.sub(r"\s+", " ", str(order.get("cin") or "")).strip()
+    reg = raw.replace(" ", "")
+    if reg and not _PLACEHOLDER_RE.match(raw) and not _CIN_FULL_RE.fullmatch(reg.upper()):
+        out["registration"] = reg[:40]
+    return out or None
+

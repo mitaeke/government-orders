@@ -2,9 +2,12 @@ import pytest
 
 from govorders.pipeline.extract.entities import (
     awarder_hints,
+    clean_cin,
+    descriptor_problem,
     find_awarders,
     find_end_client,
     is_generic_descriptor,
+    name_problem,
     parse_awarder_cell,
 )
 
@@ -96,3 +99,94 @@ def test_weak_govt_words_need_a_non_company_name():
     assert not awarder_hints("HDFC Bank Limited").govt
     assert awarder_hints("Public Works Department").govt
     assert awarder_hints("Sardar Sarovar Narmada Nigam Limited").govt
+
+
+# ---- regressions from the audit of auto-accepted items (real annexure cells) ------------------------
+
+
+@pytest.mark.parametrize(
+    "cell,name,unit",
+    [
+        ("Furnishing Division, Integral Coach Factory Chennai, 600038.", "Integral Coach Factory Chennai",
+         "Furnishing Division, 600038."),
+        ('Shree Infracon Private Limited ["SIPL")', "Shree Infracon Private Limited (SIPL)", ""),
+        ("International ~Refreshments (India) Private Limited", "International Refreshments (India) Private Limited", ""),
+        ("GUJARAT ENERGY TRANSMISSION CORPORATION LIMITED Sardar Patel Vidyut Bhavan, Race Course, Vadodara",
+         "GUJARAT ENERGY TRANSMISSION CORPORATION LIMITED", "Sardar Patel Vidyut Bhavan, Race Course, Vadodara"),
+        ("Modern Floor Mills Pvt Ltd for Goodearth Capital Crest at Plot no. 15, Block B, Lawrence Road, Delhi",
+         "Modern Floor Mills Pvt Ltd", ""),
+        ("Naandi Infratech Private Limited approx", "Naandi Infratech Private Limited", ""),
+        ("TP Northern Odisha Distribution Limited Respected Sir/Madam", "TP Northern Odisha Distribution Limited", ""),
+        ('National Buildings Construction Corporation Limited" NBCC (India) Limited',
+         "National Buildings Construction Corporation Limited", ""),
+        ("Indian Oil Corporation Limited, Eastern Region Pipelines, Kolkata", "Indian Oil Corporation Limited",
+         "Eastern Region Pipelines, Kolkata"),
+        ("M/s.A. C.Kothari", "A. C.Kothari", ""),
+        ("Ooredoo QPSC, a QAR ~42billion Qatari Public Shareholding Company", "Ooredoo QPSC", ""),
+        ("Al Ghurair Construction LLC, Dubai, UAE", "Al Ghurair Construction LLC", "Dubai, UAE"),
+    ],
+)
+def test_audit_awarder_cells(cell, name, unit):
+    ac = parse_awarder_cell(cell)
+    assert not ac.undisclosed
+    assert ac.name == name
+    assert ac.unit.strip() == unit
+
+
+def test_cin_is_pulled_out_of_the_name():
+    ac = parse_awarder_cell("Continual Renewable Energy Private Limited CIN: U29309PN2016PTC165381")
+    assert ac.name == "Continual Renewable Energy Private Limited"
+    assert ac.cin == "U29309PN2016PTC165381"
+    assert clean_cin(" u29309pn2016ptc165381 ") == "U29309PN2016PTC165381"
+    assert clean_cin("Not disclosed") is None and clean_cin("168314") is None
+
+
+@pytest.mark.parametrize(
+    "cell",
+    [
+        "AI foundation model developer",
+        "Ahmedabad based renowed and electrical supplier traders to Discoms",
+        "Indian Defence Sector",
+        "Autonomous body under State Government",
+        "Private Limited Company",
+        "A Maharatna Public Sector Undertaking under the Ministry of Power",
+        "***",
+    ],
+)
+def test_audit_descriptors_are_undisclosed(cell):
+    ac = parse_awarder_cell(cell)
+    assert ac.undisclosed and ac.name is None
+    assert descriptor_problem(ac.descriptor) is None
+
+
+def test_narrative_awarder_tails_are_cut():
+    names = [m.text for m in find_awarders(
+        "Company received order from Naandi Infratech Private Limited approx of Rs.12.16 Crores towards supply")]
+    assert "Naandi Infratech Private Limited" in names
+    names = [m.text for m in find_awarders(
+        "Receipt of rate contract from TP Northern Odisha Distribution Limited Respected Sir/Madam, we wish")]
+    assert "TP Northern Odisha Distribution Limited" in names
+
+
+@pytest.mark.parametrize(
+    "name,problem",
+    [
+        ("Gujarat Urja Vikas Nigam Limited (GUVNL)", None),
+        ("3M India Limited", None),
+        ("Name of the entity awarding the IVC Logistics Limited", "implausible_name"),
+        ("FURTHER ACTION / contact particulars", "implausible_name"),
+        ("Noida Power Company Limited to", "dangling_name"),
+        ("TP Northern Odisha Distribution Limited Respected Sir/Madam", "noise_in_name"),
+        ("Shree Infracon Private Limited (SIPL", "unbalanced_name"),
+    ],
+)
+def test_name_problem(name, problem):
+    assert name_problem(name) == problem
+
+
+def test_descriptor_problem_flags_sentence_fragments():
+    assert descriptor_problem("capability, expenditure milestones, board rights, information rights, tax") == \
+        "descriptor_unclear"
+    assert descriptor_problem("Leading Renewable EPC Company") is None
+    assert descriptor_problem("The Company cannot disclose the name of the Customer on account of confidentiality.") \
+        is None

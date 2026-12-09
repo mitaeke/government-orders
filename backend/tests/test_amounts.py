@@ -73,3 +73,59 @@ def test_words_to_number_indian_and_western():
 def test_scan_number_words_long_phrase():
     phrase = scan_number_words("Rupees Sixty-Three Crore Sixty- Eight Lakh Thirty-Four Thousand Two Hundred Only")
     assert phrase and words_to_number(phrase) == 636834200
+
+
+# ---- regressions from the audit of auto-accepted items (real cell texts) ---------------------------
+
+
+@pytest.mark.parametrize(
+    "text,value,kind,words_agree",
+    [
+        # Accord: a stray space inside the Indian grouping used to read as "97"
+        ("₹ 97, 00,000/- (Rupees Ninety Seven Lakh Only)", Decimal("9700000"), "exact", True),
+        # Cyient: "145+" is a lower bound, not 145
+        ("USD 145+ Million", Decimal("145000000"), "over", None),
+        # words that scale everything before them ("Thirteen Crore Ninety-Five Lakh …")
+        ("Rs. 1,395.99 lakhs (Rupees Thirteen Crore Ninety-Five Lakh Ninety-Nine Thousand Only)",
+         Decimal("139599000"), "exact", True),
+        # "(INR 45 Crores Approx)": "Crores" alone is not an amount in words
+        ("(INR 45 Crores Approx)", Decimal("450000000"), "approx", None),
+        # approximately *after* the number
+        ("INR 8.6 Crore (approximately)", Decimal("86000000"), "approx", None),
+        ("INR 3,16,19,715/- (Rupees Three Crore Sixteen Lakh Nineteen Thousand Seven Hundred Fifteen Only)",
+         Decimal("31619715"), "exact", True),
+        # "+ GST" is not a lower bound
+        ("USD 145 million + GST", Decimal("145000000"), "exact", None),
+    ],
+)
+def test_audit_amounts(text, value, kind, words_agree):
+    a = one(text)
+    assert a.value == value
+    assert a.kind == kind
+    assert a.words_agree is words_agree
+
+
+def test_unit_taken_from_amount_in_words():
+    a = one("Rs. 12.16 (Rupees Twelve Crore Sixteen Lakh only)")
+    assert a.value == Decimal("121600000")
+    assert any(f.startswith("unit_from_words") for f in a.flags)
+
+
+def test_incomplete_words_are_not_compared():
+    # a cut cell ("… Ninety-Five Lakh Ninety") must not make the digits disagree
+    a = one("Rs. 1,395.99 lakhs (Rupees Thirteen Crore Ninety-Five Lakh Ninety")
+    assert a.value == Decimal("139599000")
+    assert a.words_agree is not False
+
+
+@pytest.mark.parametrize(
+    "words,value",
+    [
+        ("One Point Five Crore", Decimal("15000000")),
+        ("Thirteen Crore Ninety-Five Lakh Ninety-Nine Thousand", Decimal("139599000")),
+        ("One Hundred Ninety Five Crore", Decimal("1950000000")),
+        ("Two Hundred Thousand", Decimal("200000")),
+    ],
+)
+def test_words_scale_multiplies_what_precedes(words, value):
+    assert Decimal(str(words_to_number(words))) == value

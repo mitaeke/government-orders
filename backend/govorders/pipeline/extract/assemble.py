@@ -31,7 +31,7 @@ from govorders.pipeline.extract.fields import (
     parse_period,
     parse_yes_no,
 )
-from govorders.pipeline.extract.labels import match_label
+from govorders.pipeline.extract.labels import match_label, strip_label_echo
 from govorders.pipeline.pdftext.model import KeyValue
 
 EXTRACTOR_VERSION = "1.0.0"
@@ -66,7 +66,8 @@ REJECT_NARRATIVE_RE = re.compile(
 REJECT_CONTEXT_RE = re.compile(REJECT_ALWAYS_RE.pattern + "|" + REJECT_NARRATIVE_RE.pattern, re.I)
 ORDER_VALUE_CONTEXT_RE = re.compile(
     r"\b(worth|valued|value|amounting|aggregating|totalling|totaling|consideration|size|for\s+an?\s+(?:amount|sum)|"
-    r"of\s+(?:approx|about|around)|order|contract|loa|loi|po|purchase\s+order|work\s+order|award)\b",
+    r"of\s+(?:approx|about|around)|orders?|contracts?|loas?|lois?|pos?|purchase\s+orders?|work\s+orders?|awards?|"
+    r"letters?\s+of\s+(?:intent|award|acceptance))\b",
     re.I,
 )
 
@@ -94,6 +95,9 @@ class ValueInfo:
     periodic: str | None = None
     level: int = E1
     source: str = ""
+    unit: str | None = None  # unit written with the digits (None: digits stood alone)
+    raw_number: str | None = None  # the digits as written ("12.00", "97,00,000")
+    flags: list[str] = field(default_factory=list)
 
     def inr_bounds(self) -> tuple[int | None, int | None]:
         """(min, max) in whole rupees for INR values (FX conversion happens in enrichment)."""
@@ -201,7 +205,8 @@ def _amount_to_value(a: AmountMention, *, level: int, source: str) -> ValueInfo:
     basis = {"exact": "exact", "approx": "approx", "range": "range", "upto": "upto", "over": "over"}[a.kind]
     v = ValueInfo(basis=basis, currency=a.currency, amount=str(a.value), level=level, source=source,
                   amount_high=str(a.high) if a.high is not None else None, gst=a.gst,
-                  currency_assumed=a.currency_assumed, words_agree=a.words_agree, periodic=a.periodic)
+                  currency_assumed=a.currency_assumed, words_agree=a.words_agree, periodic=a.periodic,
+                  unit=a.unit, raw_number=a.raw_number, flags=list(a.flags))
     return v
 
 
@@ -223,8 +228,16 @@ def _values_agree(a: ValueInfo, b: ValueInfo, tol: float = 0.01) -> bool | None:
         return True
     if (a.gst and b.gst and a.gst != b.gst) and rel <= Decimal("0.19"):
         return None  # incl vs excl GST — not comparable
-    if a.basis in ("approx",) or b.basis in ("approx",):
-        return rel <= Decimal("0.05") or None
+    for p, q in ((a, b), (b, a)):  # one-sided statements: consistent, but not the same figure
+        px, qx = Decimal(p.amount), Decimal(q.amount)
+        if p.basis == "over":
+            return None if qx >= px * Decimal("0.95") else False
+        if p.basis == "upto":
+            return None if qx <= px * Decimal("1.05") else False
+    if a.basis == "approx" or b.basis == "approx":
+        if rel <= Decimal("0.05"):
+            return True
+        return None if rel <= Decimal("0.25") else False
     return False
 
 
@@ -299,6 +312,54 @@ def _pick_value_from_text(text: str, *, level: int, source: str, default_unit=No
     if narrative:
         return _amount_to_value(keep[0], level=E1, source=source), notes + [f"multiple_amounts:{len(keep)}"]
     return _amount_to_value(keep[0], level=max(E1, level - 1), source=source), notes + [f"multiple_amounts:{len(keep)}"]
+
+
+LAKH = Decimal(10) ** 5
+
+
+def _unitless_small(v: ValueInfo) -> bool:
+    """An INR figure written without a unit and below ₹1 lakh: almost surely a unit left out."""
+    if v.basis == "undisclosed" or v.amount is None or v.currency != "INR" or v.unit is not None:
+        return False
+    if any(f.startswith("unit_from") for f in v.flags) or "slash_dash" in v.flags:
+        return False
+    try:
+        return Decimal(v.amount) < LAKH
+    except ArithmeticError:
+        return False
+
+
+def _unit_from_same_digits(v: ValueInfo, sources: list[tuple[str, str]]) -> tuple[str, str, str] | None:
+    """Find the same digits with a unit elsewhere ("₹12.00 crore" for a cell "Rs. 12.00")."""
+    try:
+        want = Decimal((v.raw_number or "").replace(",", ""))
+    except ArithmeticError:
+        return None
+    units: dict[str, str] = {}
+    for src, text in sources:
+        for a in find_amounts(text or ""):
+            if a.unit and a.currency == v.currency and a.raw_number:
+                try:
+                    got = Decimal(a.raw_number.replace(",", ""))
+                except ArithmeticError:
+                    continue
+                if got == want:
+                    units.setdefault(a.unit, f"{src}:{text[max(0, a.start - 80):a.end + 40]}")
+    if len(units) == 1:  # one unambiguous reading
+        unit, snippet = next(iter(units.items()))
+        src = snippet.split(":", 1)[0]
+        return src, unit, snippet.split(":", 1)[1]
+    return None
+
+
+def _scale(v: ValueInfo, unit: str) -> None:
+    from govorders.pipeline.extract.amounts import UNIT_MULT
+
+    mult = UNIT_MULT[unit]
+    v.amount = str(Decimal(v.amount) * mult)
+    if v.amount_high:
+        v.amount_high = str(Decimal(v.amount_high) * mult)
+    v.unit = unit
 
 
 BAND_MENTION_RE = re.compile(r"\(\s*(significant|large|major|mega|ultra[\s-]?mega|big|jumbo)\s*\*?\s*\)", re.I)
@@ -378,17 +439,42 @@ def _cell_ok(fld: str, cell: str) -> bool:
 
 def assemble_items(kv: list[KeyValue], narrative: str, ctx: ExtractionContext, *, stage: str = "UNKNOWN",
                    direction: str = "unknown", prose: str | None = None) -> list[ItemDraft]:
-    # 1. annexure rows → best cell per field per value column
-    cands: dict[int, dict[str, list[tuple[tuple, str, KeyValue, Any]]]] = {}
     unit_default, cur_default = None, None
-    for order_i, row in enumerate(kv):
+    for row in kv:
         u, c = find_unit_header(row.label)
         if u:
             unit_default, cur_default = u, c
+    # 1. annexure rows → best cell per field per value column
+    columns = _best_columns(list(enumerate(kv)))
+    # only value columns that look like orders (have at least one core field)
+    order_cols = [ci for ci, f in sorted(columns.items()) if set(f) & {"awarder", "consideration", "nature", "terms"}]
+    if not order_cols:
+        order_cols = [0] if columns.get(0) else []
+    item_cols = [columns.get(ci, {}) for ci in order_cols] or [{}]
+    # 2. one annexure per order stacked down the pages ("Annexure A", "Annexure B", …)
+    if len(item_cols) == 1:
+        blocks = stacked_blocks(kv)
+        if len(blocks) >= 2:
+            item_cols = [_best_columns(b).get(0, {}) for b in blocks]
+    n_items = len(item_cols)
+    text = trim_boilerplate(prose if prose is not None else narrative, ctx.company_name)
+    items: list[ItemDraft] = []
+    for idx, col in enumerate(item_cols):
+        items.append(_assemble_one(idx, col, text, ctx, stage=stage, direction=direction,
+                                   multi=n_items > 1, unit_default=unit_default, cur_default=cur_default))
+    if n_items > 1:
+        _check_headline_total(items, f"{ctx.subject}. {ctx.headline}".strip(". "))
+    return items
+
+
+def _best_columns(rows: list[tuple[int, KeyValue]]) -> dict[int, dict[str, tuple[str, KeyValue, Any]]]:
+    cands: dict[int, dict[str, list[tuple[tuple, str, KeyValue, Any]]]] = {}
+    for order_i, row in rows:
         m = match_label(row.label)
         if not m:
             continue
         for ci, cell in enumerate(row.values or [""]):
+            cell = strip_label_echo(cell, row.label, m.field)
             if not cell:
                 continue
             key = (not _cell_ok(m.field, cell), SOURCE_RANK.get(row.source, 3), -m.score, order_i)
@@ -401,18 +487,86 @@ def assemble_items(kv: list[KeyValue], narrative: str, ctx: ExtractionContext, *
             if best[0][0] and fld in ("domestic_intl", "promoter_interest", "related_party", "order_date"):
                 continue  # no cell parses: leave the field empty rather than keep noise
             columns[ci][fld] = (best[1], best[2], best[3])
-    # only value columns that look like orders (have at least one core field)
-    order_cols = [ci for ci, f in sorted(columns.items()) if set(f) & {"awarder", "consideration", "nature", "terms"}]
-    if not order_cols:
-        order_cols = [0] if columns.get(0) else []
-    n_items = max(1, len(order_cols))
-    text = trim_boilerplate(prose if prose is not None else narrative, ctx.company_name)
-    items: list[ItemDraft] = []
-    for idx in range(n_items):
-        col = columns.get(order_cols[idx], {}) if order_cols else {}
-        items.append(_assemble_one(idx, col, text, ctx, stage=stage, direction=direction,
-                                   multi=n_items > 1, unit_default=unit_default, cur_default=cur_default))
-    return items
+    return columns
+
+
+def _block_signature(rows: list[tuple[int, KeyValue]]) -> tuple[str | None, tuple[str, Decimal] | None]:
+    aw: str | None = None
+    amt: tuple[str, Decimal] | None = None
+    for _, row in rows:
+        m = match_label(row.label)
+        if not m:
+            continue
+        cell = strip_label_echo((row.values or [""])[0], row.label, m.field)
+        if m.field == "awarder" and aw is None and cell.strip():
+            ac = ent.parse_awarder_cell(cell)
+            aw = ac.name or re.sub(r"\s+", " ", (ac.descriptor or cell).lower()).strip()
+        elif m.field == "consideration" and amt is None:
+            found = find_amounts(cell)
+            if found:
+                amt = (found[0].currency, found[0].value)
+    return aw, amt
+
+
+def _same_amount(a: tuple[str, Decimal] | None, b: tuple[str, Decimal] | None) -> bool:
+    if a is None or b is None:
+        return True
+    return a[0] == b[0] and abs(a[1] - b[1]) <= max(Decimal(1), abs(a[1]) * Decimal("0.01"))
+
+
+def stacked_blocks(kv: list[KeyValue]) -> list[list[tuple[int, KeyValue]]]:
+    """Split annexure rows into one block per order when several annexures are stacked in one
+    column (each starting at its "name of the entity awarding" row).  Blocks that repeat an
+    earlier one (the same awarder and the same or no amount: a summary table and the annexure, or
+    one annexure printed twice) are merged into it.  Returns [] when there is only one order."""
+    blocks: list[list[tuple[int, KeyValue]]] = [[]]
+    seen = False
+    for i, row in enumerate(kv):
+        m = match_label(row.label)
+        if m and m.field == "awarder" and strip_label_echo((row.values or [""])[0], row.label, "awarder").strip():
+            if seen:
+                blocks.append([])
+            seen = True
+        blocks[-1].append((i, row))
+    if not seen or len(blocks) < 2:
+        return []
+    merged: list[tuple[str | None, list, list[tuple[int, KeyValue]]]] = []
+    for b in blocks:
+        aw, amt = _block_signature(b)
+        has_value_row = any((m := match_label(r.label)) and m.field == "consideration" for _, r in b)
+        if merged and not has_value_row:
+            merged[-1][2].extend(b)  # an awarder row without its own consideration is not a separate order
+            continue
+        for k, (aw0, amt0, rows0) in enumerate(merged):
+            if (aw0 == aw or names_agree(aw0, aw)) and _same_amount(amt0[0] if amt0 else None, amt):
+                rows0.extend(b)
+                if not amt0 and amt:
+                    merged[k] = (aw0, [amt], rows0)
+                break
+        else:
+            merged.append((aw, [amt] if amt else [], list(b)))
+    return [rows for _, _, rows in merged] if len(merged) >= 2 else []
+
+
+def _check_headline_total(items: list[ItemDraft], head: str) -> None:
+    """Several orders in one filing: a headline value must be one order's value or their total."""
+    head_v, _ = _pick_value_from_text(head, level=E2, source="headline", narrative=True) if head else (None, [])
+    if head_v is None or head_v.basis == "undisclosed" or not head_v.amount:
+        return
+    vals = [it.value for it in items]
+    if any(v is None or v.basis == "undisclosed" or not v.amount or v.currency != head_v.currency for v in vals):
+        return
+    total = sum((Decimal(v.amount) for v in vals if v is not None and v.amount), Decimal(0))
+    tot_v = ValueInfo(basis="exact", currency=head_v.currency, amount=str(total), level=E2, source="sum")
+    if _values_agree(tot_v, head_v) is not False:
+        for it in items:
+            it.add_evidence("value", Evidence("headline", f"total of {len(items)} orders: {head[:200]}", E2))
+        return
+    if any(v is not None and _values_agree(v, head_v) is not False for v in vals):
+        return
+    for it in items:
+        it.review_reasons.append("value:headline_total_mismatch")
+        it.needs_review = True
 
 
 def _merge_hints(h: ent.AwarderHints, h2: ent.AwarderHints) -> None:
@@ -440,6 +594,17 @@ def _assemble_one(idx, col, narrative, ctx: ExtractionContext, *, stage, directi
         else:
             v, notes = _pick_value_from_text(cell, level=lvl, source="annexure", default_unit=u or unit_default,
                                              default_currency=c or cur_default)
+            if v and _unitless_small(v):
+                # "Rs. 12.00 (approximately)" while the letter says "₹12.00 crore": the unit was left
+                # out of the cell.  Take it from the same digits elsewhere in the filing, else review.
+                found = _unit_from_same_digits(v, [("narrative", narrative[:8000]), ("headline", head)])
+                if found:
+                    src, unit, snippet = found
+                    _scale(v, unit)
+                    v.flags.append(f"unit_from_{src}:{unit}")
+                    it.add_evidence("value", Evidence(src, snippet[:240], lvl))
+                else:
+                    it.review_reasons.append("value:unit_missing")
             if v:
                 if v.words_agree:
                     # digits and amount-in-words agree: independent readings of the same figure
@@ -460,7 +625,7 @@ def _assemble_one(idx, col, narrative, ctx: ExtractionContext, *, stage, directi
         if nar_v:
             cands.append(nar_v)
     head_v = None
-    if head:
+    if head and not multi:  # several orders: the headline value is checked against their total instead
         head_v, _ = _pick_value_from_text(head, level=E2, source="headline", narrative=True)
         if head_v:
             cands.append(head_v)
@@ -509,6 +674,9 @@ def _assemble_one(idx, col, narrative, ctx: ExtractionContext, *, stage, directi
             it.review_reasons.append("value:annexure_undisclosed_but_xbrl_amount")
         if primary.currency_assumed:
             it.review_reasons.append("value:currency_assumed")
+        if primary.words_agree is False and not corroborated:
+            # digits and words differ and no independent source (headline, XBRL) backs the digits
+            it.review_reasons.append("value:words_disagree")
         if primary.periodic:
             it.review_reasons.append(f"value:periodic_{primary.periodic}")
         it.value = primary
@@ -538,6 +706,8 @@ def _assemble_one(idx, col, narrative, ctx: ExtractionContext, *, stage, directi
             _merge_hints(hints, ent.awarder_hints(" ".join([ac.name] + ac.appositives)))
         if ac.end_client:
             it.end_client = ac.end_client
+        if ac.cin:
+            it.counterparty_cin = ac.cin
     nar_mentions = ent.find_awarders(narrative[:6000]) if narrative and not multi else []
     for m in nar_mentions[:6]:
         if ent.is_generic_descriptor(m.text):
@@ -561,8 +731,12 @@ def _assemble_one(idx, col, narrative, ctx: ExtractionContext, *, stage, directi
         else:
             aw_cands.append((Candidate(xc.name, E3, Evidence("xbrl", f"NameOfTheEntityAwardingTheOrdersOrContracts={xa}", E3)), 20_000))
         it.add_evidence("awarder", Evidence("xbrl", xa[:200], E3))
-        if xb.get("cin"):
-            it.counterparty_cin = xb["cin"]
+        xcin = str(xb.get("cin") or "").strip().upper()
+        if xcin:
+            if not it.counterparty_cin:
+                it.counterparty_cin = xcin
+            elif ent.CIN_RE.fullmatch(xcin) and xcin != it.counterparty_cin:
+                it.review_reasons.append(f"awarder:cin_mismatch:{xcin}")
     named = [c for c, _ in aw_cands]
     if it.awarder_undisclosed:
         # labelled "not disclosed": a name found elsewhere is an end client or a mistake → review
@@ -625,8 +799,14 @@ def _assemble_one(idx, col, narrative, ctx: ExtractionContext, *, stage, directi
         if it.domestic_intl and x and x != it.domestic_intl:
             it.review_reasons.append("domestic_intl:xbrl_mismatch")
         it.domestic_intl = it.domestic_intl or x
+    if "country" in col:
+        it.country = _clean_country(col["country"][0])
+        it.levels["country"] = E3
     if xb and xb.get("country"):
-        it.country = xb["country"]
+        xc = _clean_country(xb["country"])
+        if it.country and xc and it.country.lower() != xc.lower():
+            it.review_reasons.append("country:xbrl_mismatch")
+        it.country = it.country or xc
     if "nature" in col:
         it.nature = col["nature"][0][:600]
     if "terms" in col:
@@ -675,7 +855,13 @@ def _assemble_one(idx, col, narrative, ctx: ExtractionContext, *, stage, directi
         focus = " ".join([it.nature or "", it.terms or ""])
         it.stage, _ = detect_stage_scoped(meta=head, focus=focus, body=narrative[:1500])
 
-    # ---- acceptance rule -------------------------------------------------------------------
+    apply_acceptance(it)
+    return it
+
+
+def apply_acceptance(it: ItemDraft) -> ItemDraft:
+    """The auto-accept rule, shared by PDF and XBRL items: value and awarder (or the awarder class
+    when undisclosed) at E3 or better, a publishable name, an inbound order and no conflicts."""
     v = it.value
     if v is None:
         it.review_reasons.append("value:missing")
@@ -687,10 +873,25 @@ def _assemble_one(idx, col, narrative, ctx: ExtractionContext, *, stage, directi
         it.review_reasons.append(f"awarder:level_E{it.awarder_level}")
     elif it.awarder_undisclosed and it.awarder_level < E3:
         it.review_reasons.append(f"awarder:undisclosed_level_E{it.awarder_level}")
+    prob = ent.name_problem(it.awarder_name)
+    if prob:
+        it.review_reasons.append(f"awarder:{prob}")
+    if it.awarder_undisclosed and not it.awarder_name:
+        dprob = ent.descriptor_problem(it.awarder_descriptor)
+        if dprob:
+            it.review_reasons.append(f"awarder:{dprob}")
     if it.direction == "outbound":
         it.review_reasons.append("direction:outbound")
+    it.review_reasons = list(dict.fromkeys(it.review_reasons))
     it.needs_review = bool(it.review_reasons)
     return it
+
+
+def _clean_country(text: str | None) -> str | None:
+    t = re.sub(r"\s+", " ", (text or "")).strip(" .,;:-")
+    if not t or UNDISCLOSED_VALUE_RE.search(t) or len(t) > 60:
+        return None
+    return t
 
 
 def asdict_ev(e: Evidence) -> Evidence:

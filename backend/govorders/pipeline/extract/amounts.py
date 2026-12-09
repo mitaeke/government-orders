@@ -103,10 +103,13 @@ UNIT_MULT: dict[str, Decimal] = {
     "arab": Decimal(10) ** 9,
 }
 
-UNIT_RX = (
-    r"(?P<unit>crores?|cror|crs?\.?|cr\.?|lakhs?|lacs?|lakh|lac|lkhs?|lks?\.?|"
-    r"millions?|mn\.?|mio\.?|mill?\.?|billions?|bn\.?|thousands?|k\b|trillions?|tn\.?|arabs?)"
+UNIT_ALT = (
+    r"crores?|cror|crs?\.?|cr\.?|lakhs?|lacs?|lakh|lac|lkhs?|lks?\.?|"
+    r"millions?|mn\.?|mio\.?|mill?\.?|billions?|bn\.?|thousands?|k\b|trillions?|tn\.?|arabs?"
 )
+UNIT_RX = rf"(?P<unit>{UNIT_ALT})"
+# "USD 145+ Million": a '+' between the number and its unit means "more than" (not "+ GST")
+PLUS_RX = rf"(?P<plus>\+(?=\s*(?:{UNIT_ALT})(?![A-Za-z])))?"
 
 
 def unit_name(tok: str | None) -> str | None:
@@ -156,14 +159,23 @@ NUMBER_WORD_RE = re.compile(
 )
 
 
+_SCALES = {"thousand": 10**3, "lakh": 10**5, "lakhs": 10**5, "lac": 10**5, "lacs": 10**5, "crore": 10**7,
+           "crores": 10**7, "million": 10**6, "millions": 10**6, "billion": 10**9, "billions": 10**9,
+           "trillion": 10**12}
+
+
 def words_to_number(text: str) -> Decimal | None:
-    """Parse an amount written in words (Indian or Western system). None if not parseable."""
+    """Parse an amount written in words (Indian or Western system). None if not parseable.
+
+    A scale word multiplies everything before it that is smaller than itself, so both
+    "One Crore Five Lakh" (10,500,000) and "One Thousand Three Hundred Ninety-Five Lakhs"
+    (139,500,000) read correctly.
+    """
     toks = re.findall(r"[a-z]+|\d+(?:\.\d+)?", text.lower().replace("-", " "))
     if not toks:
         return None
-    total = Decimal(0)  # amount above the current group
-    crore_part = Decimal(0)
-    current = Decimal(0)
+    total = Decimal(0)  # completed groups
+    current = Decimal(0)  # the group being read (< 1000)
     seen_number = False
     after_point = False
     point_digits = ""
@@ -178,35 +190,21 @@ def words_to_number(text: str) -> Decimal | None:
                 point_digits += str(_SMALL[tok])
                 continue
             after_point = False
+        if point_digits and (tok in _SCALES or tok == "hundred"):
+            current += Decimal("0." + point_digits)  # "One Point Five Crore"
+            point_digits = ""
         if tok in _SMALL:
             current += _SMALL[tok]
             seen_number = True
         elif tok == "hundred":
             current = (current or 1) * 100
             seen_number = True
-        elif tok in ("thousand",):
-            total += (current or 1) * 1000
-            current = Decimal(0)
-            seen_number = True
-        elif tok in ("lakh", "lakhs", "lac", "lacs"):
-            total += (current or 1) * 10**5
-            current = Decimal(0)
-            seen_number = True
-        elif tok in ("crore", "crores"):
-            crore_part += (total + (current or (0 if total else 1))) * 10**7
-            total = Decimal(0)
-            current = Decimal(0)
-            seen_number = True
-        elif tok in ("million", "millions"):
-            total += (current or 1) * 10**6
-            current = Decimal(0)
-            seen_number = True
-        elif tok in ("billion", "billions"):
-            total += (current or 1) * 10**9
-            current = Decimal(0)
-            seen_number = True
-        elif tok in ("trillion",):
-            total += (current or 1) * 10**12
+        elif tok in _SCALES:
+            scale = _SCALES[tok]
+            if total < scale:
+                total = (total + (current or (0 if total else 1))) * scale
+            else:
+                total += (current or 1) * scale
             current = Decimal(0)
             seen_number = True
         elif re.fullmatch(r"\d+(?:\.\d+)?", tok):
@@ -217,7 +215,7 @@ def words_to_number(text: str) -> Decimal | None:
             return None
     if not seen_number:
         return None
-    value = crore_part + total + current
+    value = total + current
     if point_digits:
         value += Decimal("0." + point_digits)
     return value
@@ -238,7 +236,7 @@ NUM2_RX = r"(?P<num2>\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
 _PRE = re.compile(
     rf"(?P<qual>{QUAL_APPROX}|{QUAL_OVER}|{QUAL_UPTO})?\s*"
     rf"(?P<cur>{_CUR_ALT})\s*\.?\s*(?:of\s+)?"
-    rf"{NUM_RX}\s*(?:/-|/\-|\-/)?\s*"
+    rf"{NUM_RX}\s*{PLUS_RX}\s*(?:/-|/\-|\-/)?\s*"
     rf"(?:(?:-|–|to|and)\s*(?:(?:{_CUR_ALT})\s*\.?\s*)?{NUM2_RX}\s*)?"
     rf"(?:{UNIT_RX})?",
     re.I,
@@ -246,7 +244,7 @@ _PRE = re.compile(
 # number then currency / unit:  "52.89 Crores INR", "250 crore", "5 million USD", "1,500 Mn"
 _POST = re.compile(
     rf"(?P<qual>{QUAL_APPROX}|{QUAL_OVER}|{QUAL_UPTO})?\s*"
-    rf"{NUM_RX}\s*"
+    rf"{NUM_RX}\s*{PLUS_RX}\s*"
     rf"(?:(?:-|–|to)\s*{NUM2_RX}\s*)?"
     rf"{UNIT_RX}\s*(?:of\s+)?(?P<cur>{_CUR_ALT})?",
     re.I,
@@ -330,12 +328,27 @@ def _grouping_ok(num: str) -> bool:
 
 
 _SLASH_DASH_RX = re.compile(r"(?<![\d.,])(?P<num>\d{1,2}(?:,\d{2})*,\d{3}(?:\.\d{1,2})?)\s*/\s*-")
+# "₹ 97, 00,000/-": a space typed after a grouping comma.  Only a tail that is itself a complete
+# Indian/Western group run ("00,000", "25,00,000") is joined, so lists such as "1, 2 and 3" are left alone.
+_SPACED_GROUP_RX = re.compile(r"(?<![\d.,])(\d{1,3}),[ \u00a0]((?:\d{2},)*\d{2,3},\d{3}|\d{2},\d{3})(?![\d,])")
+
+
+def repair_spaced_grouping(text: str) -> str:
+    """Join digit groups split by a space after the comma, preserving string length (the space
+    moves behind the number) so that spans still index the original text."""
+    for _ in range(3):
+        new = _SPACED_GROUP_RX.sub(lambda m: f"{m.group(1)},{m.group(2)} ", text)
+        if new == text:
+            break
+        text = new
+    return text
 
 
 def find_amounts(text: str, *, default_unit: str | None = None, default_currency: str | None = None) -> list[AmountMention]:
     """All amount mentions in ``text`` (non-overlapping, leftmost-longest)."""
     if not text:
         return []
+    text = repair_spaced_grouping(text)
     cands: list[AmountMention] = []
     for rx, origin in ((_RANGE_BETWEEN, "between"), (_PRE, "pre"), (_POST, "post")):
         for m in rx.finditer(text):
@@ -416,6 +429,8 @@ def _mention_from_match(text, m, origin, default_unit, default_currency) -> Amou
     value = v * mult
     high = None
     kind = _qual_kind(m.groupdict().get("qual"))
+    if m.groupdict().get("plus") and kind == "exact":
+        kind = "over"
     num2 = m.groupdict().get("num2")
     if num2:
         v2 = _to_decimal(num2)
@@ -445,18 +460,25 @@ def _mention_from_match(text, m, origin, default_unit, default_currency) -> Amou
 def _attach_qualifiers(text: str, a: AmountMention) -> None:
     window_after = text[a.end:a.end + 160]
     window_before = text[max(0, a.start - 60):a.start]
-    # amount in words right after: "(Rupees One Crore Five Lakhs Only)"
+    # amount in words right after: "(Rupees One Crore Five Lakhs Only)".  Only a complete reading
+    # counts (closed by "only", a bracket or "/-"): a typo or a cut cell leaves a partial number.
     wspan = scan_number_words(window_after)
-    if wspan:
+    if wspan and words_complete(window_after, wspan):
         wv = words_to_number(wspan)
         if wv is not None and wv > 0:
             a.words_value = wv
-            a.words_agree = abs(wv - a.value) <= max(Decimal(1), a.value * Decimal("0.0005"))
+            # words often drop the decimals ("1,395.99 lakhs" / "One Thousand … Ninety-Five Lakhs")
+            a.words_agree = abs(wv - a.value) <= max(Decimal(1), a.value * Decimal("0.01"))
             if not a.words_agree and a.unit is None:
-                # "Rs 52.89 (Rupees Fifty Two Crore …)" — digits missing the unit
-                for mult in (Decimal(10) ** 7, Decimal(10) ** 5, Decimal(10) ** 6):
+                # "Rs 52.89 (Rupees Fifty Two Crore …)" — digits missing the unit: the words carry it
+                for unit in ("crore", "lakh", "million", "billion"):
+                    mult = UNIT_MULT[unit]
                     if abs(wv - a.value * mult) <= wv * Decimal("0.0005"):
-                        a.flags.append(f"words_imply_unit_x{mult}")
+                        a.flags.append(f"unit_from_words:{unit}")
+                        a.value *= mult
+                        a.high = a.high * mult if a.high is not None else None
+                        a.unit = unit
+                        a.words_agree = None  # the unit rests on the words alone
                         break
     g = GST_RX.search(window_after[:120]) or GST_RX.search(window_before[-40:])
     if g:
@@ -465,7 +487,8 @@ def _attach_qualifiers(text: str, a: AmountMention) -> None:
     if p:
         tok = p.group(1).lower()
         a.periodic = "per_month" if "month" in tok or tok.replace(" ", "").startswith("p.m") or tok == "pm" else "per_annum"
-    if a.kind == "exact" and re.search(rf"{QUAL_APPROX}\s*$", window_before, re.I):
+    if a.kind == "exact" and (re.search(rf"{QUAL_APPROX}\s*$", window_before, re.I)
+                              or re.match(r"\s*(?:/-\s*)?\(?\s*(?:approx(?:imately|\.)?|appx\.?|approximate(?:ly)?)\b", window_after, re.I)):
         a.kind = "approx"
     if a.kind == "exact" and re.search(rf"{QUAL_OVER}\s*$", window_before, re.I):
         a.kind = "over"
@@ -483,13 +506,15 @@ def scan_number_words(text: str, max_tokens: int = 40) -> str | None:
 
     "(Rupees One Crores Five Lakhs Only), exclusive …" → "One Crores Five Lakhs Only".
     """
-    toks = list(re.finditer(r"[A-Za-z]+|[\(\)\[\]:,\.\-/&]", text[:400]))
+    toks = list(re.finditer(r"[A-Za-z]+|\d+|[\(\)\[\]:,\.\-/&]", text[:400]))
     i = 0
     # leading punctuation and currency words
     while i < len(toks) and (toks[i].group(0) in "()[]:,.-/" or toks[i].group(0).lower() in _LEAD_TOKENS):
         if toks[i].group(0).lower() == "only":
             return None
         i += 1
+    if i < len(toks) and toks[i].group(0).isdigit():
+        return None  # digits ("(INR 45 Crores approx)"): not an amount in words
     start = None
     end = None
     count = 0
@@ -513,6 +538,19 @@ def scan_number_words(text: str, max_tokens: int = 40) -> str | None:
     if start is None:
         return None
     return text[start:end]
+
+
+def words_complete(text: str, span: str) -> bool:
+    """Was the amount in words read to its end?  It must close with "only", a bracket, "/-" or
+    the end of the clause; stopping at an unknown word ("Thirty-Three Crore Ni Nine Lakh") or at
+    the edge of a cut cell leaves a partial number that must not be compared with the digits."""
+    if re.search(r"\bonly\s*$", span, re.I):
+        return True
+    k = text.find(span)
+    if k < 0:
+        return False
+    rest = text[k + len(span):]
+    return bool(re.match(r"\s*(?:only\b|[)\],;.]|/-)", rest, re.I))
 
 
 def find_unit_header(text: str) -> tuple[str | None, str | None]:

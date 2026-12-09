@@ -30,8 +30,8 @@ class FieldSpec:
 # Specific labels first: "Whether … awarded by domestic/international entity" must not be read
 # as the awarder, and "… nature of interest …" (promoter question) must not be read as nature.
 FIELD_PRIORITY = (
-    "ignore", "domestic_intl", "promoter_interest", "related_party", "outbound_party", "recipient", "end_client",
-    "awarder", "terms", "consideration", "period", "order_date", "reference", "nature", "location",
+    "ignore", "domestic_intl", "country", "promoter_interest", "related_party", "outbound_party", "recipient",
+    "end_client", "awarder", "terms", "consideration", "period", "order_date", "reference", "nature", "location",
 )
 
 
@@ -110,3 +110,48 @@ def is_label_start(text: str) -> bool:
         return True
     m = match_label(text)
     return bool(m and m.score >= 0.99 and len(f) <= 120)
+
+
+_TOKEN_RE = re.compile(r"[A-Za-z0-9]+(?:\(s\))?")
+_LEAD_PHRASE_RE = re.compile(r"^\s*(?P<phrase>[A-Za-z][A-Za-z /&()'.]{2,60}?)\s*(?::|-|–|—)+\s*(?P<rest>\S.*)$", re.S)
+# a leading "label: value" phrase is stripped only for fields whose values never start that way
+_LEAD_STRIP_FIELDS = {"awarder", "consideration", "nature", "terms", "period", "order_date", "end_client", "recipient",
+                      "location", "reference"}
+
+
+def _tok(m: re.Match) -> str:
+    return m.group(0).lower().replace("(s)", "s")
+
+
+def strip_label_echo(cell: str, label: str, field: str | None = None) -> str:
+    """Remove label text repeated inside a value cell.
+
+    * the words the cell shares with the start of its row label ("Name of the entity awarding the
+      IVC Logistics Limited" → "IVC Logistics Limited") and with its end ("… order(s)/contract(s)");
+    * a leading phrase that is itself a label of the same field, cut off by ':' or a dash
+      ("Awarded by -MSEDCL" → "MSEDCL").
+    """
+    c = (cell or "").strip()
+    if not c or not label:
+        return c
+    ct = list(_TOKEN_RE.finditer(c))
+    lt = [_tok(m) for m in _TOKEN_RE.finditer(label)]
+    if ct and lt:
+        k = 0
+        while k < min(len(ct), len(lt)) and _tok(ct[k]) == lt[k]:
+            k += 1
+        if k >= 3 and k < len(ct):
+            c = c[ct[k - 1].end():].lstrip(" :-–—,;.)")
+            ct = list(_TOKEN_RE.finditer(c))
+        k = 0
+        while k < min(len(ct), len(lt)) and _tok(ct[-1 - k]) == lt[-1 - k]:
+            k += 1
+        if k >= 2 and k < len(ct):
+            c = c[:ct[-k].start()].rstrip(" :-–—,;(")
+    if field in _LEAD_STRIP_FIELDS:
+        m = _LEAD_PHRASE_RE.match(c)
+        if m:
+            lm = match_label(m.group("phrase"))
+            if lm is not None and lm.field == field and lm.how.startswith("rule"):
+                c = m.group("rest").strip()
+    return c
