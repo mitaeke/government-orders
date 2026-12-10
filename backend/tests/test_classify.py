@@ -1,6 +1,6 @@
 import pytest
 
-from govorders.pipeline.classify.document import POSITIVE_RE, classify_document
+from govorders.pipeline.classify.document import POSITIVE_RE, classify_document, letter_subject
 from govorders.pipeline.extract.fields import detect_stage_scoped
 
 ANNEX = {"awarder", "consideration", "nature", "period", "domestic_intl", "terms"}
@@ -183,3 +183,126 @@ def test_agreement_annexure_without_order_rows_goes_to_review():
                           tier="generic", text="Details of the agreement are enclosed.",
                           annexure_fields={"consideration", "terms", "related_party"})
     assert d.decision == "uncertain"
+
+
+# -- review queue m1.4: disclosures that are not orders ------------------------------------------
+TRUST = "Reg 23(5)(i): Disclosure of material issue"
+
+
+@pytest.mark.parametrize("subject,headline,text", [
+    # an InvIT's investor presentation: "placed orders worth ₹9K crs" is its own capex
+    (TRUST, "Altius Telecom Infrastructure Trust has informed the Exchange regarding Disclosure of material issue",
+     "November 12, 2026\nSub: Investor Presentation for Altius Telecom Infrastructure Trust\n\n"
+     "We are glad to present the investor presentation. We have already placed orders worth ₹9K crs for capex."),
+    # a REIT's half-yearly report under Regulation 23(3)
+    (TRUST, "Embassy Office Parks REIT has informed the Exchange regarding Disclosure of material issue",
+     "Subject: Submission of Half Yearly Report of Embassy Office Parks REIT for the half year ended September 30, "
+     "2026\n\nPursuant to Regulation 23(3) we enclose the report. Leased to a US GCC tenant."),
+    # results press releases and presentations
+    ("Announcement under Regulation 30 (LODR)-Press Release / Media Release", "Q2 FY2027 - Press Release",
+     "The company received orders worth Rs 120 crore during the quarter."),
+    ("Earning Presentation Of Q2/H1/FY2027 Is Attached Herewith", "Earning Presentation is attached herewith",
+     "Order inflow of Rs 450 crore; we received orders from NHAI and others."),
+    ("Corporate Presentation-November 2026", "Corporate Presentation- November 2026",
+     "We have received repeat orders from marquee customers."),
+    # a takeover open offer and a call on partly paid shares
+    ("Letter of Offer", "Letter of Offer",
+     "LETTER OF OFFER\nThis letter of offer is sent to you as a public shareholder of the Target Company. "
+     "The Acquirer has agreed to acquire shares; the offer price is Rs 21 per share."),
+    ("Notice For Payment Of Second And Final Call", "Notice for payment of call money",
+     "Holders of partly paid-up shares are requested to pay the call; the board has accepted the proposal."),
+])
+def test_disclosures_that_mention_orders_are_not_orders(subject, headline, text):
+    d = classify_document(subject=subject, headline=headline, tier="generic", text=text,
+                          annexure_fields={"consideration", "terms"})
+    assert d.decision == "not_order", d.reasons
+
+
+def test_regulatory_action_annexure_is_not_an_order_annexure():
+    # Star Health: "in receipt of an order … passed by" with the SEBI annexure for actions by authorities
+    d = classify_document(
+        subject="Announcement Under Regulation 30 Of SEBI (Listing Obligations And Disclosure Requirements)",
+        headline="Disclosure under Regulation 30", tier="generic",
+        text="We hereby submit that the company is in receipt of an order dated November 20, 2026 received "
+             "from the Deputy Commissioner of State Tax.",
+        annexure_fields={"awarder", "nature", "consideration"},
+        annexure_text="Name of the authority: Deputy Commissioner of State Tax\nNature and details of the action(s) "
+                      "taken or order(s) passed: demand of tax\nDetails of the violation(s)/contravention(s) committed: "
+                      "alleged excess input tax credit\nImpact on financial, operation or other activities: nil")
+    assert d.decision == "not_order" and d.kind == "negative:regulatory_action"
+
+
+def test_letter_subject_with_order_language_keeps_the_order():
+    d = classify_document(subject="Disclosure under Regulation 30", headline="Disclosure under Regulation 30",
+                          tier="generic", annexure_fields=ANNEX,
+                          text="Sub: Receipt of Letter of Award from NTPC Limited\n\nWe are pleased to inform that the "
+                               "Company has received a Letter of Award from NTPC Limited for Rs 45 crore.")
+    assert d.decision == "order"
+
+
+@pytest.mark.parametrize("subject,headline,text", [
+    # Updater Services: the letter's subject cites Regulation 30 of SEBI right after the headline's "Order"
+    ("Announcement under Regulation 30 (LODR)-Award_of_Order_Receipt_of_Order",
+     "Announcement under Regulation 30 (LODR)_Award of Order or Receipt of Order",
+     "Sub: Intimation under Regulation 30 of the SEBI (Listing Obligations and Disclosure Requirements) "
+     "Regulations, 2015\n\nDear Sir,\nWe are pleased to inform you that the Company has received an order from "
+     "a leading private bank for facility management services."),
+    # BEML
+    ("Announcement under Regulation 30 (LODR) - Bagging/receiving of order(s)/contract(s)", "Receiving of Order",
+     "Sub: Disclosure under Regulation 30 of SEBI (LODR) Regulations, 2015 - Receipt of order\n\nThis is to "
+     "inform that BEML Limited has received an order from the Ministry of Defence for supply of vehicles."),
+    # the letter-subject form of the same thing
+    ("Award of Order / Receipt of Order", "Receipt of order",
+     "Sub: Intimation of receipt of order under Regulation 30 of SEBI (LODR) Regulations, 2015\n\nWe are "
+     "pleased to inform you that the Company has received a Letter of Acceptance from Northern Railway."),
+])
+def test_the_regulation_30_citation_is_not_a_regulatory_order(subject, headline, text):
+    d = classify_document(subject=subject, headline=headline, tier="order", text=text)
+    assert d.decision == "order", d.reasons
+
+
+def test_an_order_of_sebi_is_still_a_regulatory_order():
+    d = classify_document(subject="Disclosure under Regulation 30 of SEBI (LODR) Regulations, 2015",
+                          headline="Order passed by SEBI", tier="generic",
+                          text="Sub: Order passed by SEBI\n\nWe wish to inform that SEBI has passed an order "
+                               "imposing a penalty of Rs 5 lakh on the Company.")
+    assert d.decision == "not_order" and d.kind == "negative:regulatory_order", d.reasons
+
+
+def test_wrapped_letter_subject_is_read_whole():
+    text = ("Date: 08.12.2026\nTo, The Listing Department\n"
+            "Subject: Intimation under Regulation 30 of SEBI (Listing Obligations and Disclosure\n"
+            "Requirements) Regulations, 2015 - Incorporation of Wholly Owned Subsidiary in the UAE\n"
+            "Dear Sir/Madam,\nWe hereby inform you that the company has made an investment in Forever Moksh "
+            "Jewellery LLC, thereby making it a wholly owned subsidiary of the Company.")
+    assert letter_subject(text).endswith("Incorporation of Wholly Owned Subsidiary in the UAE")
+    d = classify_document(subject="General Updates", headline="Moksh Ornaments Limited has informed the Exchange "
+                          "about General Updates", text=text)
+    assert (d.decision, d.kind) == ("not_order", "negative:corporate_action")
+
+
+def test_short_subject_does_not_swallow_the_body():
+    text = "Sub: Receipt of order\nThe Company has received a Letter of Award from NHAI worth Rs. 120 crore.\n"
+    assert letter_subject(text) == "Receipt of order"
+
+
+@pytest.mark.parametrize("subject, headline", [
+    ("Intimation Under Reg. 30 Of SEBI (LODR)",
+     "Disclosure under Reg. 30 of SEBI (LODR) - Imposition of Fine or Penalty - Outcome"),
+    ("Intimation Of Opening Of New Two-Wheeler Showroom By Resourceful Automobile Limited", ""),
+    ("Press Release", 'Press Release on "TTK Prestige charts its next phase of growth with customer-centric product '
+                      'innovations and launch of new products"'),
+    ('Intimation Regarding Receipt Of "North Regional Anchor\' Award At The Flipfare Awards 2026', ""),
+])
+def test_more_non_order_subjects(subject, headline):
+    d = classify_document(subject=subject, headline=headline, tier="generic",
+                          text="We have received a favourable order. The Company has received the order.")
+    assert d.decision == "not_order", d
+
+
+def test_a_successful_bid_for_hotel_operations_is_still_an_order():
+    d = classify_document(subject="Successful Bidder For Operation, Management And Maintenance Of Wildflower Hall "
+                          "Hotel, Shimla", headline="as attached", tier="generic",
+                          text="The Company has been declared the successful bidder for the operation, management and "
+                               "maintenance of Wildflower Hall Hotel by the Government of Himachal Pradesh.")
+    assert d.decision in ("order", "review")

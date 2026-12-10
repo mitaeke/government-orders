@@ -19,7 +19,7 @@ from typing import Any
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse, StreamingResponse
+from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
@@ -35,6 +35,7 @@ from govorders.db.models import (
     OrderEventMember,
     OrderItem,
 )
+from govorders.enrich.tags import default_tagger
 
 SECTION_LABELS = {
     "government": "Government (incl. govt-linked ≥ threshold)",
@@ -69,6 +70,10 @@ def filters_dep(
     awarder_id: int | None = None,
     state: str | None = None,
     country: str | None = None,
+    sector: str | None = Query(None, description='comma-separated sector keys ("none" = unclassified)'),
+    scheme: str | None = Query(None, description="comma-separated scheme keys"),
+    materiality_min: float | None = Query(None, ge=0, description="order value, % of market cap (min)"),
+    materiality_max: float | None = Query(None, ge=0, description="order value, % of market cap (max)"),
     q: str | None = Query(None, max_length=100),
     threshold: float | None = Query(None, ge=0, le=100, description="govt-linked threshold, % (default 24)"),
     include_fi: bool = Query(False, description="count LIC / bank / insurer portfolio stakes as government"),
@@ -83,7 +88,9 @@ def filters_dep(
         date_to=date_to, fy=fy, value_min_cr=value_min_cr, value_max_cr=value_max_cr, bands=_split(bands),
         band_mode=band_mode, include_undisclosed=include_undisclosed, stages=_split(stages),
         inflow_only=inflow_only, exchange=exchange, company_id=company_id, awarder_id=awarder_id, state=state,
-        country=country, q=q, threshold=threshold if threshold is not None else get_settings().govt_threshold_pct,
+        country=country, sectors=_split(sector), schemes=_split(scheme), materiality_min=materiality_min,
+        materiality_max=materiality_max, q=q,
+        threshold=threshold if threshold is not None else get_settings().govt_threshold_pct,
         include_fi=include_fi, end_client=end_client, review=review, include_related=include_related)
 
 
@@ -138,7 +145,8 @@ def order_out(ev: OrderEvent, section: str, f: OrderFilters) -> dict[str, Any]:
         "stage": ev.stage, "counts_as_inflow": ev.counts_as_inflow, "nature": ev.nature,
         "period_months": ev.period_months, "on_bse": ev.on_bse, "on_nse": ev.on_nse, "has_xbrl": ev.has_xbrl,
         "first_exchange": ev.first_exchange, "exchange_lag_s": ev.exchange_lag_s, "n_members": ev.n_members,
-        "dedup_rule": ev.dedup_rule, "materiality_pct": ev.materiality_pct, "needs_review": ev.needs_review,
+        "dedup_rule": ev.dedup_rule, "materiality_pct": ev.materiality_pct, "sector": ev.sector,
+        "needs_review": ev.needs_review,
         "review_reasons": ev.review_reasons or [],
         "badges": badges(ev, section, f.threshold, f.include_fi),
     }
@@ -184,6 +192,8 @@ def create_app(db_url: str | None = None, *, static_dir: str | Path | None = Non
         finally:
             s.close()
 
+    from govorders.api.insights import event_extras
+
     @app.get("/api/health")
     def health(s: Session = Depends(db)) -> dict:
         n_events = s.scalar(select(func.count()).select_from(OrderEvent)) or 0
@@ -207,6 +217,8 @@ def create_app(db_url: str | None = None, *, static_dir: str | Path | None = Non
             "countries": [r for (r,) in s.execute(select(E.country).distinct().order_by(E.country)) if r],
             "fys": [r for (r,) in s.execute(select(E.fy).distinct().order_by(E.fy)) if r],
             "size_bands": [{"id": b[0], "label": b[1], "min_cr": b[2], "max_cr": b[3]} for b in SIZE_BANDS],
+            "sectors": [{"id": k, "label": v} for k, v in default_tagger().sector_labels.items()],
+            "schemes": [{"id": k, "label": v} for k, v in default_tagger().scheme_labels.items()],
             "date_range": {"min": lo, "max": hi},
             "defaults": {"threshold": get_settings().govt_threshold_pct, "include_fi": False,
                          "review": "accepted"},
@@ -295,7 +307,8 @@ def create_app(db_url: str | None = None, *, static_dir: str | Path | None = Non
             "value": {"basis": it.value_basis, "currency": it.currency, "amount": it.amount,
                       "cr": _cr(it.value_inr_sort), "level": it.value_level},
             "awarder": it.awarder_name or it.awarder_descriptor, "needs_review": it.needs_review,
-            "review_reasons": it.review_reasons or [],
+            "review_reasons": it.review_reasons or [], "announcement_id": a.id,
+            "reviewed": ((it.evidence or {}).get("_review") or {}).get("groups") or [],
         } for m, it, a in members]
         primary = s.get(OrderItem, ev.primary_item_id) if ev.primary_item_id else None
         out["evidence"] = primary.evidence if primary else None
@@ -309,7 +322,14 @@ def create_app(db_url: str | None = None, *, static_dir: str | Path | None = Non
                  "url": ann_url(a)} for a in anns]}
         out["possible_duplicates"] = prov.get("possible_duplicates", [])
         out["awarder"] = _awarder_info(primary.awarder_match if primary else None)
+        out.update(event_extras(s, ev.id))
         return out
+
+    from govorders.api.insights import insights_router
+    from govorders.api.review import review_router
+
+    app.include_router(review_router(db))
+    app.include_router(insights_router(db))
 
     @app.get("/api/stats/summary")
     def summary(f: OrderFilters = Depends(filters_dep), s: Session = Depends(db),
@@ -318,8 +338,26 @@ def create_app(db_url: str | None = None, *, static_dir: str | Path | None = Non
         return stats_summary(s, f, bucket=bucket)
 
     if static_dir is not None and Path(static_dir).is_dir():
-        app.mount("/", StaticFiles(directory=str(static_dir), html=True), name="dashboard")
+        _serve_spa(app, Path(static_dir))
     return app
+
+
+def _serve_spa(app: FastAPI, static_dir: Path) -> None:
+    """The built dashboard: its files as they are, and index.html for any other page path (/review …),
+    so that pages can be bookmarked and reloaded."""
+    root = static_dir.resolve()
+    index = root / "index.html"
+    if (root / "assets").is_dir():
+        app.mount("/assets", StaticFiles(directory=str(root / "assets")), name="assets")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def spa(path: str) -> FileResponse:
+        if path == "api" or path.startswith("api/"):
+            raise HTTPException(404, "no such endpoint")
+        f = (root / path).resolve()
+        if path and f.is_file() and root in f.parents:
+            return FileResponse(f)
+        return FileResponse(index)
 
 
 def _awarder_info(match: dict | None) -> dict | None:
@@ -381,6 +419,19 @@ def _with_sections(s: Session, f: OrderFilters, rows: list[dict], key: str, col=
     for r in rows:
         r["by_section"] = split.get(r.get(key), {})
     return rows
+
+
+def _by_scheme(s: Session, f: OrderFilters) -> list[dict]:
+    """Orders per scheme tag (an order can sit under more than one scheme)."""
+    from govorders.db.models import EventTag
+
+    E = OrderEvent
+    point = and_(E.value_basis.in_(POINT_BASES), E.value_inr_sort.is_not(None))
+    stmt = f.apply(select(EventTag.value, func.count(), func.coalesce(func.sum(case((point, E.value_inr_sort),
+                                                                                    else_=0)), 0))
+                   .select_from(E).join(EventTag, and_(EventTag.event_id == E.id, EventTag.kind == "scheme")))
+    rows = s.execute(stmt.group_by(EventTag.value).order_by(func.count().desc())).all()
+    return [{"scheme": k, "events": n, "disclosed_cr": _cr(int(v or 0))} for k, n, v in rows]
 
 
 def _period_expr(bucket: str, dialect: str):
@@ -504,6 +555,9 @@ def stats_summary(s: Session, f: OrderFilters, *, bucket: str | None = None) -> 
         "by_ownership": _with_sections(s, f, top(E.ownership, "ownership", 10), "ownership"),
         "by_state": _with_sections(s, f, top(E.state, "state", 40, where=E.state.is_not(None)), "state"),
         "by_country": _with_sections(s, f, top(E.country, "country", 40, where=E.country.is_not(None)), "country"),
+        "by_sector": _with_sections(s, f, top(func.coalesce(E.sector, "none"), "sector", 40), "sector",
+                                    func.coalesce(E.sector, "none")),
+        "by_scheme": _by_scheme(s, f),
         "size_hist": hist,
         "value_hist": value_hist,
         "exchange": {"both": both, "bse_only": bse_only, "nse_only": nse_only, "with_xbrl": with_xbrl,

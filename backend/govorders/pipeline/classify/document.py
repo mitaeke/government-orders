@@ -20,6 +20,22 @@ _REGULATOR = (r"(?:sebi|rbi|irdai|cci|nhb|pfrda|epfo|esic|provident\s+fund|emplo
 # a bare "order" (not "work order", "purchase order" …)
 _BARE_ORDER = r"(?<!work )(?<!purchase )(?<!supply )(?<!service )(?<!job )(?<!sale )(?<!sales )(?<!repeat )(?<!release )\border(?:s)?\b"
 
+# The Regulation 30 citation ("… under Regulation 30 of the SEBI (Listing Obligations and Disclosure
+# Requirements) Regulations, 2015") names SEBI in nearly every filing, orders included.  It is replaced
+# by a neutral token before the negatives are searched, so that "order under Regulation 30 of SEBI"
+# is not read as an order *of* SEBI.
+_SEBI = r"(?:sebi|securities\s+(?:and|&)\s+exchange\s+board\s+of\s+india)"
+LODR_CITATION_RE = re.compile(
+    r"\b(?:the\s+)?" + _SEBI + r"\s*\(?\s*(?:listing\s+obligations?\s+(?:and|&)\s+disclosure\s+requirements?|lodr|"
+    r"listing\s+regulations?|substantial\s+acquisition\s+of\s+shares\s+and\s+takeovers|sast|"
+    r"prohibition\s+of\s+insider\s+trading|pit|issue\s+of\s+capital\s+and\s+disclosure\s+requirements|icdr)"
+    r"\s*\)?(?:\s*\(\s*amendment\s*\))?(?:\s*regulations?)?(?:\s*,?\s*\d{4})?", re.I)
+
+
+def scrub_citations(text: str) -> str:
+    return LODR_CITATION_RE.sub(" LODR ", text or "")
+
+
 COMPLETION_CERTIFICATE_RE = re.compile(
     r"\b(?:(?:provisional\s+|final\s+)?completion\s+certificate|certificate\s+of\s+(?:provisional\s+)?completion|"
     r"taking[\s-]over\s+certificate)\b", re.I)
@@ -59,8 +75,8 @@ HARD_NEGATIVES: list[tuple[str, re.Pattern]] = [
                              r"\border\s+(?:under|u/s)\s+section\s+\d+|" + _BARE_ORDER +
                              r"\s+(?:[A-Za-z]+\s+){0,2}?(?:from|by|under|passed\s+by|issued\s+by)\s+(?:the\s+)?(?:[A-Za-z.&-]+\s+){0,3}?"
                              + _TAX + r"\b(?!\s*(?:@|\d|amount|component|extra|inclusive|exclusive|included|excluded))", re.I)),
-    ("regulatory_order", re.compile(r"\b" + _REGULATOR + r"\b[^.]{0,80}?\b(?:order|direction|notice|penalty|levied|imposed|damages|show\s+cause)\b|"
-                                    + _BARE_ORDER + r"[^.]{0,40}?\b(?:from|by|of)\s+(?:the\s+)?(?:[\w.,&'’-]+\s+){0,4}?" + _REGULATOR + r"\b",
+    ("regulatory_order", re.compile(r"\b" + _REGULATOR + r"\b[^.|]{0,80}?\b(?:order|direction|notice|penalty|levied|imposed|damages|show\s+cause)\b|"
+                                    + _BARE_ORDER + r"[^.|]{0,40}?\b(?:from|by|of)\s+(?:the\s+)?(?:[\w.,&'’-]+\s+){0,4}?" + _REGULATOR + r"\b",
                                     re.I)),
     ("arbitral_award", re.compile(r"\barbitra(?:l|tion|tor)\b[^.]{0,60}\baward|\baward\b[^.]{0,40}\barbitra", re.I)),
     ("prize_award", re.compile(r"\b(?:conferred|felicitated|honou?red|recogni[sz]ed|bestowed|won|received|receives|wins|bags)\b[^.]{0,80}?"
@@ -92,9 +108,66 @@ META_NEGATIVES: list[tuple[str, re.Pattern]] = [
     ("loan_facility", LOAN_FACILITY_RE),
     ("results_update", re.compile(
         r"\b(?:financial\s+(?:performance|results)|(?:un)?audited\s+(?:standalone\s+|consolidated\s+)?financial|"
-        r"(?:half[\s-]year|quarter|year|period)\s+ended|earnings\s+(?:call|presentation)|investors?\s+presentation|"
-        r"(?:q[1-4]|h[12]|9m)\s*(?:fy\s?'?\d{2,4}\s*)?(?:financial\s+)?results)\b", re.I)),
+        r"(?:half[\s-]year|quarter|year|period)\s+ended|earnings?\s+(?:call|presentation|release)|"
+        r"(?:investors?|analysts?|corporate|company|strategy)\s+(?:presentation|meet(?:ing)?|day)|"
+        r"(?:q[1-4]|h[12]|9m)\s*(?:fy\s?'?\d{2,4}\s*)?(?:financial\s+)?results|"
+        # "Q2 FY2027 - Press Release", "Earning Presentation Of Q2/H1/FY2027", "H1 FY27 press release"
+        r"(?:q[1-4]|h[12]|9m)(?:\s*/\s*(?:q[1-4]|h[12]|9m))*\s*(?:/\s*)?(?:fy|f\.y\.)\s?'?\d{2,4}|"
+        r"monthly\s+business\s+update|business\s+update\s+for\s+the\s+(?:month|quarter))\b", re.I)),
+    # other disclosures whose annexures or text mention orders, contracts and consideration
+    ("other_disclosure", re.compile(
+        r"\b(?:monitoring\s+agency|regulation\s+31\s*a\b|re-?classification\s+of\s+(?:the\s+)?(?:promoter|shareholding)|"
+        r"esg\s+report|sustainability\s+report|business\s+responsibility|annual\s+report|integrated\s+report|"
+        r"half[\s-]yearly\s+report|letter\s+of\s+offer|open\s+offer|"
+        r"(?:first|second|third|final)(?:\s+and\s+final)?\s+call|call\s+money|reminder\s+notice|"
+        r"search\s+(?:and\s+(?:seizure|survey)\s+)?operations?|"
+        r"(?:us\s*)?fda\s+inspection|inspection\s+(?:by|of)\s+(?:the\s+)?(?:us\s*)?fda|establishment\s+inspection\s+report|"
+        r"form\s+483|investigation\s+in\s+the\s+matter|product\s+launch|"
+        r"launch(?:ed|es)?\s+(?:of\s+)?(?:a\s+|its\s+)?new\s+(?:insurance\s+)?products?|"
+        r"opening\s+of\s+(?:a\s+|its\s+|the\s+)?(?:new\s+)?(?:[\w-]+\s+){0,2}?(?:showrooms?|stores?|outlets?|branch(?:es)?|"
+        r"offices?|restaurants?|clinics?|dealerships?|warehouses?|experience\s+cent(?:er|re)s?)|"
+        r"\bawards?\s+(?:at|in)\s+(?:the\s+)?[\w&'’ .-]{2,60}?\bawards\b|"
+        r"credit\s+rating|trading\s+window|record\s+date|dividend|newspaper\s+(?:publication|advertisement)|"
+        r"postal\s+ballot|(?:achieves?|achieved|declaration\s+of|declared)\s+commercial\s+operation)\b", re.I)),
+    # the LODR category names of fines and actions by authorities, when the company's own subject uses them
+    ("regulatory_action", re.compile(
+        r"\bimposition\s+of\s+(?:any\s+)?fines?\s+(?:or|and|/)\s+penalt|"
+        r"\bactions?\s*(?:\(s\))?\s+(?:taken|initiated)\s+or\s+orders?\s*(?:\(s\))?\s+passed\b|"
+        r"\bcompounding\s+order\b|\border[\s-]+in[\s-]+appeal\b|\bshow[\s-]+cause\s+notice\b", re.I)),
 ]
+
+# The annexure SEBI prescribes for actions by authorities ("name of the authority; nature and details
+# of the action taken or order passed; date of receipt; details of the violation; impact on financial,
+# operation or other activities") maps onto awarder / nature / consideration like an order annexure.
+REGULATORY_ACTION_RE = re.compile(
+    r"name\s+of\s+the\s+(?:authority|regulator)|details\s+of\s+(?:the\s+)?violations?|contraventions?|"
+    r"impact\s+on\s+(?:the\s+)?financial,?\s+operations?|date\s+of\s+receipt\s+of\s+(?:the\s+)?(?:direction|order)|"
+    r"nature\s+and\s+details\s+of\s+the\s+actions?", re.I)
+
+# The letter's own subject line: often specific where the exchange subject is generic
+# ("Disclosure under Regulation 30" → "Sub: Investor presentation for Q2 FY 2026-27").
+LETTER_SUBJECT_RE = re.compile(r"(?im)^[ \t]*(?:sub(?:ject)?|re)\s*[:.\-–]\s*(\S.{4,})$")
+# a subject wrapped onto the next lines continues until a blank line or the letter body starts
+_SUBJECT_STOP_RE = re.compile(
+    r"^\s*(?:$|dear\b|sir\b|madam\b|respected\b|ref(?:erence)?\b|with\s+(?:reference|regard)\b|pursuant\b|"
+    r"in\s+(?:terms|compliance|accordance|continuation)\b|we\b|this\b|the\s+(?:company|board)\b|our\b|further\b|"
+    r"kindly\b|please\b|as\s+per\b|enclosed\b|attached\b|scrip\b|symbol\b|isin\b|security\s+(?:code|id)\b)", re.I)
+SUBJECT_WRAP_MIN = 55  # a line this long that does not end a sentence probably wrapped
+
+
+def letter_subject(text: str) -> str:
+    """The "Sub:" line of a letter (first 3,000 characters), with its wrapped continuation, or ""."""
+    head = (text or "")[:3000]
+    m = LETTER_SUBJECT_RE.search(head)
+    if not m:
+        return ""
+    parts = [m.group(1).strip()]
+    for line in head[m.end():].split("\n")[1:4]:
+        prev = parts[-1]
+        if len(prev) < SUBJECT_WRAP_MIN or prev.endswith((".", ":")) or _SUBJECT_STOP_RE.match(line):
+            break
+        parts.append(line.strip())
+    return re.sub(r"\s+", " ", " ".join(parts)).strip()[:300]
 
 
 _SENT_END_RE = re.compile(r"\.(?=\s)|\n\s*\n|\||:\s*\n")
@@ -141,7 +214,8 @@ def classify_document(
     xbrl_subtype: str | None = None,
 ) -> DocDecision:
     annexure_fields = annexure_fields or set()
-    meta = f"{subject} | {headline}"
+    letter_sub = letter_subject(text)
+    meta = f"{subject} | {headline}" + (f" | {letter_sub}" if letter_sub else "")
     head_text = (text or "")[:6000]
     body = f"{meta}\n{head_text}"
     reasons: list[str] = []
@@ -158,11 +232,12 @@ def classify_document(
 
     negs = []
     meta_negs = []
+    neg_body, neg_meta = scrub_citations(body), scrub_citations(meta)
     for name, rx in HARD_NEGATIVES:
-        m = rx.search(body)
+        m = rx.search(neg_body)
         if m:
             negs.append((name, m.group(0)[:80]))
-        mm = rx.search(meta)
+        mm = rx.search(neg_meta)
         if mm:
             meta_negs.append((name, mm.group(0)[:80]))
     focus = (_sentence_around(body, pos.start()) if pos else "") + "\n" + (annexure_text or "")
@@ -204,6 +279,10 @@ def classify_document(
             if mm:
                 return DocDecision("not_order", f"negative:{name}", stage, direction,
                                    reasons + [f"neg_meta:{name}:{mm.group(0)[:80]}"])
+    reg = {m.group(0).lower() for m in REGULATORY_ACTION_RE.finditer(f"{annexure_text}\n{head_text}")}
+    if len(reg) >= 2 and not OFFICIAL_SUBJECT_RE.search(meta):
+        return DocDecision("not_order", "negative:regulatory_action", stage, direction,
+                           reasons + [f"neg:regulatory_action:{sorted(reg)[:3]}"])
     lb = LENDER_BORROWER_RE.search(f"{annexure_text}\n{head_text}")
     if lb and "awarder" not in annexure_fields:
         return DocDecision("not_order", "negative:loan_agreement", stage, direction,

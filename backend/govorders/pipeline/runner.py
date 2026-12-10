@@ -21,7 +21,7 @@ from pathlib import Path
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from govorders.db.models import Announcement, Document, FieldOverride, OrderItem
+from govorders.db.models import Announcement, Document, OrderItem
 from govorders.enrich.fx import FxConverter
 from govorders.ingest.companies import CompanyResolver
 from govorders.pipeline import twins
@@ -47,7 +47,7 @@ from govorders.pipeline.pdftext.reader import read_pdf
 
 log = logging.getLogger(__name__)
 
-PIPELINE_VERSION = "m1.4"
+PIPELINE_VERSION = "m1.6"
 DOC_CACHE_SIZE = 128  # documents kept in memory during a run (BSE/NSE copies of one file sort together)
 CRORE = Decimal(10) ** 7
 PROCESS_TIERS = ("order", "hint", "generic")
@@ -378,15 +378,9 @@ class ExtractStage:
         )
 
     def _apply_overrides(self, a: Announcement) -> None:
-        ovs = self.session.scalars(select(FieldOverride).where(FieldOverride.announcement_id == a.id)).all()
-        if not ovs:
-            return
-        by_idx = {it.item_index: it for it in a.items}
-        for ov in ovs:
-            it = by_idx.get(ov.item_index)
-            if it is not None and hasattr(it, ov.field):
-                setattr(it, ov.field, ov.value)
-                it.evidence = {**(it.evidence or {}), "_overrides": [*(it.evidence or {}).get("_overrides", []), ov.field]}
+        from govorders.review.overrides import apply_overrides
+
+        apply_overrides(self.session, a, fx=self.fx, version=PIPELINE_VERSION)
 
 
 def _parse_iso_date(v) -> date | None:

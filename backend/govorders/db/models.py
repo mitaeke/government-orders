@@ -349,16 +349,23 @@ class EventRedirect(Base):
 
 
 class LinkConstraint(Base):
-    """A reviewer's must-link / cannot-link decision between two order items."""
+    """A reviewer's must-link / cannot-link decision between two order items.
+
+    Items are named by filing and position (``announcement_id``, ``item_index``), not by row id:
+    reprocessing rebuilds the item rows, and the decision must outlive them.
+    """
 
     __tablename__ = "link_constraints"
-    __table_args__ = (UniqueConstraint("item_a", "item_b"),)
+    __table_args__ = (UniqueConstraint("ann_a", "idx_a", "ann_b", "idx_b"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    item_a: Mapped[int] = mapped_column(ForeignKey("order_items.id", ondelete="CASCADE"))
-    item_b: Mapped[int] = mapped_column(ForeignKey("order_items.id", ondelete="CASCADE"))
+    ann_a: Mapped[int] = mapped_column(ForeignKey("announcements.id", ondelete="CASCADE"), index=True)
+    idx_a: Mapped[int] = mapped_column(Integer, default=0)
+    ann_b: Mapped[int] = mapped_column(ForeignKey("announcements.id", ondelete="CASCADE"), index=True)
+    idx_b: Mapped[int] = mapped_column(Integer, default=0)
     kind: Mapped[str] = mapped_column(String(12))  # must | cannot
     note: Mapped[str | None] = mapped_column(Text)
+    actor: Mapped[str | None] = mapped_column(String(60))
     at: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
 
@@ -374,9 +381,10 @@ class FieldOverride(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     announcement_id: Mapped[int] = mapped_column(ForeignKey("announcements.id", ondelete="CASCADE"), index=True)
     item_index: Mapped[int] = mapped_column(Integer, default=0)
-    field: Mapped[str] = mapped_column(String(40))
+    field: Mapped[str] = mapped_column(String(40))  # override group: value | awarder | stage | … (see review/)
     value: Mapped[dict | list | str | int | float | bool | None] = mapped_column(JSON)
     note: Mapped[str | None] = mapped_column(Text)
+    actor: Mapped[str | None] = mapped_column(String(60))
     at: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
 
@@ -413,3 +421,102 @@ class FxRate(Base):
     currency: Mapped[str] = mapped_column(String(3))
     inr_per_unit: Mapped[float] = mapped_column(Float)
     source: Mapped[str] = mapped_column(String(40))
+
+
+# ---------------------------------------------------------------------------------------------
+# Market data (prices, index levels, market caps, corporate actions) and event enrichment
+# ---------------------------------------------------------------------------------------------
+class PriceDaily(Base):
+    """One company's end-of-day price on one exchange (from the exchange's daily files).
+
+    ``prev_close`` is the exchange's own previous close, which it adjusts on ex-dates for
+    splits and bonuses, so ``close / prev_close - 1`` is a clean daily return.
+    """
+
+    __tablename__ = "prices_daily"
+    __table_args__ = (UniqueConstraint("company_id", "exchange", "day"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    exchange: Mapped[str] = mapped_column(String(4))  # NSE | BSE
+    day: Mapped[date] = mapped_column(Date, index=True)
+    series: Mapped[str | None] = mapped_column(String(4))  # NSE series (EQ, BE, SM…) or BSE group
+    close: Mapped[float] = mapped_column(Float)
+    prev_close: Mapped[float | None] = mapped_column(Float)
+    volume: Mapped[int | None] = mapped_column(BigInteger)
+    turnover: Mapped[float | None] = mapped_column(Float)  # ₹
+
+
+class IndexDaily(Base):
+    __tablename__ = "index_daily"
+    __table_args__ = (UniqueConstraint("name", "day"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(60))
+    day: Mapped[date] = mapped_column(Date, index=True)
+    close: Mapped[float] = mapped_column(Float)
+    prev_close: Mapped[float | None] = mapped_column(Float)
+
+
+class MarketCap(Base):
+    """Market capitalisation at one day's close (NSE's daily file, or derived for BSE-only
+    companies from the BSE close and the share count implied by the scrip master)."""
+
+    __tablename__ = "market_caps"
+    __table_args__ = (UniqueConstraint("company_id", "day"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    day: Mapped[date] = mapped_column(Date, index=True)
+    mcap_inr: Mapped[int] = mapped_column(BigInteger)
+    shares: Mapped[int | None] = mapped_column(BigInteger)
+    source: Mapped[str] = mapped_column(String(24))  # nse_mcap | bse_derived
+
+
+class CorporateAction(Base):
+    __tablename__ = "corporate_actions"
+    __table_args__ = (UniqueConstraint("company_id", "exchange", "ex_date", "purpose"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    exchange: Mapped[str] = mapped_column(String(4))
+    ex_date: Mapped[date] = mapped_column(Date, index=True)
+    purpose: Mapped[str] = mapped_column(String(200))
+    record_date: Mapped[date | None] = mapped_column(Date)
+
+
+class EventMarket(Base):
+    """Market context of one order event: the market cap before the news and the share price
+    reaction (rebuilt with the events)."""
+
+    __tablename__ = "event_market"
+
+    event_id: Mapped[int] = mapped_column(ForeignKey("order_events.id", ondelete="CASCADE"), primary_key=True)
+    exchange: Mapped[str | None] = mapped_column(String(4))  # whose prices were used
+    ref_day: Mapped[date | None] = mapped_column(Date)  # last close before the news could be priced
+    mcap_inr: Mapped[int | None] = mapped_column(BigInteger)
+    mcap_source: Mapped[str | None] = mapped_column(String(24))  # nse_mcap | bse_derived | scrip_master
+    t0: Mapped[date | None] = mapped_column(Date)  # first trading session after the news
+    ret_t0: Mapped[float | None] = mapped_column(Float)
+    ar_t0: Mapped[float | None] = mapped_column(Float)  # abnormal return vs the benchmark (fraction)
+    ar_t1: Mapped[float | None] = mapped_column(Float)
+    car_0_5: Mapped[float | None] = mapped_column(Float)  # cumulative abnormal return T0..T+5
+    vol_ratio: Mapped[float | None] = mapped_column(Float)  # T0 volume / 20-session average
+    benchmark: Mapped[str | None] = mapped_column(String(60))
+    complete: Mapped[bool] = mapped_column(Boolean, default=False)  # all of T0..T+5 observed
+    flags: Mapped[list | None] = mapped_column(JSON)
+    path: Mapped[list | None] = mapped_column(JSON)  # [[offset, day, return, benchmark, abnormal], ...]
+
+
+class EventTag(Base):
+    """A sector or scheme tag of one order event (rebuilt with the events)."""
+
+    __tablename__ = "event_tags"
+    __table_args__ = (UniqueConstraint("event_id", "kind", "value"), Index("ix_event_tag", "kind", "value"))
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    event_id: Mapped[int] = mapped_column(ForeignKey("order_events.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(12))  # sector | scheme
+    value: Mapped[str] = mapped_column(String(60))
+    score: Mapped[float | None] = mapped_column(Float)
+    evidence: Mapped[list | None] = mapped_column(JSON)  # the matched phrases

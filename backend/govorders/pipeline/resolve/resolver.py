@@ -337,12 +337,21 @@ class ResolveStage:
         if ids:
             q = q.where(OrderItem.announcement_id.in_(ids))
         sections: dict[str, int] = {}
+        from govorders.review.overrides import awarder_overrides
+
+        reviewed = awarder_overrides(self.session, ids)
         for it, ist_date in self.session.execute(q):
             on = it.order_date or ist_date
-            r = self.resolver.resolve(name=it.awarder_name, unit=it.awarder_unit, undisclosed=it.awarder_undisclosed,
-                                      descriptor=it.awarder_descriptor, raw=it.awarder_raw, cin=it.counterparty_cin,
-                                      stated_domicile=it.domestic_intl, stated_country=it.stated_country,
-                                      hints=it.awarder_hints, on=on)
+            r = None
+            ov = reviewed.get((it.announcement_id, it.item_index))
+            if ov is not None and "awarder" in (((it.evidence or {}).get("_review") or {}).get("groups") or []):
+                r = self.resolve_reviewed(ov, on)
+            if r is None:
+                r = self.resolver.resolve(name=it.awarder_name, unit=it.awarder_unit,
+                                          undisclosed=it.awarder_undisclosed, descriptor=it.awarder_descriptor,
+                                          raw=it.awarder_raw, cin=it.counterparty_cin,
+                                          stated_domicile=it.domestic_intl, stated_country=it.stated_country,
+                                          hints=it.awarder_hints, on=on)
             self.apply(it, r, on)
             st.items += 1
             if r.source and r.source.startswith("registry"):
@@ -357,6 +366,25 @@ class ResolveStage:
         st.sections = dict(sorted(sections.items()))
         st.seconds = time.monotonic() - t0
         return st
+
+    def resolve_reviewed(self, ov: dict, on: date) -> Resolution | None:
+        """A reviewer's awarder decision: a registry entry, or a class for an awarder the registry
+        does not know.  None when the decision names neither (the name alone is then matched)."""
+        key = ov.get("key")
+        if key and key in self.reg.entries:
+            r = self.resolver._from_entry(key, on)
+            r.source, r.confidence = "review:registry", "high"
+            r.match = {**(r.match or {}), "method": "review"}
+            return r
+        cls = ov.get("class")
+        if cls:
+            dom = cls.get("domicile") or "UNKNOWN"
+            return Resolution(domicile=dom, ownership=cls.get("ownership") or "UNKNOWN",
+                              subclass=cls.get("subclass") or "unknown", govt_pct=cls.get("govt_pct"),
+                              govt_pct_fi=cls.get("govt_pct"), source="review", confidence="high",
+                              state=cls.get("state"), country=cls.get("country") or ("India" if dom == "DOMESTIC" else None),
+                              match={"key": None, "method": "review"})
+        return None
 
     def apply(self, it, r: Resolution, on: date) -> None:
         it.awarder_id = self.ids.get(r.key) if r.key else None

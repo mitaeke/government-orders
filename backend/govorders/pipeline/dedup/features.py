@@ -18,6 +18,7 @@ from rapidfuzz import fuzz
 
 from govorders.pipeline.twins import overlap
 from govorders.util.names import norm_name
+from govorders.util.numbers import significant_digits
 
 AWARD_STAGES = {"LOA", "LOI", "WORK_ORDER", "PO", "CONTRACT", "NOA", "ADDITIONAL", "REPEAT", "AGREEMENT", "ORDER"}
 STAGE_GROUP: dict[str, str] = {s: "award" for s in AWARD_STAGES} | {
@@ -109,13 +110,6 @@ def _dec(s: str | None) -> Decimal | None:
         return None
 
 
-def significant_digits(amount: str | None) -> int:
-    """Digits that carry information: 14,41,04,00,000 → '144104' → 6; 12,00,00,000 → 2."""
-    d = _dec(amount)
-    if d is None or d == 0:
-        return 0
-    digits = format(d.normalize(), "f").replace(".", "").lstrip("0").rstrip("0")
-    return len(digits)
 
 
 def _interval(v: ItemView) -> tuple[Decimal, Decimal | None, str] | None:

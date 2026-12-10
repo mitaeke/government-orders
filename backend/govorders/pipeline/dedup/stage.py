@@ -73,6 +73,7 @@ class DedupStats:
     refused: int = 0
     redirects: int = 0
     nse_listings: int = 0
+    enrich: dict | None = None  # sector/scheme tags, materiality and price reaction (rebuilt with the events)
 
     def as_dict(self) -> dict:
         return dict(self.__dict__)
@@ -116,18 +117,28 @@ class DedupStage:
             anns[a.id] = a
         return views, items, anns
 
-    def constraints(self) -> tuple[set[frozenset[int]], set[frozenset[int]]]:
+    def constraints(self, views: list[ItemView]) -> tuple[set[frozenset[int]], set[frozenset[int]]]:
+        """Reviewer links, mapped from (filing, position) to the current item rows.  A link to an item
+        that no longer exists (the filing was re-split, or the item excluded) is skipped."""
+        at = {(v.ann_id, v.item_index): v.item_id for v in views}
         must, cannot = set(), set()
         for lc in self.s.scalars(select(LinkConstraint)):
-            (must if lc.kind == "must" else cannot).add(frozenset((lc.item_a, lc.item_b)))
+            a, b = at.get((lc.ann_a, lc.idx_a)), at.get((lc.ann_b, lc.idx_b))
+            if a is None or b is None or a == b:
+                continue
+            (must if lc.kind == "must" else cannot).add(frozenset((a, b)))
         return must, cannot
 
     # -- run ----------------------------------------------------------------------------------------
-    def run(self) -> DedupStats:
+    def run(self, *, enrich: bool = True) -> DedupStats:
         views, items, anns = self.load()
-        must, cannot = self.constraints()
+        must, cannot = self.constraints(views)
         res = cluster(views, related=self.reg.related, must_link=must, cannot_link=cannot)
         stats = self.write(views, items, anns, res)
+        if enrich:  # events were rebuilt: their tags and market context are rebuilt with them
+            from govorders.enrich.stage import EnrichStage
+
+            stats.enrich = EnrichStage(self.s).run().as_dict()
         self.s.commit()
         return stats
 
@@ -180,7 +191,8 @@ class DedupStage:
                 ev.needs_review = True
                 prov = dict(ev.provenance or {})
                 prov.setdefault("possible_duplicates", []).append(
-                    {"event": other, "rule": fl.rule, "features": fl.features.as_json()})
+                    {"event": other, "rule": fl.rule, "features": fl.features.as_json(),
+                     "items": [[by_id[fl.a].ann_id, by_id[fl.a].item_index], [by_id[fl.b].ann_id, by_id[fl.b].item_index]]})
                 ev.provenance = prov
 
         stats.nse_listings = self._attach_nse_listings([ev for ev, _ in events])

@@ -219,3 +219,31 @@ def test_money_payable_by_the_company_is_not_the_order_value():
                                  "Total Annual Fixed Charge for 330 MW Capacity - ~₹384 crores.", level=E3,
                                  source="annexure")
     assert v is not None and v.amount == "3840000000" and v.periodic == "per_annum"
+
+
+@pytest.mark.parametrize(("headline", "narrative", "level", "basis", "amount"), [
+    # Hirect: the letter says it, the exchange headline (typed separately) says the same figure
+    ("Hirect receives a letter of acceptance for ~₹133.38 Crore Order from Chittaranjan Locomotive Works",
+     "We are pleased to inform that the Company has received a Letter of Acceptance from Chittaranjan "
+     "Locomotive Works for supply of IGBT based propulsion systems valued at ₹133.38 crore.", 3, "approx", "1333800000"),
+    # the more precise figure is kept
+    ("BEL receives orders worth Rs.619 Crore.",
+     "Bharat Electronics Limited has received orders worth Rs. 618.75 crore from NTPC for radars.", 3, "exact",
+     "6187500000"),
+    # a different figure in the headline corroborates nothing
+    ("XYZ bags order worth Rs 45 crore",
+     "The Company has received an order worth Rs. 54 crore from NHAI for road works.", 2, None, None),
+    # amount-in-words is not independent: E2 stays E2 without a typed source
+    ("Intimation of receipt of order",
+     "The Company has received an order worth Rs. 5,40,00,000 (Rupees Five Crore Forty Lakh only) from NHAI.",
+     2, None, None),
+])
+def test_narrative_value_corroborated_by_the_exchange_headline(headline, narrative, level, basis, amount):
+    items = assemble_items([], narrative, ctx(headline=headline), stage="LOA", direction="inbound")
+    v = items[0].value
+    assert v.level == level, (v, items[0].review_reasons)
+    if basis:
+        assert (v.basis, Decimal(v.amount)) == (basis, Decimal(amount))
+        assert not any(r.startswith("value:level") for r in items[0].review_reasons)
+    else:
+        assert "value:level_E2" in items[0].review_reasons

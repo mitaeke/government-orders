@@ -10,10 +10,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date
 
-from sqlalchemy import ColumnElement, and_, case, func, literal, or_, select
+from sqlalchemy import ColumnElement, and_, case, exists, func, literal, or_, select
 from sqlalchemy.sql import Select
 
-from govorders.db.models import OrderEvent
+from govorders.db.models import EventTag, OrderEvent
 
 CRORE = 10**7
 SECTIONS = ("government", "private", "international", "mixed")
@@ -68,6 +68,10 @@ class OrderFilters:
     awarder_id: int | None = None
     state: str | None = None
     country: str | None = None
+    sectors: list[str] = field(default_factory=list)  # sector keys ("none" = unclassified)
+    schemes: list[str] = field(default_factory=list)  # scheme keys (any of them)
+    materiality_min: float | None = None  # order value as % of market cap before the news
+    materiality_max: float | None = None
     q: str | None = None
     threshold: float = 24.0
     include_fi: bool = False
@@ -148,6 +152,19 @@ class OrderFilters:
             conds.append(E.state == self.state)
         if self.country:
             conds.append(E.country == self.country)
+        if self.sectors:
+            named = [x for x in self.sectors if x != "none"]
+            parts = [E.sector.in_(named)] if named else []
+            if "none" in self.sectors:
+                parts.append(E.sector.is_(None))
+            conds.append(or_(*parts))
+        if self.schemes:
+            conds.append(exists().where(EventTag.event_id == E.id, EventTag.kind == "scheme",
+                                        EventTag.value.in_(self.schemes)))
+        if self.materiality_min is not None:
+            conds.append(E.materiality_pct >= self.materiality_min)
+        if self.materiality_max is not None:
+            conds.append(E.materiality_pct < self.materiality_max)
         if self.q:
             like = f"%{self.q.lower()}%"
             conds.append(or_(func.lower(E.company_name).like(like), func.lower(E.awarder_name).like(like),

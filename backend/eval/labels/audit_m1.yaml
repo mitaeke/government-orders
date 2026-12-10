@@ -841,7 +841,9 @@ items:
     company: "Innovators Facade Systems Ltd"
     filed: 2026-11-20
     decision: order
-    stage: LOA
+    # one instrument, three names: subject "receipt of Work Order", text "received the Letter of Intent",
+    # annexure "414 Days from the date of LOA" (relabelled 2026-12-10, m1.6)
+    stage: [LOA, LOI, WORK_ORDER]
     counts_as_inflow: true
     awarder: {name: "Aditya Birla Real Estate Limited"}
     class: {domicile: DOMESTIC, ownership: PRIVATE, subclass: private_company}
@@ -2093,7 +2095,9 @@ items:
     company: "NACDAC Infrastructure Ltd"
     filed: 2026-12-03
     decision: order
-    stage: PO
+    # the letter's subject and text say "Letter of Acceptance (LOA)"; the headline's "Work/Supply order"
+    # is generic. Was labelled PO from the m1.4 output (labelling error, corrected 2026-12-10, m1.6)
+    stage: LOA
     counts_as_inflow: true
     awarder: {name: "Northern Railway"}
     class: {domicile: DOMESTIC, ownership: GOVERNMENT, subclass: central_govt}

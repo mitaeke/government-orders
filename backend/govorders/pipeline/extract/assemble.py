@@ -33,6 +33,7 @@ from govorders.pipeline.extract.fields import (
 )
 from govorders.pipeline.extract.labels import match_label, strip_label_echo
 from govorders.pipeline.pdftext.model import KeyValue
+from govorders.util.numbers import significant_digits
 
 EXTRACTOR_VERSION = "1.0.0"
 
@@ -224,6 +225,39 @@ def _amount_to_value(a: AmountMention, *, level: int, source: str) -> ValueInfo:
                   currency_assumed=a.currency_assumed, words_agree=a.words_agree, periodic=a.periodic,
                   unit=a.unit, raw_number=a.raw_number, flags=list(a.flags))
     return v
+
+
+# typed by the company in the exchange forms, apart from the letter: the announcement headline and the
+# XBRL filing.  The letter's narrative and annexure are the document's own sources.
+TYPED_SOURCES = frozenset({"headline", "xbrl"})
+DOC_SOURCES = frozenset({"narrative", "annexure"})
+
+
+def _corroborate_e2(primary: ValueInfo, others: list[ValueInfo]) -> ValueInfo | None:
+    """A value read from the letter's narrative and the same figure typed separately by the company
+    (the exchange headline or the XBRL filing) corroborate each other: E2 → E3.  Amount-in-words does
+    not count: it re-reads the same sentence, so it confirms the digits, not that they are the order's
+    value.  Same currency, within 1 %, no ranges or bands; the more precise of the two is kept, and
+    "approx" in either makes the result approximate."""
+    for o in others:
+        pair = {primary.source, o.source}
+        if len(pair) < 2 or not pair <= (TYPED_SOURCES | DOC_SOURCES) or not pair & TYPED_SOURCES or o.level < E2:
+            continue
+        if {primary.basis, o.basis} & {"undisclosed", "range", "band", "upto", "over"}:
+            continue
+        if primary.currency != o.currency or not primary.amount or not o.amount or primary.periodic or o.periodic:
+            continue
+        x, y = Decimal(primary.amount), Decimal(o.amount)
+        if x <= 0 or y <= 0 or abs(x - y) / max(x, y) > Decimal("0.01"):
+            continue
+        best = max((primary, o), key=lambda v: (significant_digits(v.amount), v.source in DOC_SOURCES))
+        other = o if best is primary else primary
+        if "approx" in (primary.basis, o.basis):
+            best.basis = "approx"
+        best.level = E3
+        best.flags.append(f"corroborated_by:{other.source}")
+        return best
+    return None
 
 
 def _values_agree(a: ValueInfo, b: ValueInfo, tol: float = 0.01) -> bool | None:
@@ -721,6 +755,11 @@ def _assemble_one(idx, col, narrative, ctx: ExtractionContext, *, stage, directi
                     it.review_reasons.append(f"value:annexure_vs_narrative{':unit_slip_' + slip if slip else ''}")
                 elif o.source == "headline":
                     it.review_reasons.append(f"value:headline_mismatch{':unit_slip_' + slip if slip else ''}")
+        if primary.level == E2:
+            lifted = _corroborate_e2(primary, others)
+            if lifted is not None:
+                primary = lifted
+                it.add_evidence("value", Evidence("corroboration", "; ".join(primary.flags[-1:]), E3))
         if corroborated and primary.level >= E3:
             primary.level = E4
         if primary.basis == "undisclosed" and xb_v is not None and xb_v.basis != "undisclosed" and primary.source != "xbrl":

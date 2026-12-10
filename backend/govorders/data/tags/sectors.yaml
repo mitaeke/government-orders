@@ -1,0 +1,202 @@
+# Sector of an order: the end market the work is for.  Deterministic weighted rules.
+#
+# score = awarder prior (the registry sector of the resolved awarder, ``awarder_sectors``)
+#       + keyword weights found in the order's nature/terms (x1.0), headline (x0.7),
+#         letter body (x0.3, each keyword once, body capped at 3) and the listed company's
+#         name (x0.5, capped at 1).
+# The top sector is assigned when its score is >= ``min_score``; others within
+# ``secondary_ratio`` of it are kept as secondary tags.  Otherwise the order is unclassified.
+#
+# Patterns are Python regular expressions matched case-insensitively; use (?-i:...) for a
+# case-sensitive acronym.
+min_score: 2.0
+secondary_ratio: 0.6
+
+sectors:
+  - key: railways
+    label: Railways
+    awarder_sectors: {Railways: 4}
+    keywords:
+      - [3, '(?<!metro )(?<!light )\brail(?:way)?s?\b']
+      - [3, '\bwagons?\b|\bcoach(?:es)?\b(?=.{0,40}\b(?:rail|icf|memu|lhb|emu|vande|train))|\blocomotives?\b|\bbogies?\b']
+      - [3, '\b(?:LHB|MEMU|DEMU|EMU|ICF|RCF|CLW|BLW|DLW|PLW|MCF)\b']
+      - [2, '\bCMS\s+crossings?\b|\bturnouts?\b|\bsleepers?\b|\btrack\s+(?:work|renewal|laying|machine)']
+      - [2, '\bsignall?ing\b|\binterlocking\b|\bkavach\b|\bOHE\b|traction\s+(?:motor|sub-?station|transformer)']
+      - [2, '\b(?:WAG|WAP|WDG|WDP)-?\d']
+      - [1, '\bstation\s+(?:building|redevelopment)\b|(?-i:\bRO[BR]\b|\bRUB\b)']
+
+  - key: metro
+    label: Metro & Regional Rail
+    awarder_sectors: {"Metro & Regional Rail": 4}
+    keywords:
+      - [4, '\bmetro\s+(?:rail|line|corridor|project|station|depot|train)|\bmetro\b']
+      - [4, '\bRRTS\b|\bmono\s*rail\b|regional\s+rapid\s+transit']
+      - [2, '\belevated\s+viaduct\b|\bviaduct\b']
+
+  - key: roads
+    label: Roads & Highways
+    awarder_sectors: {Roads: 4}
+    keywords:
+      - [3, '\bhighways?\b|\bexpressways?\b|\bNH-?\d|\bSH-?\d']
+      - [3, '\broads?\b(?!\s*show)|\bflyovers?\b|\bgrade\s+separators?\b|\bbypass\b|\b\d-?lan(?:e|ing)\b|\btwo[- ]lan|\bfour[- ]lan|\bsix[- ]lan']
+      - [3, '\btoll\b|\bfee\s+plazas?\b|user\s+fee\s+collection']
+      - [2, '\bbridges?\b|\btunnel\b|\bmicro[- ]surfacing\b|\bbitumen\b|\bpavement\b']
+      - [2, '\b(?:HAM|BOT|EPC)\s+mode\b|hybrid\s+annuity']
+
+  - key: power_td
+    label: Power T&D
+    awarder_sectors: {Transmission: 4, Power: 2}
+    keywords:
+      - [3, '\btransmission\s+lines?\b|\bsub-?stations?\b|\b(?:GIS|AIS)\s+sub|\b\d{2,3}\s*kV\b']
+      - [3, '\b(?:power|distribution)\s+transformers?\b|\btransformers?\b']
+      - [2, '\bconductors?\b|\bfeeders?\b|\bswitchgear\b|\bdistribution\s+(?:network|system|infrastructure)|\bdiscoms?\b']
+      - [2, '\bHVDC\b|\bSTATCOM\b|\breactors?\b(?=.{0,20}\b(?:shunt|line|bus)\b)|\bcables?\b']
+      - [1, '\belectrification\b|\belectrical\s+works?\b']
+
+  - key: smart_meters
+    label: Smart Metering
+    keywords:
+      - [5, '\bsmart\s+met(?:er|ering)s?\b|\bAMISP\b|\bprepaid\s+meters?\b|advanced\s+metering']
+      - [3, '\b(?:energy|electricity|electronic)\s+meters?\b|\bmeter\s+box(?:es)?\b']
+
+  - key: power_gen
+    label: Power Generation
+    keywords:
+      - [4, '\bhydro[- ]?electric\b|\bhydro\s+(?:power|project)|\bpumped\s+storage\b|\bthermal\s+power\b|\bnuclear\b']
+      - [3, '\bpower\s+(?:plant|station|project)s?\b|\bsteam\s+turbines?\b|\bboilers?\b|\bBTG\b|\bFGD\b']
+      - [2, '\bturbines?\b|\bgenerators?\b|\bash\s+(?:handling|pond|transportation)|\bpond\s+ash\b']
+
+  - key: renewables
+    label: Renewables & Storage
+    awarder_sectors: {Renewables: 4}
+    keywords:
+      - [4, '\bsolar\b|\bwind\s+(?:power|energy|farm|turbine|project)|\bBESS\b|battery\s+energy\s+storage']
+      - [3, '\bPV\b|\bphotovoltaic\b|\brooftop\b|\bmodules?\b(?=.{0,30}\b(?:solar|pv|cleaning))|\binverters?\b|\bgreen\s+hydrogen\b|\belectrolys[ei]r']
+      - [3, '\bbio-?gas\b|\bCBG\b|\bcompressed\s+bio|\bbio-?energy\b|\bwaste[- ]to[- ]energy\b|\bdigesters?\b']
+      - [2, '\brenewable\b|\bhybrid\s+(?:power|project)|\bRTC\s+power']
+
+  - key: oil_gas
+    label: Oil & Gas
+    awarder_sectors: {"Oil & Gas": 4}
+    keywords:
+      - [3, '\brefiner(?:y|ies)\b|\bpetro(?:leum|chemical)s?\b|\bcrude\b|\bLPG\b|\bLNG\b|\bCNG\b|(?-i:\bPNG\b)']
+      - [3, '\bpipelines?\b(?=.{0,40}\b(?:gas|oil|product|crude|slurry))|\bCGD\b|city\s+gas\s+distribution|\boil\s+(?:and|&)\s+gas\b']
+      - [3, '\bdrilling\b|\bwell(?:s|head)?\b(?=.{0,20}\b(?:oil|gas|services|drilling))|\boffshore\b|\bcasing\s+pipes?\b|\bOCTG\b|\brigs?\b']
+      - [2, '\bethanol\b|\bbitumen\b|\blubricants?\b|\bOMCs?\b']
+
+  - key: water
+    label: Water & Irrigation
+    awarder_sectors: {Water: 4}
+    keywords:
+      - [4, '\bwater\s+(?:supply|treatment|distribution|pipeline|scheme|project)|\bdrinking\s+water\b|\bjal\s+jeevan\b|\bhar\s+ghar\s+jal\b']
+      - [3, '\bsewer(?:age)?\b|\bSTP\b|\bWTP\b|\bdesalination\b|\birrigation\b|\bcanals?\b|\blift\s+irrigation\b|\bdams?\b|\breservoirs?\b']
+      - [2, '\bdrainage\b|\bstorm\s+water\b|\bpumping\s+stations?\b']
+
+  - key: defence
+    label: Defence & Aerospace
+    awarder_sectors: {Defence: 4, Space: 4}
+    keywords:
+      - [4, '\bdefen[cs]e\b|\bmissiles?\b|\bweapons?\b|\bammunition\b|\bexplosives?\b(?=.{0,20}\bdefen)|\barmou?red\b|\bradars?\b|\bsonars?\b']
+      - [3, '\b(?:indian\s+)?(?:army|navy|air\s+force)\b|\bDRDO\b|(?-i:\bMoD\b)|\bministry\s+of\s+defen[cs]e\b|\bwarships?\b|\bsubmarines?\b|\bfrigates?\b|\blaunchers?\b']
+      - [3, '\bsatellites?\b|\bISRO\b|\bspace\s*craft\b|\blaunch\s+vehicle\b|\baerospace\b|\bavionics\b|\bUAVs?\b|\bdrones?\b']
+      - [2, '\bthermal\s+weapon\s+sights?\b|\bnight\s+vision\b|\btitanium\b']
+
+  - key: ports_ships
+    label: Ports & Shipbuilding
+    awarder_sectors: {"Ports & Shipping": 4}
+    keywords:
+      - [4, '\bports?\b(?!\s*(?:folio|able))|\bharbou?rs?\b|\bjett(?:y|ies)\b|\bberths?\b(?=.{0,30}\b(?:port|cargo|ship|vessel|jetty))|\bdredging\b']
+      - [3, '(?<!pressure )\bvessels?\b|\bships?\b(?!ment)|\bship-?building\b|\btugs?\b|\bbarges?\b|\bshipyards?\b|\bdry\s+dock']
+
+  - key: airports
+    label: Airports & Aviation
+    awarder_sectors: {Aviation: 4}
+    keywords:
+      - [4, '\bairports?\b|\bterminal\s+building\b(?=.{0,40}\bair)|\brunways?\b|\baviation\b|\baircraft\b|\bhangars?\b']
+
+  - key: buildings
+    label: Buildings & Real Estate
+    awarder_sectors: {Buildings: 4}
+    keywords:
+      - [3, '\bresidential\b|\bhousing\b|\bapartments?\b|(?<!transmission )(?<!telecom )\btowers?\b(?!\s+(?:crane|light))|\bvillas?\b|\btownships?\b|\bclub\s*house\b|\bcommercial\s+(?:complex|building|project)']
+      - [3, '\bbuildings?\b|\bhospital\s+building|\bhostels?\b|\bcampus\b|\bconstruction\s+of\s+(?:\w+\s+){0,3}(?:block|complex|building|quarters)']
+      - [2, '\binteriors?\b|\bfit-?outs?\b|\bdoors?\s+(?:and|&)\s+windows?\b|\bfa[cç]ade\b|\bfurniture\b|\bpiling\b|\bslum\s+redevelopment\b|\bredevelopment\b']
+
+  - key: urban
+    label: Urban Services & Waste
+    keywords:
+      - [4, '\bsolid\s+waste\b|\blegacy\s+waste\b|\bwaste\s+management\b|\bbio-?mining\b|\bsanitation\b|\bsweeping\b|\bgarbage\b']
+      - [3, '\bmunicipal\b|\bsmart\s+cit(?:y|ies)\b|\bstreet\s*lights?\b|\burban\s+(?:development|infrastructure|local\s+body)']
+
+  - key: telecom
+    label: Telecom & Networks
+    awarder_sectors: {Telecom: 4}
+    keywords:
+      - [4, '\btelecom\b|\b[45]G\b|\bmobile\s+network\b|\boptical\s+fib(?:er|re)\b|\bOFC\b|\bbharat\s*net\b|\bFTTH\b|\btelecommunication']
+      - [3, '\brouters?\b|\bswitches\b|\bnetwork\s+(?:transformation|equipment|infrastructure|management)|(?-i:\bMAN\b)|\bwi-?fi\b|\btowers?\b(?=.{0,20}\btelecom)']
+
+  - key: it_services
+    label: IT & Software
+    awarder_sectors: {IT: 4}
+    keywords:
+      - [4, '\bsoftware\b|(?-i:\bIT\b)\s+(?:services|facility|infrastructure|solution|system)s?\b|\bcloud\b|\bdata\s*cent(?:er|re)s?\b|\bcyber\s*security\b|\bcybersecurity\b']
+      - [3, '\bERP\b|\bSaaS\b|\bplatform\b(?=.{0,30}\b(?:digital|software|cloud|low-?code|AI))|\bapplication\s+(?:development|maintenance)|\bdigital\s+(?:transformation|platform|services)|(?-i:\bAI\b)|\bartificial\s+intelligence\b|\bmanaged\s+services\b']
+      - [2, '\bsystem\s+integration\b|\bhosting\b|\bportal\b|\bphishing\b|\bidentity\s+and\s+access\b|\bdatabase\b|\bAMC\b(?=.{0,30}\bsoftware)']
+
+  - key: healthcare
+    label: Healthcare
+    awarder_sectors: {Healthcare: 4}
+    keywords:
+      - [4, '\bhospitals?\b|\bmedical\b|\bhealth\s*care\b|\bhealth\s+(?:services|agency|department)|\bayushman\b|\btelemedicine\b|\bdiagnostics?\b|\bpharma(?:ceuticals?)?\b|\bdrugs?\b|\bmedicines?\b|\bvaccines?\b']
+
+  - key: education_skilling
+    label: Education & Skilling
+    keywords:
+      - [4, '\bskill(?:ing)?\s+(?:course|training|development|programme|program)|\bschools?\b|\buniversit(?:y|ies)\b|\beducation(?:al)?\b|\bclassrooms?\b|\btraining\s+program']
+
+  - key: mining_metals
+    label: Mining & Metals
+    awarder_sectors: {Mining: 4, Metals: 3, Cement: 2}
+    keywords:
+      - [4, '\bmining\b|\bmines?\b(?!\s*sweep)|\bcoal\b|\boverburden\b|\b(?:iron|bauxite|copper|zinc)\s+ore\b|\bMDO\b|\bbeneficiation\b']
+      - [3, '\bsteel\s+(?:plant|structures?|melt\w*)|\baluminium\b|\baluminum\b(?!\s+doors?)|\bsmelter\b|\bblast\s+furnace\b|\bcoke\s+oven\b|\bsinter\b|\bpellet\s+plant\b']
+
+  - key: industrial
+    label: Industrial Equipment & Plants
+    awarder_sectors: {"Capital Goods": 2}
+    keywords:
+      - [3, '\bpumps?\b|\bmotors?\b|\bcompressors?\b|\bcranes?\b|\bmachine(?:s|ry)\b|\bgear\s*box|\bvalves?\b|\bconveyors?\b|\bfire\s+(?:protection|fighting)|\bthermal\s+insulation\b|\binsulation\b']
+      - [2, '\bplant\s+(?:and|&)\s+machinery\b|\bturnkey\b|\bprocess\s+plant\b|\bengineering\s+components?\b|\bforgings?\b|\bcastings?\b|\bNDT\b|\bautomation\b|\bparking\s+system']
+
+  - key: logistics
+    label: Logistics & Transport
+    awarder_sectors: {Logistics: 3}
+    keywords:
+      - [3, '\blogistics?\b|\btransportation\b|\bfreight\b|\bwarehous(?:e|ing)\b|\bcargo\s+terminal\b|\bmulti-?modal\b|\bcontainer\s+(?:terminal|freight)|\bfleet\b|\be-?bus(?:es)?\b|\bbuses\b']
+
+  - key: agri_food
+    label: Agriculture & Food
+    awarder_sectors: {Fertilizers: 3}
+    keywords:
+      - [4, '\bmaize\b|\brice\b|\bwheat\b|\bfood\s*grains?\b|\bpulses\b|\bfertili[sz]ers?\b|\bseeds?\b|\bagri(?:culture|cultural)?\b|\bdairy\b|\bsugar\b|\bedible\s+oil']
+
+  - key: consumer_textiles
+    label: Consumer & Textiles
+    keywords:
+      - [4, '\bgarments?\b|\bapparel\b|\btextiles?\b|\bfabrics?\b|\buniforms?\b|\byarn\b|\bkurtas?\b|\bfootwear\b|\bFMCG\b|\bconsumer\s+(?:products|durables|goods)']
+
+  - key: financial
+    label: Banking & Financial Services
+    awarder_sectors: {Banking: 2, Finance: 2, Insurance: 2}
+    keywords:
+      - [3, '\bbanks?\b(?!\s+guarantee)|\bbanking\b|\bBFSI\b|\binsurance\b|\bpayments?\b(?=.{0,30}\b(?:platform|gateway|system|solution))|\bcredit\s+management\b|\blending\b|\bmicro-?finance\b|\bcard(?:s)?\s+(?:printing|issuance|personali[sz]ation)']
+
+  - key: chemicals
+    label: Chemicals & Materials
+    keywords:
+      - [3, '\bchemicals?\b|\bspecialty\s+chemicals\b|\bpolymers?\b|\bresins?\b|\bpaints?\b|\bcoatings?\b|\bexplosives?\b|\bcatalysts?\b|(?-i:\bAPIs?\b)(?=.{0,20}\bpharma)']
+
+  - key: consultancy
+    label: Consultancy & Engineering Services
+    keywords:
+      - [3, '\bconsultancy\b|\bconsulting\b|\bindependent\s+engineer\b|\bauthority\s+engineer\b|\bproject\s+management\s+consultan|\bDPR\b|\bdetailed\s+project\s+report|\bsurvey\b|\bfeasibility\b|\bsupervision\s+consultan']

@@ -301,6 +301,66 @@ def dedup(verbose: bool = False) -> None:
         typer.echo(json.dumps(stats.as_dict(), indent=1))
 
 
+# ---------------------------------------------------------------------------------------------
+# Market data and enrichment
+# ---------------------------------------------------------------------------------------------
+market_app = typer.Typer(no_args_is_help=True, help="End-of-day prices, index levels and market caps.")
+app.add_typer(market_app, name="market")
+
+
+@market_app.command("fetch")
+def market_fetch(
+    start: str = typer.Option("", "--from", help="First day (YYYY-MM-DD; default: 60 days ago)."),
+    end: str = typer.Option("", "--to", help="Last day (default: today)."),
+    nse: bool = True, bse: bool = True, load: bool = True, verbose: bool = False,
+) -> None:
+    """Download the NSE PR bundles and BSE bhavcopies not cached yet, then load them."""
+    _setup_logging(verbose)
+    from govorders.db.base import init_db, session_scope
+    from govorders.market.load import MarketData
+    from govorders.sources.http import PoliteClient
+
+    s = get_settings()
+    t = date.today()
+    d0, d1 = _parse_day(start, t - timedelta(days=60)), _parse_day(end, t)
+    init_db()
+    with session_scope() as session:
+        md = MarketData(session, s.corpus_dir, client=PoliteClient(s), progress=typer.echo)
+        md.fetch(d0, d1, nse=nse, bse=bse)
+        if load:
+            md.load(d0, d1)
+
+
+@market_app.command("load")
+def market_load(
+    start: str = typer.Option("", "--from", help="First day (default: 60 days ago)."),
+    end: str = typer.Option("", "--to", help="Last day (default: today)."),
+) -> None:
+    """Load cached market files into the database (replaces those days' rows)."""
+    from govorders.db.base import init_db, session_scope
+    from govorders.market.load import MarketData
+
+    t = date.today()
+    init_db()
+    with session_scope() as session:
+        MarketData(session, get_settings().corpus_dir, progress=typer.echo).load(
+            _parse_day(start, t - timedelta(days=60)), _parse_day(end, t))
+
+
+@app.command("enrich")
+def enrich(verbose: bool = False) -> None:
+    """Recompute sector/scheme tags, materiality and price reaction for every order event."""
+    _setup_logging(verbose)
+    import json
+
+    from govorders.db.base import init_db, session_scope
+    from govorders.enrich.stage import EnrichStage
+
+    init_db()
+    with session_scope() as session:
+        typer.echo(json.dumps(EnrichStage(session).run().as_dict(), indent=1, default=str))
+
+
 @app.command("eval")
 def eval_labels(
     labels: list[str] = typer.Argument(None, help="Label files (default: eval/labels/*.yaml)."),

@@ -107,3 +107,25 @@ def test_corrections_regress_when_the_wrong_answer_is_published_again(session, l
     rep = evaluate(session, labels)
     assert sorted(k for k, _ in rep.regressions) == ["BSE fee ", "BSE loan "]
     assert not rep.ok
+
+
+def test_a_label_may_list_the_stages_a_filing_names(session, tmp_path):
+    """One instrument called "work order" in the subject and "letter of intent" in the text: either is right,
+    anything else is still a silent error."""
+    p = tmp_path / "labels.yaml"
+    p.write_text(
+        "items:\n"
+        "  - {exchange: BSE, exch_id: m1, item: 0, stage: [LOA, LOI, WORK_ORDER], awarder: {name: NHAI},\n"
+        "     value: {basis: exact, currency: INR, amount: '50000000', inr_min: 50000000, inr_max: 50000000}}\n"
+        "  - {exchange: BSE, exch_id: m2, item: 0, stage: [LOA, LOI], awarder: {name: NHAI},\n"
+        "     value: {basis: exact, currency: INR, amount: '50000000', inr_min: 50000000, inr_max: 50000000}}\n")
+    co = session.info["co"]
+    common = dict(awarder_name="NHAI", value_basis="exact", amount="50000000", value_inr_min=50000000,
+                  value_inr_max=50000000, domicile=None, ownership=None, subclass=None)
+    _item(session, _ann(session, co, "m1"), stage="WORK_ORDER", **common)
+    _item(session, _ann(session, co, "m2"), stage="PO", **common)
+    session.flush()
+    rep = evaluate(session, p)
+    assert rep.confirmed == 1
+    assert [k for k, _ in rep.silent_errors] == ["BSE m2 [0] "]
+    assert "label one of" in rep.silent_errors[0][1][0]

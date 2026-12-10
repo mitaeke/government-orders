@@ -10,7 +10,9 @@ Three outcomes matter, in this order:
   lost coverage until someone reviews it.
 
 Rupee values compare within ±0.5 % when the amount is in a foreign currency (the conversion rate is
-the only moving part); everything else compares exactly.
+the only moving part); everything else compares exactly, except that a label may list several stages
+when the filing itself calls the instrument by several names (subject "work order", text "letter of
+intent", annexure "LOA"): any listed stage is then right.
 """
 
 from __future__ import annotations
@@ -64,7 +66,12 @@ def _diff_item(label: dict, it: OrderItem) -> list[str]:
         if want != got:
             out.append(f"{name}: label {want!r}, published {got!r}")
 
-    cmp("stage", label.get("stage"), it.stage)
+    want_stage = label.get("stage")
+    if isinstance(want_stage, list):  # the filing names the same instrument several ways: any of them is right
+        if it.stage not in want_stage:
+            out.append(f"stage: label one of {want_stage!r}, published {it.stage!r}")
+    else:
+        cmp("stage", want_stage, it.stage)
     if "counts_as_inflow" in label:
         cmp("counts_as_inflow", label["counts_as_inflow"], bool(it.counts_as_inflow))
     aw = label.get("awarder") or {}
