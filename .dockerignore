@@ -1,0 +1,15 @@
+# keep the build context small: no data, no local environments, no build output
+corpus/
+var/
+**/.venv/
+**/node_modules/
+frontend/dist/
+frontend/test-results/
+frontend/playwright-report/
+**/__pycache__/
+**/.pytest_cache/
+**/.ruff_cache/
+**/.hypothesis/
+**/*.db
+.git/
+.env

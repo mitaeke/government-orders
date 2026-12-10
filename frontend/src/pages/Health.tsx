@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AppHeader } from "../components/AppHeader";
 import { RankedBars } from "../components/bars";
 import { ChartCard, Segmented, StatTile } from "../components/ui";
-import { api, type CoverageDay } from "../lib/api";
+import { api, type CoverageDay, type WorkerJob } from "../lib/api";
 import { count, day, istDateTime, lag, plural } from "../lib/format";
 import { navigate, useSearchState } from "../lib/router";
 
@@ -13,10 +13,12 @@ function weekday(iso: string): number {
 }
 
 /** What a day's row says about capture: gaps on weekdays are worth a look (they may be holidays). */
-function dayStatus(r: CoverageDay): { tone: "good" | "warning" | "critical"; text: string } {
+function dayStatus(r: CoverageDay, holidays: Set<string>): { tone: "good" | "warning" | "critical"; text: string } {
   const wd = weekday(r.day);
   const weekend = wd === 0 || wd === 6;
   if (r.errors > 0) return { tone: "critical", text: `${plural(r.errors, "filing")} failed to read` };
+  // neither exchange published market files: a trading holiday, when NSE sends no daily bundle either
+  if (holidays.has(r.day)) return r.bse === 0 ? { tone: "warning", text: "Market holiday, no BSE filings captured" } : { tone: "good", text: "Market holiday" };
   if (!weekend && r.bse === 0 && r.nse_pr === 0 && r.nse_rss === 0) return { tone: "warning", text: "No filings captured (holiday?)" };
   if (!weekend && r.bse === 0) return { tone: "warning", text: "No BSE filings captured" };
   if (!weekend && r.nse_pr === 0 && r.nse_rss === 0) return { tone: "warning", text: "No NSE filings captured" };
@@ -49,13 +51,73 @@ const TIER_LABEL: Record<string, string> = {
   skip: "Not order-related (skipped)",
 };
 
+const JOB_LABEL: Record<string, string> = {
+  poll: "Poll (both exchanges, every few minutes)",
+  nightly: "Nightly catch-up (listings, NSE history, market data)",
+};
+
+/** A job's state: failed, gone quiet (a poll older than 30 minutes, a nightly older than 26 hours), or fine. */
+function jobStatus(j: WorkerJob, now: number): { tone: "good" | "warning" | "critical"; text: string } {
+  if (!j.ok) return { tone: "critical", text: "Failed" };
+  const ageMin = (now - Date.parse(j.finished)) / 60_000;
+  const limit = j.job === "poll" ? 30 : 26 * 60;
+  if (ageMin > limit) return { tone: "warning", text: `Quiet for ${ageMin >= 120 ? `${Math.round(ageMin / 60)} h` : `${Math.round(ageMin)} min`}` };
+  return { tone: "good", text: "OK" };
+}
+
+function WorkerCard({ jobs }: { jobs: WorkerJob[] }) {
+  const now = Date.now();
+  return (
+    <ChartCard title="Scheduled jobs" subtitle="The worker keeps the data current; each row is a job's last run">
+      {jobs.length === 0 ? (
+        <p className="text-xs text-ink-2">
+          The worker has not run against this database yet. Start it with <code className="text-ink">govorders worker</code>; until then the data
+          changes only when someone runs the pipeline by hand.
+        </p>
+      ) : (
+        <table className="w-full table-fixed text-xs">
+          <caption className="sr-only">Last run of each scheduled job</caption>
+          <thead>
+            <tr className="border-b border-line text-left text-ink-2">
+              <th className="w-[22%] py-1.5 font-medium">Job</th>
+              <th className="w-[10%] py-1.5 font-medium">State</th>
+              <th className="w-[14%] py-1.5 font-medium">Last run (IST)</th>
+              <th className="w-[6%] py-1.5 text-right font-medium">Took</th>
+              <th className="w-[8%] py-1.5 text-right font-medium">Runs</th>
+              <th className="py-1.5 pl-4 font-medium">Outcome</th>
+            </tr>
+          </thead>
+          <tbody>
+            {jobs.map((j) => (
+              <tr key={j.job} className="border-b border-line/60 align-top last:border-0">
+                <td className="py-1.5 text-ink">{JOB_LABEL[j.job] ?? j.job}</td>
+                <td className="py-1.5 whitespace-nowrap">
+                  <StatusMark {...jobStatus(j, now)} />
+                </td>
+                <td className="tnum py-1.5 whitespace-nowrap text-ink">{istDateTime(j.finished)}</td>
+                <td className="tnum py-1.5 text-right text-ink">{j.seconds < 90 ? `${Math.round(j.seconds)} s` : `${(j.seconds / 60).toFixed(1)} min`}</td>
+                <td className="tnum py-1.5 text-right text-ink">
+                  {count(j.runs)}
+                  {j.failures ? <span className="text-ink-2"> ({count(j.failures)} failed)</span> : null}
+                </td>
+                <td className="py-1.5 pl-4 text-ink-2">{j.summary}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </ChartCard>
+  );
+}
+
 export function HealthPage() {
   const [st, set] = useSearchState({ days: "45" });
   const days = [14, 45, 120, 400].includes(Number(st.days)) ? Number(st.days) : 45;
   const q = useQuery({ queryKey: ["health", days], queryFn: ({ signal }) => api.dataHealth(days, signal), refetchInterval: 60_000 });
   const h = q.data;
   const cov = h ? [...h.coverage].sort((a, b) => b.day.localeCompare(a.day)) : [];
-  const flagged = cov.filter((r) => dayStatus(r).tone !== "good").length;
+  const holidays = new Set(h?.holidays ?? []);
+  const flagged = cov.filter((r) => dayStatus(r, holidays).tone !== "good").length;
   const review = h ? h.review.orders + h.review.duplicates + h.review.filings : 0;
   const byReason = (h?.review.by_reason as { family: string; label: string; events: number }[] | undefined) ?? [];
 
@@ -160,7 +222,7 @@ export function HealthPage() {
                             <td className="tnum py-1.5 pr-2 text-right text-ink">{count(r.orders)}</td>
                             <td className="tnum py-1.5 pr-2 text-right text-ink">{count(r.events ?? 0)}</td>
                             <td className="whitespace-nowrap py-1.5">
-                              <StatusMark {...dayStatus(r)} />
+                              <StatusMark {...dayStatus(r, holidays)} />
                             </td>
                           </tr>
                         ))}
@@ -197,6 +259,8 @@ export function HealthPage() {
                 </button>
               </ChartCard>
             </div>
+
+            <WorkerCard jobs={h.jobs ?? []} />
 
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
               <ChartCard title="Filings by tier" subtitle="How each captured filing was routed">

@@ -129,3 +129,13 @@ def test_a_label_may_list_the_stages_a_filing_names(session, tmp_path):
     assert rep.confirmed == 1
     assert [k for k, _ in rep.silent_errors] == ["BSE m2 [0] "]
     assert "label one of" in rep.silent_errors[0][1][0]
+
+
+def test_wilson_interval_bounds_a_zero_error_rate():
+    from govorders.evaluate import wilson
+
+    lo, hi = wilson(0, 231)
+    assert lo == 0.0 and 0.0163 < hi < 0.0164  # 0 of 231: the true rate is below 1.6% with 95% confidence
+    lo, hi = wilson(5, 100)
+    assert 0.021 < lo < 0.022 and 0.111 < hi < 0.113
+    assert wilson(0, 0) == (0.0, 0.0)

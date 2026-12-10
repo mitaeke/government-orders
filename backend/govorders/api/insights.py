@@ -315,8 +315,17 @@ def insights_router(db) -> APIRouter:
                                 func.sum(case((Document.ocr_pages.is_not(None), 1), else_=0)))).one()
         reacted = s.execute(select(func.count(), func.sum(case((EventMarket.complete.is_(True), 1), else_=0)),
                                    func.sum(case((EventMarket.mcap_inr.is_not(None), 1), else_=0)))).one()
-        states = [{"key": st.key, "updated_at": st.updated_at} for st in s.scalars(select(IngestState)
-                                                                                  .order_by(IngestState.key))]
+        from govorders.market.load import MISSING_KEY
+
+        missing = s.get(IngestState, MISSING_KEY)
+        per_exchange = [set(v) for v in (missing.value or {}).values()] if missing is not None else []
+        holidays = sorted(set.intersection(*per_exchange)) if per_exchange else []  # no market files anywhere
+        states, jobs = [], []
+        for st in s.scalars(select(IngestState).order_by(IngestState.key)):
+            states.append({"key": st.key, "updated_at": st.updated_at})
+            if st.key.startswith("worker:") and isinstance(st.value, dict):
+                jobs.append({k: st.value.get(k) for k in ("job", "ok", "started", "finished", "seconds", "summary",
+                                                          "runs", "failures", "last_ok")})
         return {
             "coverage": sorted(coverage.values(), key=lambda x: x["day"]),
             "pipeline": {"status": status, "decisions": decisions, "versions": versions},
@@ -329,6 +338,8 @@ def insights_router(db) -> APIRouter:
                        "events_with_mcap": int(reacted[2] or 0), "events_with_market_row": reacted[0] or 0,
                        "complete_reaction": int(reacted[1] or 0)},
             "sources": states,
+            "jobs": jobs,
+            "holidays": holidays,
             "settings": {"govt_threshold_pct": get_settings().govt_threshold_pct,
                          "ocr": get_settings().enable_ocr, "nse_api": get_settings().enable_nse_api},
         }

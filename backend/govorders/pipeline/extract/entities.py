@@ -49,7 +49,7 @@ UNDISCLOSED_RE = re.compile(
 )
 
 GOVT_HINT_RE = re.compile(
-    r"\b(government|govt\.?|ministry|ministries|psu|psus|public\s+sector|maharatna|navratna|miniratna|"
+    r"\b(government|govt\.?|ministry|ministries|psu|psus|public[\s-]+sector|maharatna|navratna|miniratna|"
     r"cpse|cpses|central\s+public|state[\s-]owned|state\s+government|central\s+government|government\s+of\s+india|"
     r"goi|union\s+of\s+india|statutory|municipal|corporation\s+of|nigam|railways?|defence|"
     r"indian\s+army|indian\s+navy|indian\s+air\s+force|armed\s+forces|police|commissionerate|"
@@ -325,6 +325,10 @@ _DESCRIPTOR_RULES = (
     re.compile(r"\b(?:body|entity|organi[sz]ation|agency|institution|undertaking|authority|department|enterprise|"
                r"company)\s+(?:under|of|owned\s+by|controlled\s+by)\s+(?:the\s+|a\s+)?(?:state|central|union|"
                r"government|govt)\b", re.I),  # "Autonomous body under State Government"
+    # "Public-Sector Oil Marketing Company", "State-owned power utility": who owns it, not who it is
+    re.compile(r"^(?:public[\s-]+sector|state[\s-]+owned|government[\s-]+owned|govt\.?[\s-]+owned|central[\s-]+psu|psu|"
+               r"cpse)\s+(?:[A-Za-z&]+[\s-]+){0,3}(?:company|companies|undertaking|enterprise|entity|utility|"
+               r"utilities|corporation|bank|refiner(?:y|ies)|omc)s?$", re.I),
 )
 _LEGAL_ONLY_RE = re.compile(r"^(?:(?:private|public|pvt\.?|limited|ltd\.?|company|co\.?|llp|corporation|corp\.?|"
                             r"incorporated|inc\.?)\s*)+$", re.I)
@@ -478,6 +482,7 @@ _CONNECTOR_TAIL_RE = re.compile(r"^(?:for|at|in|from|of|to)\b", re.I)
 _UNIT_HEAD_RE = re.compile(
     r"^(?:[\w&.\-]+\s+){0,4}(?:division|sub[\s-]?division|office|depot|circle|workshop|shop|section|branch|cell|wing|"
     r"plant|works|unit)$", re.I)
+_OFFICE_OF_RE = re.compile(r"^office\s+of\s+(?:the\s+)?\S", re.I)  # "Office of the PCMM", "Office of the Chief Engineer"
 _QUAL_TAIL_RE = re.compile(r"[\s,;(]*(?:approx(?:imately|\.)?|appx\.?|etc\.?|only)\s*\)?\s*$", re.I)
 
 
@@ -603,8 +608,10 @@ def parse_awarder_cell(cell: str) -> AwarderCell:
         if _KEEP_AFTER_COMMA_RE.match(ptxt):
             head = head + ", " + ptxt
             continue
-        # split off a unit/address only after a complete name ("… Limited, Hyderabad")
-        if _COMPLETE_HEAD_RE.search(head) or _ADDRESS_TAIL_RE.search(", ".join(parts[k:])):
+        # split off a unit/address only after a complete name ("… Limited, Hyderabad"), or after an
+        # office designation whose organisation follows ("Office of the PCMM, East Coast Railway")
+        if (_COMPLETE_HEAD_RE.search(head) or _ADDRESS_TAIL_RE.search(", ".join(parts[k:]))
+                or (k == 1 and _OFFICE_OF_RE.match(head) and not _UNIT_HEAD_RE.match(ptxt))):
             rest = parts[k:]
             break
         head = head + ", " + ptxt
@@ -614,7 +621,8 @@ def parse_awarder_cell(cell: str) -> AwarderCell:
         rest = rest[1:]
     # a unit designation first ("Furnishing Division, Integral Coach Factory Chennai"): the
     # organisation is the next part
-    if rest and _UNIT_HEAD_RE.match(head.strip()) and re.search(r"[A-Z][a-z]+|[A-Z]{2,}", rest[0]) \
+    if rest and (_UNIT_HEAD_RE.match(head.strip()) or _OFFICE_OF_RE.match(head.strip())) \
+            and re.search(r"[A-Z][a-z]+|[A-Z]{2,}", rest[0]) and not _UNIT_HEAD_RE.match(rest[0].strip()) \
             and not _ADDRESS_TAIL_RE.search(rest[0]) and not re.search(r"\d", rest[0]):
         head, rest = rest[0], [head, *rest[1:]]
     head = _QUAL_TAIL_RE.sub("", head).strip()

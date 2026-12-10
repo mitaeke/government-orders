@@ -69,23 +69,34 @@ class Capturer:
         self.progress = progress or (lambda msg: log.info(msg))
 
     # -- BSE ---------------------------------------------------------------------------------
-    def bse_day(self, day: date, *, refresh: bool = False) -> list[dict]:
-        """Return all BSE announcement rows for an IST day (cached in the corpus)."""
+    def bse_day(self, day: date, *, refresh: bool = False, incremental: bool = False) -> list[dict]:
+        """Return all BSE announcement rows for an IST day (cached in the corpus).
+
+        ``incremental`` (for the day still in progress): keep the cached rows and read pages, newest
+        first, only until a page brings nothing new.  The nightly pass lists the whole day again.
+        """
         assert self.bse is not None
         rel = f"bse/ann/{day.isoformat()}.json"
         path = self.corpus.raw_path(rel)
-        if path.exists() and not refresh:
+        cached: dict = {}
+        if path.exists():
             cached = json.loads(path.read_text(encoding="utf-8"))
-            if cached.get("complete") and day < today_ist():
+            if not refresh and cached.get("complete") and day < today_ist():
                 return cached["rows"]
-        rows: dict[str, dict] = {}
+        known = {str(r.get("NEWSID")): r for r in cached.get("rows", [])} if incremental else {}
+        rows: dict[str, dict] = dict(known)
         total = 0
         pages = 0
         for _page_no, page in self.bse.iter_pages(day, day):
             pages += 1
             total = max(total, page.total)
+            new = 0
             for r in page.rows:
-                rows[str(r.get("NEWSID"))] = r
+                key = str(r.get("NEWSID"))
+                new += key not in rows
+                rows[key] = r
+            if known and not new:
+                break
         out = sorted(rows.values(), key=lambda r: r.get("DT_TM") or "", reverse=True)
         complete = len(out) >= total and day < today_ist()
         self.corpus.write_raw(
@@ -106,7 +117,8 @@ class Capturer:
         st = CaptureStats()
         for day in daterange(start, end):
             try:
-                rows = self.bse_day(day, refresh=refresh_today and day >= today_ist())
+                live = day >= today_ist()
+                rows = self.bse_day(day, refresh=refresh_today and live, incremental=live)
             except (FetchError, CircuitOpen) as exc:
                 self.progress(f"BSE {day}: listing failed: {exc}")
                 st.failures += 1

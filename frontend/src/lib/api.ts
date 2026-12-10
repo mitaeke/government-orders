@@ -369,7 +369,21 @@ export interface DataHealth {
   documents: { total: number; errors: number; with_ocr: number };
   market: { days: number; first_day: string | null; last_day: string | null; events_with_mcap: number; events_with_market_row: number; complete_reaction: number };
   sources: { key: string; updated_at: string | null }[];
+  jobs: WorkerJob[];
+  holidays: string[];
   settings: { govt_threshold_pct: number; ocr: boolean; nse_api: boolean };
+}
+
+export interface WorkerJob {
+  job: string;
+  ok: boolean;
+  started: string;
+  finished: string;
+  seconds: number;
+  summary: string;
+  runs: number;
+  failures: number;
+  last_ok: string | null;
 }
 
 async function getJSON<T>(path: string, signal?: AbortSignal): Promise<T> {

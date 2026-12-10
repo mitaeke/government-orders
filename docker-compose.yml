@@ -1,0 +1,70 @@
+# OrderWatch India: Postgres, the API with the dashboard, and the scheduler worker.
+#
+#   cp .env.example .env            # set POSTGRES_PASSWORD and GOVORDERS_ADMIN_TOKEN
+#   docker compose up -d db migrate
+#   docker compose run --rm worker govorders masters fetch
+#   docker compose run --rm worker govorders backfill --from 2024-01-01   # long: see the README
+#   docker compose up -d api worker  # dashboard on http://localhost:8000
+#
+# The worker's healthcheck is disabled: it serves no HTTP; the Data health page shows its last runs.
+
+x-app: &app
+  build: .
+  image: orderwatch-india:latest
+  restart: unless-stopped
+  environment:
+    GOVORDERS_DB_URL: postgresql+psycopg://govorders:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/govorders
+    GOVORDERS_ADMIN_TOKEN: ${GOVORDERS_ADMIN_TOKEN:-}
+    GOVORDERS_GOVT_THRESHOLD_PCT: ${GOVORDERS_GOVT_THRESHOLD_PCT:-24}
+    GOVORDERS_ENABLE_OCR: ${GOVORDERS_ENABLE_OCR:-true}
+    GOVORDERS_ENABLE_NSE_API: ${GOVORDERS_ENABLE_NSE_API:-false}
+  volumes:
+    - corpus:/data/corpus
+    - var:/data/var
+
+services:
+  db:
+    image: postgres:16-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: govorders
+      POSTGRES_USER: govorders
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U govorders -d govorders"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  migrate:
+    <<: *app
+    restart: "no"
+    command: ["govorders", "db", "upgrade"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    command: ["govorders", "serve", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "${API_PORT:-8000}:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    <<: *app
+    command: ["govorders", "worker"]
+    healthcheck:
+      disable: true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:
+  corpus:
+  var:

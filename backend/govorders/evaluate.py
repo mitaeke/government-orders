@@ -44,10 +44,30 @@ class Report:
     def ok(self) -> bool:
         return not self.silent_errors and not self.regressions
 
+    def silent_rate(self) -> tuple[float, float, float, int]:
+        """Silent errors among the labelled orders the pipeline published: rate and 95% Wilson interval."""
+        n = self.confirmed + len(self.silent_errors)
+        k = len(self.silent_errors)
+        lo, hi = wilson(k, n)
+        return (k / n if n else 0.0), lo, hi, n
+
     def summary(self) -> str:
+        rate, lo, hi, n = self.silent_rate()
         return (f"labels={self.labels} confirmed={self.confirmed} silent_errors={len(self.silent_errors)} "
                 f"held={len(self.held)} missing={len(self.missing)} corrections={self.corrections} "
-                f"regressions={len(self.regressions)}")
+                f"regressions={len(self.regressions)} silent_rate={100 * rate:.1f}% "
+                f"(95% CI {100 * lo:.1f}-{100 * hi:.1f}%, n={n})")
+
+
+def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """Wilson score interval for k successes in n trials (0, 0 when n is 0)."""
+    if n == 0:
+        return 0.0, 0.0
+    p = k / n
+    denom = 1 + z * z / n
+    centre = (p + z * z / (2 * n)) / denom
+    half = z * ((p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5) / denom
+    return max(0.0, centre - half), min(1.0, centre + half)
 
 
 def _dec(v) -> Decimal | None:

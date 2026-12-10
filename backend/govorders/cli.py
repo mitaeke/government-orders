@@ -156,6 +156,30 @@ def db_init() -> None:
     typer.echo(f"database ready: {get_engine().url.render_as_string(hide_password=True)}")
 
 
+@db_app.command("upgrade")
+def db_upgrade() -> None:
+    """Bring the configured database to the current schema (Alembic ``upgrade head``)."""
+    from govorders.db.base import get_engine
+    from govorders.db.copy import migrate_to_head
+
+    url = get_settings().database_url
+    migrate_to_head(url)
+    typer.echo(f"schema at head: {get_engine().url.render_as_string(hide_password=True)}")
+
+
+@db_app.command("copy")
+def db_copy(
+    to: str = typer.Option(..., "--to", help="Target SQLAlchemy URL (empty database), e.g. "
+                           "postgresql+psycopg://user:pass@host/govorders"),
+    source: str = typer.Option("", "--from", help="Source URL (default: the configured database)."),
+) -> None:
+    """Copy every table into an empty database (e.g. development SQLite into Postgres)."""
+    from govorders.db.copy import copy_database
+
+    counts = copy_database(source or get_settings().database_url, to, progress=typer.echo)
+    typer.echo(f"copied {sum(counts.values())} rows in {len(counts)} tables")
+
+
 @masters_app.command("fetch")
 def masters_fetch(load: bool = True, verbose: bool = False) -> None:
     """Download BSE and NSE scrip masters into the corpus, then load them."""
@@ -277,6 +301,38 @@ def backfill(
         typer.echo(f"  {k}: {v}")
     if rep.stopped:
         raise typer.Exit(3)
+
+
+@app.command("worker")
+def worker(
+    poll_minutes: int = typer.Option(5, help="Minutes between polls from 07:00 to midnight IST (15 overnight)."),
+    once: str = typer.Option("", help="Run one job now and exit: 'poll' or 'nightly' (for cron-style hosting)."),
+    max_catchup_days: int = typer.Option(14, help="Days the nightly job catches up after downtime."),
+    verbose: bool = False,
+) -> None:
+    """Keep the database current: poll both exchanges, extract, resolve, deduplicate; nightly catch-up."""
+    _setup_logging(verbose)
+    from govorders.db.base import init_db
+    from govorders.worker import Worker, WorkerConfig, single_instance
+
+    s = get_settings()
+    init_db()
+    w = Worker(WorkerConfig(poll_minutes=poll_minutes, max_catchup_days=max_catchup_days), settings=s)
+    if once:
+        if once not in ("poll", "nightly"):
+            raise typer.BadParameter("--once takes 'poll' or 'nightly'")
+        raise typer.Exit(0 if w.run_job(once) else 1)
+    try:
+        with single_instance(s.var_dir / "worker.lock"):
+            sched = w.scheduler()
+            for job in sched.get_jobs():
+                typer.echo(f"scheduled: {job.name} ({job.trigger})")
+            sched.start()
+    except RuntimeError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(2) from exc
+    except (KeyboardInterrupt, SystemExit):
+        typer.echo("worker stopped")
 
 
 # ---------------------------------------------------------------------------------------------

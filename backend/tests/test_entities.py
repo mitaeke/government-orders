@@ -190,3 +190,26 @@ def test_descriptor_problem_flags_sentence_fragments():
     assert descriptor_problem("Leading Renewable EPC Company") is None
     assert descriptor_problem("The Company cannot disclose the name of the Customer on account of confidentiality.") \
         is None
+
+
+# -- m1.7: cells from the 8-11 Nov 2026 backfill ----------------------------------------------------
+@pytest.mark.parametrize("cell,name,unit", [
+    ("Office of the Principal Chief Materials Manager, CENTRAL RAILWAY", "CENTRAL RAILWAY",
+     "Office of the Principal Chief Materials Manager"),  # Ameenji Rubber
+    ("Office of the PCMM , East Coast Railway", "East Coast Railway", "Office of the PCMM"),
+    ("Office of the Executive Engineer, Rural Works Division, Patna", "Office of the Executive Engineer",
+     "Rural Works Division, Patna"),  # a unit follows, not the organisation: no swap
+])
+def test_an_office_designation_gives_way_to_the_organisation_after_it(cell, name, unit):
+    r = parse_awarder_cell(cell)
+    assert (r.name, r.unit) == (name, unit)
+
+
+def test_an_ownership_qualified_role_is_a_descriptor_with_a_government_hint():
+    r = parse_awarder_cell("Public-Sector Oil Marketing Company")  # Time Technoplast
+    assert r.undisclosed and r.name is None
+    assert awarder_hints("Public-Sector Oil Marketing Company").govt
+    for generic in ("Public Sector Bank", "State-owned power utility", "PSU Bank"):
+        assert is_generic_descriptor(generic), generic
+    for named in ("Hindustan Petroleum Corporation Limited", "Public Sector Enterprises Department"):
+        assert not is_generic_descriptor(named), named

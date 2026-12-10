@@ -1,0 +1,253 @@
+# OrderWatch India
+
+Tracks the **orders won by Indian listed companies**, as disclosed on **BSE and NSE**. It reads the
+exchange filings, extracts who gave the order and what it is worth, folds the copies of one order
+(BSE, NSE and their XBRL versions) into a single event, classifies the awarder, and serves a
+dashboard with order-size filters:
+
+- **Government**: central and state governments, PSUs, statutory bodies, and companies in which
+  government entities hold at least 24% (configurable). BIAL, Delhi and Mumbai airports,
+  Vodafone Idea, Hindustan Zinc and IGL are examples. These carry a "Govt-linked x%" badge.
+- **Other private**: domestic private companies.
+- **International**: foreign governments, state-owned companies and private companies.
+- **Mixed / unclassified**: baskets of several awarders, and awarders not identified yet.
+
+It is deterministic: no LLM or other AI service reads the filings. The design rule is
+**never silently wrong**. Every published field carries its evidence (page, snippet) and an
+evidence level. Anything that cannot be corroborated goes to a review queue instead of the totals.
+
+## What is in the box
+
+| Area | What it does |
+|---|---|
+| Capture | **BSE**: a sweep of *all* announcement categories, because order filings are often misfiled under "Others" or "Press Release", plus the attachments of order-relevant filings. **NSE**: the live announcements RSS (PDF and XBRL links) and the daily PR bundle (the full announcement list). Polite: about one request per second per host. |
+| Classification | Order or not (court, tax and GST orders, buy-backs, order-book updates and orders the company *placed* are excluded). Also the stage: LoA, work order, PO, contract, L1, amendment, and so on, with one rule deciding what counts as inflow. |
+| Extraction | Regulation 30 annexures (layout-aware tables, including whitespace-aligned columns), narrative text, amounts in words, XBRL facts, Indian and Western number grouping, 44 foreign currencies, L&T's value bands, JV shares, GST basis. OCR (Tesseract, English and Hindi) for scanned pages. |
+| Awarders | A registry of 759 entities: ministries, railway zones, CPSEs, state utilities, government-linked companies with effective-dated shareholdings and sources, and foreign state-owned companies. Matching uses aliases, acronyms and fuzzy names, with discriminating tokens that keep MSETCL ≠ MSEDCL and NCR ≠ SCR. CIN codes (GOI, SGC) and a rule cascade classify the rest. Government holdings are looked through. Portfolio stakes (LIC, banks, mutual funds) are excluded unless you turn on the toggle. |
+| Deduplication | An explainable rule ladder: same document, same text, XBRL copy, press-release companion, revision. It never merges items from one filing, comparable values that conflict, or unrelated awarders. Each event records which exchange published first and how much later the other followed. |
+| Enrichment | FX (ECB rates and currency pegs), sector and scheme tags (Kavach, Jal Jeevan Mission, RDSS…), states and countries. **Materiality**: value against market cap. **Price reaction**: abnormal return against the Nifty 500 (Nifty SME Emerge for SME stocks) on T0 and T+1, the cumulative T0..T+5, and the volume ratio. |
+| Dashboard | Overview, Government, International, Other private and Mixed sections. Companies, Awarders (ownership and sources), Materiality & reaction (scatter plot, event study), Review queue, Data health. Every chart has a table view; dark mode; CSV and Excel export. |
+| Operations | A resumable backfill command, a scheduler worker, Docker Compose with Postgres, Alembic migrations, and an evaluation harness. |
+
+## Accuracy
+
+`govorders eval` checks the database against hand-audited orders. It fails on any **silent error**
+(an order published with a wrong value, awarder or stage) and on any regression. The current
+results and method are in [docs/EVALUATION.md](docs/EVALUATION.md).
+
+How the "never silently wrong" rule works:
+
+- **Evidence levels.** E1 is a heuristic. E2 is a narrative pattern. E3 is a labelled annexure
+  field. E4 is a labelled field corroborated by an *independent* source: the amount in words,
+  XBRL, or the headline. Identical BSE and NSE PDFs count as one source.
+- **Auto-acceptance.** An order is accepted only when all of these hold:
+  - its value is at E3 or above, or is explicitly undisclosed;
+  - its awarder is at E3 or above, or the awarder's class is, when the name is undisclosed;
+  - nothing conflicts;
+  - the sanity checks pass (at least ₹1 lakh, at most 3× the company's market cap).
+- **Review queue.** Everything else waits there, with its reasons. A reviewer's fix is stored as
+  an override that survives reprocessing.
+- **XBRL never overrides.** It is typed by hand, so it can corroborate or contradict a value but
+  never replace one. A mismatch goes to review, with likely unit slips (lakh against crore)
+  named.
+
+## Quick start (one machine, SQLite)
+
+Requirements: Python 3.13 with [uv](https://docs.astral.sh/uv/), Node 22, and `tesseract-ocr`
+with `tesseract-ocr-hin` (optional: without OCR, scanned filings go to review).
+
+```bash
+cd backend && uv sync
+```
+
+```bash
+uv run govorders masters fetch
+```
+
+```bash
+uv run govorders backfill --from 2026-11-01
+```
+
+```bash
+cd ../frontend && npm ci && npm run build
+```
+
+```bash
+cd ../backend && uv run govorders serve
+```
+
+The dashboard is then on http://127.0.0.1:8000. For frontend development, run `npm run dev`
+in `frontend/`; it proxies `/api` to port 8000. To keep the data current, leave
+`uv run govorders worker` running (see [Keeping it current](#keeping-it-current)).
+
+## Production (Docker Compose, Postgres)
+
+```bash
+cp .env.example .env
+```
+
+Set `POSTGRES_PASSWORD` and `GOVORDERS_ADMIN_TOKEN` in `.env`, then:
+
+```bash
+docker compose up -d db migrate
+```
+
+```bash
+docker compose run --rm worker govorders masters fetch
+```
+
+```bash
+docker compose run --rm worker govorders backfill --from 2024-01-01
+```
+
+```bash
+docker compose up -d api worker
+```
+
+- One image holds the API, the built dashboard, the worker and Tesseract.
+- `migrate` runs `govorders db upgrade` (Alembic) before the API and the worker start.
+- Filings are kept in the `corpus` volume. Postgres data is kept in `pgdata`.
+- Base images are build arguments (`PYTHON_IMAGE`, `NODE_IMAGE`), so you can use a mirror.
+
+To move a database you built on SQLite into Postgres, run this once against the empty target:
+
+```bash
+uv run govorders db copy --to postgresql+psycopg://govorders:PASSWORD@HOST/govorders
+```
+
+It creates the schema when the target is empty, copies every table and resets the sequences.
+
+## The historical backfill
+
+`govorders backfill --from 2024-01-01` walks the range oldest first, in chunks of 7 days. For each
+chunk it does three things:
+
+- captures the BSE listing of every day, and the NSE PR bundle and market files of every weekday;
+- ingests and loads them;
+- extracts the new filings.
+
+After each chunk it saves a cursor, so an interrupted run picks up where it stopped. A day whose
+BSE listing failed stops the walk, so a gap can't pass unnoticed; re-run the command to retry.
+When the walk ends, awarders are resolved and orders deduplicated once.
+
+**Disk and time.** Measured on the November 2026 corpus:
+
+- **Attachments.** Order and hint filings need about 11 MB a day. The "generic" tier (other
+  Regulation 30 filings, where misfiled orders hide) adds about 100 MB a day.
+- **Why keep the generic tier.** It is 92% of the disk but found 5 of 233 accepted orders,
+  including the most material one (TruAlt Bioenergy's ₹3,382 Cr ethanol allocation, filed as a
+  "Company Update").
+- **Full range estimate.** From 2024-01-01, roughly **120 GB and 3–4 days** with every tier.
+  With `--tiers order,hint`, about **12 GB and under a day**.
+- **Limits.** `--max-gb` caps the corpus and `--min-free-gb` protects the disk. Both stop the walk
+  cleanly, and the next run continues.
+
+**Coverage caveats.**
+
+- NSE's daily bundles carry subjects but no documents. NSE PDFs and XBRL exist only from when the
+  live RSS capture starts, so history relies on the BSE copy.
+- Order disclosures before July 2025 are less uniform and more often misfiled, and there is no
+  XBRL copy to corroborate them. Expect a larger review share for 2024 and early 2025.
+
+## Keeping it current
+
+`govorders worker` runs two jobs on India time:
+
+- **Poll.** Every 5 minutes from 07:00 to midnight, every 15 minutes overnight. It reads the NSE
+  RSS and today's BSE filings (incrementally: newest pages until nothing is new), then ingests and
+  extracts. When new orders appear, it resolves them and deduplicates.
+- **Nightly catch-up** (02:10). It refreshes the company masters. Then it backfills from the saved
+  cursor to yesterday: complete BSE listings, NSE history, prices and market caps. Price-reaction
+  windows fill in as the days pass.
+
+Each run's outcome appears on the **Data health** page. If the worker was down for more than 14
+days, the nightly job catches up only that far and logs the `govorders backfill` command that
+closes the gap.
+
+## Configuration
+
+All settings are environment variables prefixed `GOVORDERS_` (or a `.env` file in `backend/`):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DB_URL` | SQLite in `var/` | SQLAlchemy URL, e.g. `postgresql+psycopg://…` (install the `postgres` extra) |
+| `CORPUS_DIR`, `VAR_DIR` | `corpus/`, `var/` | Captured filings; runtime files |
+| `GOVT_THRESHOLD_PCT` | 24 | Government holding at or above which an awarder counts as government-linked. The dashboard can change it per view. |
+| `ADMIN_TOKEN` | none | Required for review-queue writes. Reads need no token. |
+| `ENABLE_OCR`, `TESSERACT_CMD` | true, `tesseract` | OCR of scanned pages |
+| `ENABLE_BSE`, `ENABLE_NSE` | true | Sources. BSE-only operation is supported. |
+| `ENABLE_NSE_API` | false | The NSE JSON API. It is blocked from many cloud IPs; enable it only where NSE answers. |
+| `MIN_INTERVAL_S` | 1.0 | Minimum seconds between requests to one host |
+
+## Command reference
+
+| Command | Purpose |
+|---|---|
+| `govorders backfill --from D [--to D]` | Resumable historical capture → ingest → extract, then resolve and dedup |
+| `govorders worker [--once poll\|nightly]` | Scheduler, or a single job (for cron-style hosting) |
+| `govorders capture bse\|nse-rss\|nse-pr\|all\|watch` | Capture only |
+| `govorders ingest` · `extract` · `resolve` · `dedup` · `enrich` | Individual pipeline stages. Each is idempotent; `extract --reprocess` re-reads filings. |
+| `govorders masters fetch\|load` | BSE and NSE company masters |
+| `govorders registry check\|load` | Validate the awarder registry (`backend/govorders/data/awarders/*.yaml`) or load it |
+| `govorders market fetch\|load` | Prices, index levels and market caps |
+| `govorders db init\|upgrade\|copy` | Create the schema (development), migrate it (Alembic), or copy between databases |
+| `govorders eval` | Check against the audited labels (`backend/eval/labels/`) |
+| `govorders serve` | The API and the built dashboard |
+
+## Development
+
+```bash
+cd backend && uv run ruff check govorders tests && uv run pytest
+```
+
+```bash
+cd frontend && npm run build && npm run smoke
+```
+
+`npm run smoke` drives every page in both themes with Playwright against a running server.
+
+`GOVORDERS_TEST_PG_URL=postgresql+psycopg://…/empty_db uv run pytest tests/test_migrations.py`
+also checks the migrations against Postgres.
+
+Repository layout:
+
+- `backend/govorders/sources`: exchange clients
+- `capture`: the raw corpus
+- `ingest`: filings into the database
+- `pipeline/classify`: order or not, and the stage
+- `pipeline/extract`: amounts, labels, entities, layout
+- `pipeline/resolve`: registry, matcher, ownership
+- `pipeline/dedup`: the rule ladder
+- `enrich`: FX, tags, market data
+- `review`: the queue and overrides
+- `api`: the FastAPI app
+- `frontend/`: React, TanStack and ECharts
+
+## Data sources and terms
+
+- **BSE and NSE.** Announcements, attachments, bhavcopies, PR bundles and scrip masters come from
+  the exchanges' public websites and archives. That data belongs to the exchanges and is subject
+  to their terms of use. This project fetches politely, at about one request per second, with no
+  browser automation and no TLS impersonation. It is meant for research and personal use. For
+  commercial use or redistribution, license the exchanges' data feeds.
+- **Exchange rates.** [Frankfurter](https://frankfurter.dev/), which publishes ECB reference
+  rates, plus the published currency pegs for AED, SAR, QAR, OMR and BHD.
+- **Registry facts.** Each shareholding in the registry cites its source and has an effective
+  date. Entries not yet checked against a source are marked unverified and shown that way.
+
+**Coverage is limited to what companies disclose.** Only material orders outside the normal
+course of business have to be disclosed, though many companies disclose others too. Totals are
+"disclosed orders", never a company's full order intake.
+
+## Roadmap ideas
+
+- **Order lifecycle:** L1 → LoA → contract → amendment as one thread; matching monthly roll-ups
+  to individual orders; linking JV partners across listed companies.
+- **Alerts:** watchlists and digests by email, Telegram or webhook, with saved filters.
+- **Order-book analytics:** book-to-bill, revenue visibility, dependence on government customers.
+- **Government capex view:** awards by ministry or PSU against Budget capex; seasonality.
+- **Cross-links:** to CPPP and GeM tenders; funding tags (World Bank, ADB, JICA, EXIM lines of
+  credit).
+- **Holdings and revenue:** automatic refresh of government holdings from shareholding-pattern
+  XBRL; revenue-based materiality from results XBRL.
+- **Compliance insights:** which exchange files first, single-exchange filers, late XBRL.

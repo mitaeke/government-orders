@@ -298,7 +298,9 @@ class OrderEvent(ValueColumns, ClassColumns, TimestampMixin, Base):
     company_id: Mapped[int | None] = mapped_column(ForeignKey("companies.id"), index=True)
     company_name: Mapped[str] = mapped_column(String(300))
     awarder_id: Mapped[int | None] = mapped_column(ForeignKey("awarders.id"), index=True)
-    primary_item_id: Mapped[int | None] = mapped_column(ForeignKey("order_items.id", ondelete="SET NULL"))
+    # order_items.event_id points back here: this key is added after both tables exist (use_alter)
+    primary_item_id: Mapped[int | None] = mapped_column(
+        ForeignKey("order_items.id", ondelete="SET NULL", use_alter=True, name="fk_order_events_primary_item"))
     first_disseminated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, index=True)
     ist_date: Mapped[date] = mapped_column(Date, index=True)
     fy: Mapped[str] = mapped_column(String(8), index=True)  # "FY27" = Apr 2026 – Mar 2027
