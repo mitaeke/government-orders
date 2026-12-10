@@ -1,8 +1,10 @@
 import pytest
 
 from govorders.pipeline.extract.entities import (
+    RECIPIENT_RE,
     awarder_hints,
     clean_cin,
+    clean_entity,
     descriptor_problem,
     find_awarders,
     find_end_client,
@@ -213,3 +215,28 @@ def test_an_ownership_qualified_role_is_a_descriptor_with_a_government_hint():
         assert is_generic_descriptor(generic), generic
     for named in ("Hindustan Petroleum Corporation Limited", "Public Sector Enterprises Department"):
         assert not is_generic_descriptor(named), named
+
+
+@pytest.mark.parametrize("text,recipient", [
+    # GPT Infraprojects: a lowercase "and" inside the subsidiary's name
+    ("We are pleased to inform you that Alcon Builders and Engineers Private Limited, wholly owned subsidiary of "
+     "GPT Infraprojects Limited (GPTINFRA) has been declared L1", "Alcon Builders and Engineers Private Limited"),
+    ("intimation for Alcon Builders & Engineers Private Limited, Wholly Owned Subsidiary of GPT Infraprojects",
+     "Alcon Builders & Engineers Private Limited"),
+    # Fine Organic: a bracketed tag inside the name
+    ("each issued by Fine Organic Industries (SEZ) Private Limited, Wholly Owned Subsidiary of the Company",
+     "Fine Organic Industries (SEZ) Private Limited"),
+    ("The steel business undertaking of Bhushan Power and Steel Limited (BPSL), a subsidiary of the Company",
+     "Bhushan Power and Steel Limited"),
+    ("Kinam Engineering Industries Private Limited, a wholly owned subsidiary of the Company, has received",
+     "Kinam Engineering Industries Private Limited"),
+])
+def test_a_subsidiary_recipient_keeps_its_whole_name(text, recipient):
+    m = RECIPIENT_RE.search(text)
+    assert m and clean_entity(m.group("ent")) == recipient
+
+
+def test_a_recipient_does_not_run_back_into_the_sentence():
+    m = RECIPIENT_RE.search("we wish to inform you that ABOR Projects LLP, a joint venture (JV) entity formed between "
+                            "Oriental Rail Infrastructure Limited and A B Composites Private Limited has received")
+    assert m and m.group("ent") == "ABOR Projects LLP"

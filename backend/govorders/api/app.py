@@ -430,7 +430,7 @@ def _by_scheme(s: Session, f: OrderFilters) -> list[dict]:
     stmt = f.apply(select(EventTag.value, func.count(), func.coalesce(func.sum(case((point, E.value_inr_sort),
                                                                                     else_=0)), 0))
                    .select_from(E).join(EventTag, and_(EventTag.event_id == E.id, EventTag.kind == "scheme")))
-    rows = s.execute(stmt.group_by(EventTag.value).order_by(func.count().desc())).all()
+    rows = s.execute(stmt.group_by(EventTag.value).order_by(func.count().desc(), EventTag.value)).all()
     return [{"scheme": k, "events": n, "disclosed_cr": _cr(int(v or 0))} for k, n, v in rows]
 
 
@@ -496,7 +496,8 @@ def stats_summary(s: Session, f: OrderFilters, *, bucket: str | None = None) -> 
     bucket = bucket or _auto_bucket(s, f)
     period = _period_expr(bucket, s.get_bind().dialect.name)
     series = [rowdict(r) for r in s.execute(
-        f.apply(select(period.label("period"), sec.label("section"), *agg())).group_by(period, sec).order_by(period))]
+        f.apply(select(period.label("period"), sec.label("section"), *agg())).group_by(period, sec)
+        .order_by(period, sec))]
     # events awaiting review under the same filters (the dashboard says how many are held back)
     review_events = None
     if f.review == "accepted":
@@ -509,7 +510,8 @@ def stats_summary(s: Session, f: OrderFilters, *, bucket: str | None = None) -> 
             stmt = stmt.where(where)
         group = [col] + ([key] if key is not None else [])
         stmt = stmt.group_by(*group).order_by(
-            func.coalesce(func.sum(case((point, E.value_inr_sort), else_=0)), 0).desc(), func.count().desc()).limit(n)
+            func.coalesce(func.sum(case((point, E.value_inr_sort), else_=0)), 0).desc(), func.count().desc(),
+            *group).limit(n)
         return [rowdict(r) for r in s.execute(stmt)]
 
     # size facets: counted under every filter except the size filter itself, so the chips and the

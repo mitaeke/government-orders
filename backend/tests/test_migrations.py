@@ -92,3 +92,81 @@ def test_copy_moves_every_row_and_closes_the_event_item_cycle(tmp_path):
         assert ev.primary_item_id == s.scalar(select(OrderItem.id))
     with pytest.raises(RuntimeError, match="empty database"):
         copy_database(src, dst, progress=lambda _m: None)
+
+
+def test_copy_restores_references_a_table_makes_to_itself(tmp_path):
+    """An awarder's parent can sit later in the table (Postgres rejects that row by row)."""
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+
+    from govorders.db.base import get_engine, init_db
+    from govorders.db.copy import copy_database, deferred_columns
+    from govorders.db.models import Awarder
+
+    assert deferred_columns() == {"awarders": ["parent_id"], "order_events": ["primary_item_id"]}
+    src = f"sqlite:///{tmp_path / 'src.db'}"
+    eng = get_engine(src)
+    init_db(eng)
+    with Session(eng) as s:
+        child = Awarder(key="nr-zone", name="Northern Railway", kind="department", ownership="GOVERNMENT")
+        s.add(child)
+        s.flush()
+        parent = Awarder(key="mor", name="Ministry of Railways", kind="ministry", ownership="GOVERNMENT")
+        s.add(parent)
+        s.flush()
+        child.parent_id = parent.id  # the child's id is lower than its parent's
+        s.commit()
+    dst = f"sqlite:///{tmp_path / 'dst.db'}"
+    copy_database(src, dst, progress=lambda _m: None)
+    with Session(get_engine(dst)) as s:
+        got = {a.key: a for a in s.scalars(select(Awarder))}
+        assert got["nr-zone"].parent_id == got["mor"].id
+
+
+def test_free_text_longer_than_its_column_is_cut_not_refused(tmp_path):
+    """A 2,786-character "awarder name" (a held extraction) must not fail the write on Postgres."""
+    from datetime import date
+
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+
+    from govorders.db.base import get_engine, init_db
+    from govorders.db.models import Announcement, OrderItem
+
+    eng = get_engine(f"sqlite:///{tmp_path / 'c.db'}")
+    init_db(eng)
+    with Session(eng) as s:
+        a = Announcement(exchange="BSE", source="bse_api", exch_id="9", company_name="Alpha Ltd", subject="x",
+                         ist_date=date(2026, 12, 1), tier="generic", subcategory="D" * 191)
+        s.add(a)
+        s.flush()
+        s.add(OrderItem(announcement_id=a.id, item_index=0, awarder_name="w " * 1400, needs_review=True))
+        s.commit()
+    with Session(eng) as s:
+        it = s.scalar(select(OrderItem))
+        assert len(it.awarder_name) == 300 and it.awarder_name.endswith("…")
+        assert len(s.scalar(select(Announcement.subcategory))) == 191  # fits the widened column
+
+
+def test_a_missing_json_value_is_sql_null_everywhere(tmp_path):
+    """IS NULL on a JSON column means the same on SQLite and Postgres, and survives a copy."""
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+
+    from govorders.db.base import get_engine, init_db
+    from govorders.db.copy import copy_database
+    from govorders.db.models import Document
+
+    src = f"sqlite:///{tmp_path / 's.db'}"
+    eng = get_engine(src)
+    init_db(eng)
+    with Session(eng) as s:
+        s.add_all([Document(sha256="a" * 64, ext="pdf", size=1, path="a", ocr_pages=None),
+                   Document(sha256="b" * 64, ext="pdf", size=1, path="b", ocr_pages=[2]),
+                   Document(sha256="c" * 64, ext="pdf", size=1, path="c")])
+        s.commit()
+    dst = f"sqlite:///{tmp_path / 'd.db'}"
+    copy_database(src, dst, progress=lambda _m: None)
+    for url in (src, dst):
+        with Session(get_engine(url)) as s:
+            assert s.scalars(select(Document.path).where(Document.ocr_pages.is_not(None))).all() == ["b"], url

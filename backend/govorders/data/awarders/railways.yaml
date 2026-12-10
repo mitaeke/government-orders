@@ -72,7 +72,7 @@ entries:
   - {key: pmrcl, name: Patna Metro Rail Corporation Limited, kind: govt_jv, parent: mohua, state: Bihar, sector: Metro & Regional Rail, verified: true, aliases: [PMRCL]}
   - {key: bhubaneswarmetro, name: Bhubaneswar Metro Rail Corporation Limited, kind: spse, parent: gov-odisha, state: Odisha, sector: Metro & Regional Rail, verified: true}
   - {key: rmrc, name: Rajasthan Metro Rail Corporation Limited, kind: spse, parent: gov-rajasthan, state: Rajasthan, sector: Metro & Regional Rail, verified: true, aliases: [RMRC, Jaipur Metro Rail Corporation]}
-  - {key: nmrc, name: Noida Metro Rail Corporation, kind: spse, parent: gov-uttar-pradesh, state: Uttar Pradesh, sector: Metro & Regional Rail, verified: true, aliases: [NMRC]}
+  - {key: nmrc, name: Noida Metro Rail Corporation, kind: spse, parent: gov-uttar-pradesh, state: Uttar Pradesh, sector: Metro & Regional Rail, verified: true, aliases: [NMRC, Noida Metro]}
   - {key: hmrtc, name: Haryana Mass Rapid Transport Corporation Limited, kind: spse, parent: gov-haryana, state: Haryana, sector: Metro & Regional Rail, verified: true, aliases: [HMRTC]}
   - {key: gmrl, name: Gurugram Metro Rail Limited, kind: spse, parent: hmrtc, state: Haryana, sector: Metro & Regional Rail, aliases: [GMRL]}
   - {key: hmrl, name: Hyderabad Metro Rail Limited, kind: spse, parent: gov-telangana, state: Telangana, sector: Metro & Regional Rail, verified: true, aliases: [HMRL]}

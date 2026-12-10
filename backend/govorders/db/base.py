@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, Engine, create_engine, event
+from sqlalchemy import DateTime, Engine, String, create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.types import TypeDecorator
 
@@ -32,6 +32,21 @@ class UTCDateTime(TypeDecorator):
         if value is None:
             return None
         return value.replace(tzinfo=UTC)
+
+
+class ClippedString(TypeDecorator):
+    """VARCHAR(n) for free text taken from filings: a longer value is cut to n characters, ending in
+    "…", rather than failing. Postgres enforces the length and SQLite does not, so without this a
+    run that works on one database could fail on the other."""
+
+    impl = String
+    cache_ok = True
+
+    def process_bind_param(self, value: str | None, dialect) -> str | None:
+        n = self.impl.length
+        if value is not None and n and len(value) > n:
+            return value[: n - 1] + "…"
+        return value
 
 
 def make_engine(url: str, *, echo: bool = False) -> Engine:

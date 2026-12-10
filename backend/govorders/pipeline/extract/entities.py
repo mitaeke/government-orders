@@ -691,8 +691,12 @@ def descriptor_problem(desc: str | None) -> str | None:
     return None
 
 
+# a word of a subsidiary's name: capitalised, a lowercase "and" or "&" between capitalised words
+# ("Alcon Builders and Engineers"), or a short bracketed tag inside it ("Fine Organic Industries (SEZ)")
+_RECIPIENT_WORD = r"(?:[A-Z][\w&.\-]*|&|and|\([A-Z][\w&.\-]*\))"
 RECIPIENT_RE = re.compile(
-    r"(?P<ent>(?-i:(?:[A-Z][\w&.\-]*\s+){1,10})(?:Limited|Ltd\.?|Private\s+Limited|Pvt\.?\s+Ltd\.?|LLP|Inc\.?|LLC|GmbH|"
+    r"(?P<ent>(?-i:[A-Z][\w&.\-]*\s+(?:" + _RECIPIENT_WORD + r"\s+){0,9})"
+    r"(?:Limited|Ltd\.?|Private\s+Limited|Pvt\.?\s+Ltd\.?|LLP|Inc\.?|LLC|GmbH|"
     r"B\.?V\.?|S\.?A\.?|Pte\.?\s+Ltd\.?|FZE|FZCO|W\.?L\.?L\.?|JV|Consortium))\s*,?\s*(?:\(\s*[\"']?\w+[\"']?\s*\)\s*,?\s*)?"
     r"(?:a\s+|an\s+|the\s+)?(?:wholly[\s-]owned\s+|step[\s-]down\s+|material\s+|indian\s+|overseas\s+|foreign\s+)*"
     r"(?:subsidiary|joint\s+venture|jv|associate|arm|unit)\b",

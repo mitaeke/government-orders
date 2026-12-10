@@ -173,7 +173,7 @@ def insights_router(db) -> APIRouter:
             grp = [name]
         total = s.scalar(select(func.count()).select_from(base.group_by(*grp).subquery())) or 0
         rows = [dict(x._mapping) for x in s.execute(base.group_by(*grp).order_by(_point_sum().desc(),
-                                                                                 func.count().desc())
+                                                                                 func.count().desc(), *grp)
                                                      .limit(limit).offset(offset))]
         for x in rows:
             x["disclosed_cr"] = _cr(int(x.pop("disclosed_inr") or 0))
@@ -225,7 +225,7 @@ def insights_router(db) -> APIRouter:
         rows = s.execute(f.apply(select(E.key, E.company_name, E.ist_date, E.value_inr_sort, E.value_basis,
                                         E.materiality_pct, sec.label("section"), M.t0, M.ar_t0, M.car_0_5,
                                         M.vol_ratio, M.complete, M.path, M.mcap_inr, M.flags)
-                                 .select_from(E).join(M, M.event_id == E.id))).all()
+                                 .select_from(E).join(M, M.event_id == E.id)).order_by(E.ist_date, E.key)).all()
         points = []
         paths: dict[str, list[list]] = defaultdict(list)
         for x in rows:

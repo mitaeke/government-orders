@@ -29,7 +29,11 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from govorders.db.base import Base, UTCDateTime
+from govorders.db.base import Base, ClippedString, UTCDateTime
+
+# None is stored as SQL NULL, never as JSON null, on every database: SQL filters such as IS NULL then
+# mean the same on SQLite and Postgres (and a copy between them keeps the distinction)
+JsonValue = JSON(none_as_null=True)
 
 
 class TimestampMixin:
@@ -44,7 +48,7 @@ class Company(TimestampMixin, Base):
     __tablename__ = "companies"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String(300))
+    name: Mapped[str] = mapped_column(ClippedString(300))
     bse_scrip: Mapped[int | None] = mapped_column(Integer, unique=True, index=True)
     bse_symbol: Mapped[str | None] = mapped_column(String(40))
     nse_symbol: Mapped[str | None] = mapped_column(String(40), unique=True, index=True)
@@ -88,10 +92,10 @@ class Document(TimestampMixin, Base):
     path: Mapped[str] = mapped_column(String(300))  # relative to the corpus root
     n_pages: Mapped[int | None] = mapped_column(Integer)
     quality: Mapped[float | None] = mapped_column(Float)
-    ocr_pages: Mapped[list | None] = mapped_column(JSON)
+    ocr_pages: Mapped[list | None] = mapped_column(JsonValue)
     text_hash: Mapped[str | None] = mapped_column(String(64), index=True)  # normalised body text
     body_text: Mapped[str | None] = mapped_column(Text)  # normalised body (addressee/letterhead removed)
-    warnings: Mapped[list | None] = mapped_column(JSON)
+    warnings: Mapped[list | None] = mapped_column(JsonValue)
     error: Mapped[str | None] = mapped_column(Text)
     version: Mapped[str | None] = mapped_column(String(40))
 
@@ -108,12 +112,12 @@ class Announcement(TimestampMixin, Base):
     source: Mapped[str] = mapped_column(String(16))  # bse_api | bse_rss | nse_rss | nse_pr | nse_api
     exch_id: Mapped[str] = mapped_column(String(160))
     company_id: Mapped[int | None] = mapped_column(ForeignKey("companies.id"), index=True)
-    company_name: Mapped[str] = mapped_column(String(300))  # as filed
+    company_name: Mapped[str] = mapped_column(ClippedString(300))  # as filed
     scrip: Mapped[str | None] = mapped_column(String(40))  # BSE scrip code / NSE symbol as filed
     subject: Mapped[str] = mapped_column(Text, default="")
     headline: Mapped[str] = mapped_column(Text, default="")
-    category: Mapped[str | None] = mapped_column(String(120))
-    subcategory: Mapped[str | None] = mapped_column(String(160))
+    category: Mapped[str | None] = mapped_column(ClippedString(300))
+    subcategory: Mapped[str | None] = mapped_column(ClippedString(300))  # BSE names run to 191 characters
     disseminated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, index=True)
     submitted_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     ist_date: Mapped[date] = mapped_column(Date, index=True)
@@ -122,7 +126,7 @@ class Announcement(TimestampMixin, Base):
     is_xbrl: Mapped[bool] = mapped_column(Boolean, default=False)
     tier: Mapped[str] = mapped_column(String(12), index=True)  # triage tier
     document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id"), index=True)
-    raw: Mapped[dict | None] = mapped_column(JSON)
+    raw: Mapped[dict | None] = mapped_column(JsonValue)
 
     # pipeline result for the filing as a whole
     status: Mapped[str] = mapped_column(String(16), default="new", index=True)  # new|processed|skipped|error
@@ -130,7 +134,7 @@ class Announcement(TimestampMixin, Base):
     decision_kind: Mapped[str | None] = mapped_column(String(60))
     stage: Mapped[str | None] = mapped_column(String(24))
     direction: Mapped[str | None] = mapped_column(String(16))
-    decision_reasons: Mapped[list | None] = mapped_column(JSON)
+    decision_reasons: Mapped[list | None] = mapped_column(JsonValue)
     pipeline_version: Mapped[str | None] = mapped_column(String(40))
     error: Mapped[str | None] = mapped_column(Text)
 
@@ -225,10 +229,10 @@ class ValueColumns:
 
 
 class ClassColumns:
-    awarder_name: Mapped[str | None] = mapped_column(String(300))
-    awarder_unit: Mapped[str | None] = mapped_column(String(300))
+    awarder_name: Mapped[str | None] = mapped_column(ClippedString(300))
+    awarder_unit: Mapped[str | None] = mapped_column(ClippedString(300))
     awarder_undisclosed: Mapped[bool] = mapped_column(Boolean, default=False)
-    awarder_descriptor: Mapped[str | None] = mapped_column(String(300))
+    awarder_descriptor: Mapped[str | None] = mapped_column(ClippedString(300))
     awarder_level: Mapped[int | None] = mapped_column(Integer)
     domicile: Mapped[str | None] = mapped_column(String(16))  # DOMESTIC | INTERNATIONAL | UNKNOWN
     ownership: Mapped[str | None] = mapped_column(String(16))  # GOVERNMENT | GOVT_LINKED | PRIVATE | UNKNOWN
@@ -239,7 +243,7 @@ class ClassColumns:
     class_confidence: Mapped[str | None] = mapped_column(String(8))  # high | medium | low
     state: Mapped[str | None] = mapped_column(String(60))
     country: Mapped[str | None] = mapped_column(String(60))
-    end_client: Mapped[str | None] = mapped_column(String(300))
+    end_client: Mapped[str | None] = mapped_column(ClippedString(300))
     end_client_ownership: Mapped[str | None] = mapped_column(String(16))
     stage: Mapped[str | None] = mapped_column(String(24))
     counts_as_inflow: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -250,7 +254,7 @@ class ClassColumns:
     related_party: Mapped[bool | None] = mapped_column(Boolean)
     promoter_interest: Mapped[bool | None] = mapped_column(Boolean)
     needs_review: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
-    review_reasons: Mapped[list | None] = mapped_column(JSON)
+    review_reasons: Mapped[list | None] = mapped_column(JsonValue)
 
 
 class OrderItem(ValueColumns, ClassColumns, Base):
@@ -263,18 +267,18 @@ class OrderItem(ValueColumns, ClassColumns, Base):
     company_id: Mapped[int | None] = mapped_column(ForeignKey("companies.id"), index=True)
     awarder_id: Mapped[int | None] = mapped_column(ForeignKey("awarders.id"), index=True)
     awarder_raw: Mapped[str | None] = mapped_column(Text)
-    awarder_match: Mapped[dict | None] = mapped_column(JSON)  # {method, score, alias}
-    awarder_hints: Mapped[dict | None] = mapped_column(JSON)
-    recipient: Mapped[str | None] = mapped_column(String(300))
+    awarder_match: Mapped[dict | None] = mapped_column(JsonValue)  # {method, score, alias}
+    awarder_hints: Mapped[dict | None] = mapped_column(JsonValue)
+    recipient: Mapped[str | None] = mapped_column(ClippedString(300))
     share_pct: Mapped[float | None] = mapped_column(Float)
     terms: Mapped[str | None] = mapped_column(Text)
     order_date: Mapped[date | None] = mapped_column(Date)
-    refs: Mapped[list | None] = mapped_column(JSON)
+    refs: Mapped[list | None] = mapped_column(JsonValue)
     counterparty_cin: Mapped[str | None] = mapped_column(String(25))
-    stated_country: Mapped[str | None] = mapped_column(String(60))  # counterparty country as the filing states it
+    stated_country: Mapped[str | None] = mapped_column(ClippedString(60))  # as the filing states it
     xbrl_amount: Mapped[str | None] = mapped_column(String(40))
-    evidence: Mapped[dict | None] = mapped_column(JSON)
-    levels: Mapped[dict | None] = mapped_column(JSON)
+    evidence: Mapped[dict | None] = mapped_column(JsonValue)
+    levels: Mapped[dict | None] = mapped_column(JsonValue)
     direction: Mapped[str | None] = mapped_column(String(16))
     is_xbrl: Mapped[bool] = mapped_column(Boolean, default=False)
     event_id: Mapped[int | None] = mapped_column(ForeignKey("order_events.id", ondelete="SET NULL"), index=True)
@@ -296,7 +300,7 @@ class OrderEvent(ValueColumns, ClassColumns, TimestampMixin, Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     key: Mapped[str] = mapped_column(String(64), unique=True)  # stable id: hash of the earliest member
     company_id: Mapped[int | None] = mapped_column(ForeignKey("companies.id"), index=True)
-    company_name: Mapped[str] = mapped_column(String(300))
+    company_name: Mapped[str] = mapped_column(ClippedString(300))
     awarder_id: Mapped[int | None] = mapped_column(ForeignKey("awarders.id"), index=True)
     # order_items.event_id points back here: this key is added after both tables exist (use_alter)
     primary_item_id: Mapped[int | None] = mapped_column(
@@ -318,7 +322,7 @@ class OrderEvent(ValueColumns, ClassColumns, TimestampMixin, Base):
     materiality_pct: Mapped[float | None] = mapped_column(Float)  # value / market cap
     sector: Mapped[str | None] = mapped_column(String(60))
     # where the shown fields came from, NSE history listings, possible-duplicate flags
-    provenance: Mapped[dict | None] = mapped_column(JSON)
+    provenance: Mapped[dict | None] = mapped_column(JsonValue)
 
     members: Mapped[list[OrderEventMember]] = relationship(back_populates="event", cascade="all, delete-orphan")
     company: Mapped[Company | None] = relationship()
@@ -334,7 +338,7 @@ class OrderEventMember(Base):
     item_id: Mapped[int] = mapped_column(ForeignKey("order_items.id", ondelete="CASCADE"), index=True)
     role: Mapped[str] = mapped_column(String(16))  # primary | twin | xbrl | revision | listing
     rule: Mapped[str | None] = mapped_column(String(60))  # dedup rule that attached it
-    features: Mapped[dict | None] = mapped_column(JSON)  # the evidence for the merge ("why merged")
+    features: Mapped[dict | None] = mapped_column(JsonValue)  # the evidence for the merge ("why merged")
 
     event: Mapped[OrderEvent] = relationship(back_populates="members")
     item: Mapped[OrderItem] = relationship()
@@ -384,7 +388,7 @@ class FieldOverride(Base):
     announcement_id: Mapped[int] = mapped_column(ForeignKey("announcements.id", ondelete="CASCADE"), index=True)
     item_index: Mapped[int] = mapped_column(Integer, default=0)
     field: Mapped[str] = mapped_column(String(40))  # override group: value | awarder | stage | … (see review/)
-    value: Mapped[dict | list | str | int | float | bool | None] = mapped_column(JSON)
+    value: Mapped[dict | list | str | int | float | bool | None] = mapped_column(JsonValue)
     note: Mapped[str | None] = mapped_column(Text)
     actor: Mapped[str | None] = mapped_column(String(60))
     at: Mapped[datetime | None] = mapped_column(UTCDateTime)
@@ -398,7 +402,7 @@ class AuditLog(Base):
     actor: Mapped[str] = mapped_column(String(60))
     action: Mapped[str] = mapped_column(String(60))
     target: Mapped[str] = mapped_column(String(120))
-    detail: Mapped[dict | None] = mapped_column(JSON)
+    detail: Mapped[dict | None] = mapped_column(JsonValue)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -410,7 +414,7 @@ class IngestState(Base):
     __tablename__ = "ingest_state"
 
     key: Mapped[str] = mapped_column(String(80), primary_key=True)
-    value: Mapped[dict | None] = mapped_column(JSON)
+    value: Mapped[dict | None] = mapped_column(JsonValue)
     updated_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
 
@@ -506,8 +510,8 @@ class EventMarket(Base):
     vol_ratio: Mapped[float | None] = mapped_column(Float)  # T0 volume / 20-session average
     benchmark: Mapped[str | None] = mapped_column(String(60))
     complete: Mapped[bool] = mapped_column(Boolean, default=False)  # all of T0..T+5 observed
-    flags: Mapped[list | None] = mapped_column(JSON)
-    path: Mapped[list | None] = mapped_column(JSON)  # [[offset, day, return, benchmark, abnormal], ...]
+    flags: Mapped[list | None] = mapped_column(JsonValue)
+    path: Mapped[list | None] = mapped_column(JsonValue)  # [[offset, day, return, benchmark, abnormal], ...]
 
 
 class EventTag(Base):
@@ -521,4 +525,4 @@ class EventTag(Base):
     kind: Mapped[str] = mapped_column(String(12))  # sector | scheme
     value: Mapped[str] = mapped_column(String(60))
     score: Mapped[float | None] = mapped_column(Float)
-    evidence: Mapped[list | None] = mapped_column(JSON)  # the matched phrases
+    evidence: Mapped[list | None] = mapped_column(JsonValue)  # the matched phrases

@@ -282,7 +282,7 @@ export function OrderDetailBody({ o, reasons }: { o: OrderDetail; reasons?: (r: 
           {o.awarder_undisclosed ? <span className="italic text-ink-2">Not named in the filing</span> : (o.awarder_name ?? "–")}
         </p>
         {o.awarder_descriptor && <p className="text-xs text-ink-2">Described as: {o.awarder_descriptor}</p>}
-        {o.awarder_unit && <p className="text-xs text-ink-2">Unit: {o.awarder_unit}</p>}
+        {o.awarder_unit && <p className="text-xs text-ink-2">Unit or place: {o.awarder_unit}</p>}
         {o.end_client && (
           <p className="text-xs text-ink-2">
             End client: {o.end_client}

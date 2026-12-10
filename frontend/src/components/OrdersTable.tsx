@@ -96,7 +96,10 @@ export function OrdersTable({ filters, qs, update, showSection }: { filters: Fil
         cell: (c) => {
           const o = c.row.original;
           const name = awarderText(o);
-          const where = [o.awarder_unit, o.state, o.country && o.country !== "India" ? o.country : null].filter(Boolean).join(" · ");
+          // a unit can itself be a place ("Druk Green Power Corporation Limited, Bhutan"): show each place once
+          const where = [o.awarder_unit, o.state, o.country && o.country !== "India" ? o.country : null]
+            .filter((x, i, all): x is string => !!x && all.findIndex((y) => y?.toLowerCase() === x.toLowerCase()) === i)
+            .join(" · ");
           return (
             <div className="max-w-[300px]">
               <div className={`truncate ${o.awarder_undisclosed ? "italic text-ink-2" : "text-ink"}`} title={name}>
