@@ -11,6 +11,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from govorders.util.names import acronym, norm_name
+
 ORDER_NOUN = (
     r"(?:(?:new|repeat|additional|large|major|significant|prestigious|export|domestic|international|"
     r"work|purchase|supply|service|services|EPC|turnkey|O&M|AMC|framework|rate|maintenance)\s+)*"
@@ -692,16 +694,89 @@ def descriptor_problem(desc: str | None) -> str | None:
 
 
 # a word of a subsidiary's name: capitalised, a lowercase "and" or "&" between capitalised words
-# ("Alcon Builders and Engineers"), or a short bracketed tag inside it ("Fine Organic Industries (SEZ)")
-_RECIPIENT_WORD = r"(?:[A-Z][\w&.\-]*|&|and|\([A-Z][\w&.\-]*\))"
+# ("Alcon Builders and Engineers"), or a short bracketed tag inside it ("Fine Organic Industries (SEZ)").
+# A legal form ends a name, so it is never a word inside one: "… with Jai Finance India Limited. ANSU Trade
+# & Fiscals Private Limited, a wholly owned subsidiary" names ANSU only.
+_NAME_WORD = r"(?!(?i:limited|ltd|llp|inc|llc|gmbh|pvt)\b)[A-Z][\w&.\-]*"
+_RECIPIENT_WORD = r"(?:" + _NAME_WORD + r"|&|and|\([A-Z][\w&.\-]*\))"
 RECIPIENT_RE = re.compile(
-    r"(?P<ent>(?-i:[A-Z][\w&.\-]*\s+(?:" + _RECIPIENT_WORD + r"\s+){0,9})"
+    r"(?P<ent>(?-i:" + _NAME_WORD + r"\s+(?:" + _RECIPIENT_WORD + r"\s+){0,9})"
     r"(?:Limited|Ltd\.?|Private\s+Limited|Pvt\.?\s+Ltd\.?|LLP|Inc\.?|LLC|GmbH|"
-    r"B\.?V\.?|S\.?A\.?|Pte\.?\s+Ltd\.?|FZE|FZCO|W\.?L\.?L\.?|JV|Consortium))\s*,?\s*(?:\(\s*[\"']?\w+[\"']?\s*\)\s*,?\s*)?"
-    r"(?:a\s+|an\s+|the\s+)?(?:wholly[\s-]owned\s+|step[\s-]down\s+|material\s+|indian\s+|overseas\s+|foreign\s+)*"
-    r"(?:subsidiary|joint\s+venture|jv|associate|arm|unit)\b",
+    r"B\.?V\.?|S\.?A\.?|Pte\.?\s+Ltd\.?|FZE|FZCO|W\.?L\.?L\.?|JV|Consortium))\s*,?\s*(?:\(\s*[\"'“”]?\w+[\"'“”]?\s*\)\s*,?\s*)?"
+    r"(?:a\s+|an\s+|the\s+)?(?:wholly[\s-]+owned\s+|step[\s-]down\s+|material\s+|indian\s+|overseas\s+|foreign\s+)*"
+    r"(?:subsidiary|joint\s+venture|jv|associate|arm|unit(?=\s+of\b))\b"  # not "Unit No. 101" of an address
+    r"(?:\s+(?:company|entity|concern))?(?:\s+of\s+(?P<owner>[^,;:()]{1,80}))?",
     re.I,
 )
+_SELF_OWNER_RE = re.compile(r"(?:our |your )?(?:companys?|listed (?:entity|company)|issuer|us|parent company|holding company)\b")
+
+
+def recipient_owned_by(owner: str | None, company_name: str) -> bool:
+    """Whether "X Limited, a subsidiary of <owner>" names a subsidiary of the listed company.
+
+    No owner ("X Limited, a wholly owned subsidiary, has received …"), "the Company", the company's
+    name or its initials ("a subsidiary of the KTIL") count; any other owner means X belongs to
+    someone else, usually the awarder: "SJVN Green Energy Limited, a wholly owned subsidiary of
+    SJVN Limited, has declared the Commercial Operation …".
+    """
+    if owner is None:
+        return True
+    o = norm_name(owner)
+    if not o or _SELF_OWNER_RE.match(o):
+        return True
+    cn = norm_name(company_name, drop_legal=True)
+    if cn and (o == cn or o.startswith(cn + " ")):
+        return True
+    initials = {acronym(company_name).lower(), acronym(cn).lower()} - {""}
+    return len(o.split()[0]) >= 3 and o.split()[0] in initials
+
+
+def same_org(a: str | None, b: str | None) -> bool:
+    """The same organisation written twice: equal names once legal forms and a trailing bracketed
+    acronym are dropped, or one is the other's initials, with or without the legal form ("SGEL" for
+    "SJVN Green Energy Limited").  Stricter than ``names_agree``: "Fine Organic Industries (SEZ)
+    Private Limited" is not "Fine Organic Industries Limited"."""
+    def base(x: str) -> str:
+        return re.sub(r"\s*\([^()]*\)\s*$", "", x or "")
+
+    def initials(x: str) -> set[str]:  # with and without the legal form: "SGEL" and "SGE"
+        return {acronym(norm_name(base(x))).lower(), acronym(norm_name(base(x), drop_legal=True)).lower()} - {""}
+
+    ka, kb = norm_name(base(a or ""), drop_legal=True), norm_name(base(b or ""), drop_legal=True)
+    if not ka or not kb:
+        return False
+    if ka == kb:
+        return True
+    return (" " not in ka and len(ka) >= 3 and ka in initials(b or "")) or (
+        " " not in kb and len(kb) >= 3 and kb in initials(a or ""))
+
+
+_NOT_STATED_RE = re.compile(r"n\.?\s*/?\s*a\.?|nil|none|not\s+(?:applicable|disclosed|available)|same\s+as\s+above|[-–—]+", re.I)
+_CELL_APPOSITIVE_RE = re.compile(r"\s*[,;]\s*(?=(?:a|an|the|its|our|being|which|wholly|step|material)\b)", re.I)
+
+
+def recipient_from_cell(text: str, company_name: str, awarder_name: str | None) -> str | None:
+    """The recipient named in a labelled annexure row ("Name of the entity to which the order is
+    awarded"): the name without its appositive ("Purvah Green Power Private Limited (Purvah), a
+    subsidiary of CESC Limited" → "Purvah Green Power Private Limited").  None when the row names the
+    listed company itself, or the awarder: some companies read the label as "awarded by" and type
+    the awarder there.
+    """
+    cell = clean_entity(text)
+    if not cell:
+        return None
+    m = RECIPIENT_RE.match(cell)
+    if m:
+        if not recipient_owned_by(m.group("owner"), company_name):
+            return None
+        name = clean_entity(m.group("ent"))
+    else:
+        name = clean_entity(_CELL_APPOSITIVE_RE.split(cell, maxsplit=1)[0])
+    if not _plausible_entity(name) or is_generic_descriptor(name) or _NOT_STATED_RE.fullmatch(name):
+        return None
+    if same_org(name, company_name) or same_org(name, awarder_name):
+        return None
+    return name
 SUBSIDIARY_RECEIVED_RE = re.compile(
     r"(?:wholly[\s-]owned\s+|step[\s-]down\s+|material\s+)*subsidiar(?:y|ies)\b[^.;]{0,120}?\b(?:has|have)\s+"
     r"(?:\w+\s+)?(?:received|bagged|secured|won|been\s+awarded)",

@@ -201,6 +201,7 @@ export interface Tag {
 }
 
 export interface OrderDetail extends OrderRow {
+  recipient?: string | null;
   market?: Market | null;
   sectors?: Tag[];
   schemes?: Tag[];

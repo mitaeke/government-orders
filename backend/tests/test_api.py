@@ -158,6 +158,7 @@ def test_detail_has_filings_and_why_merged(client):
     assert [f["exchange"] for f in d["filings"]] == ["BSE", "NSE"]
     assert d["filings"][1]["rule"] == "same_document" and d["filings"][1]["why"]["same_document"] is True
     assert d["filings"][0]["url"].endswith(".pdf") and d["evidence"]["value"][0]["level"] == 3
+    assert d["recipient"] is None  # no subsidiary or JV named as receiving the order
     assert client.get("/api/orders/nope").status_code == 404
 
 

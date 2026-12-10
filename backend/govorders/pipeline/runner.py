@@ -47,7 +47,7 @@ from govorders.pipeline.pdftext.reader import read_pdf
 
 log = logging.getLogger(__name__)
 
-PIPELINE_VERSION = "m1.8"
+PIPELINE_VERSION = "m1.9"
 DOC_CACHE_SIZE = 128  # documents kept in memory during a run (BSE/NSE copies of one file sort together)
 CRORE = Decimal(10) ** 7
 PROCESS_TIERS = ("order", "hint", "generic")

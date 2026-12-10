@@ -313,6 +313,7 @@ def create_app(db_url: str | None = None, *, static_dir: str | Path | None = Non
         } for m, it, a in members]
         primary = s.get(OrderItem, ev.primary_item_id) if ev.primary_item_id else None
         out["evidence"] = primary.evidence if primary else None
+        out["recipient"] = primary.recipient if primary else None  # the subsidiary, JV or unit named as receiving it
         out["awarder_match"] = primary.awarder_match if primary else None
         prov = ev.provenance or {}
         listing = prov.get("nse_listing")

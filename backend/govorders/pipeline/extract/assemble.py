@@ -924,16 +924,21 @@ def _assemble_one(idx, col, narrative, ctx: ExtractionContext, *, stage, directi
     if it.related_party is None and xb and xb.get("related_party") is not None:
         it.related_party = xb["related_party"]
     if "recipient" in col:
-        it.recipient = ent.clean_entity(col["recipient"][0])
+        it.recipient = ent.recipient_from_cell(col["recipient"][0], ctx.company_name, it.awarder_name)
     if "end_client" in col:
         it.end_client = ent.clean_entity(col["end_client"][0])
     refs = find_refs(" ".join(x[0] for x in col.values()) + " " + narrative[:4000])
     it.refs = refs[:6]
     if not it.recipient:
         hay = " ".join([head] + [x[0] for k, x in col.items() if k in ("consideration", "terms", "nature")] + [narrative[:4000]])
-        m = ent.RECIPIENT_RE.search(hay)
-        if m and (ent.SUBSIDIARY_RECEIVED_RE.search(hay) or re.search(r"\bsubsidiar", m.group(0), re.I)):
-            it.recipient = ent.clean_entity(m.group("ent"))
+        received = ent.SUBSIDIARY_RECEIVED_RE.search(hay)
+        for m in ent.RECIPIENT_RE.finditer(hay):
+            name = ent.clean_entity(m.group("ent"))
+            if ((received or re.search(r"\bsubsidiar", m.group(0), re.I))
+                    and ent.recipient_owned_by(m.group("owner"), ctx.company_name)
+                    and not ent.same_org(name, it.awarder_name) and not ent.same_org(name, ctx.company_name)):
+                it.recipient = name
+                break
     if narrative:
         m = ent.JV_SHARE_RE.search(narrative[:5000])
         if m:

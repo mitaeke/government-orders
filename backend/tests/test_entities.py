@@ -11,6 +11,9 @@ from govorders.pipeline.extract.entities import (
     is_generic_descriptor,
     name_problem,
     parse_awarder_cell,
+    recipient_from_cell,
+    recipient_owned_by,
+    same_org,
 )
 
 
@@ -240,3 +243,53 @@ def test_a_recipient_does_not_run_back_into_the_sentence():
     m = RECIPIENT_RE.search("we wish to inform you that ABOR Projects LLP, a joint venture (JV) entity formed between "
                             "Oriental Rail Infrastructure Limited and A B Composites Private Limited has received")
     assert m and m.group("ent") == "ABOR Projects LLP"
+
+
+def test_a_recipient_name_stops_at_a_legal_form():
+    m = RECIPIENT_RE.search("entered a co-lending arrangement with M/s Jai Finance India Limited. ANSU Trade & Fiscals "
+                            "Private Limited, a wholly owned subsidiary of the Company, will")
+    assert m and clean_entity(m.group("ent")) == "ANSU Trade & Fiscals Private Limited"
+
+
+def test_an_address_unit_is_not_a_recipient():
+    # the copy-to line of a letter: "Unit No. 101" is an address, not "a unit of" the company
+    assert RECIPIENT_RE.search("CC: India International Exchange (IFSC) Limited, Unit No. 101, 1st Floor, Signature "
+                               "Building No. 13B, GIFT City") is None
+    m = RECIPIENT_RE.search("Shree Cement Works Limited, a unit of the Company, has received")
+    assert m and clean_entity(m.group("ent")) == "Shree Cement Works Limited"
+
+
+def test_a_subsidiary_of_another_company_is_not_a_recipient():
+    # the awarder, introduced as its parent's subsidiary (Solarworld, 2 Dec 2026)
+    m = RECIPIENT_RE.search('we wish to inform that SJVN Green Energy Limited ("SGEL"), a wholly owned subsidiary of SJVN '
+                            "Limited, vide its letter No. SGEL/C&SO/918, has declared the Commercial Operation")
+    assert m and m.group("owner").strip() == "SJVN Limited"
+    assert not recipient_owned_by(m.group("owner"), "Solarworld Energy Solutions Ltd")
+    for owner, company in (("the Company, has received", "X Ltd"), ("the KTIL. The proposal", "Kaynes Technology India Ltd"),
+                           ("ACME Solar Holdings Limited has executed", "ACME Solar Holdings Ltd"),
+                           ("S.P Apparels Limited ", "S. P. Apparels Limited"), ("our Company", "X Ltd")):
+        assert recipient_owned_by(owner, company), owner
+    assert recipient_owned_by(None, "X Ltd")  # "X Limited, a wholly owned subsidiary, has received"
+    m = RECIPIENT_RE.search("Fisha Rubber Limited (\"FRL\"), a wholly owned subsidiary company of SJ Corporation Limited to avail")
+    assert m and recipient_owned_by(m.group("owner"), "SJ Corporation Ltd")
+
+
+def test_a_labelled_recipient_is_the_name_alone():
+    assert recipient_from_cell("Purvah Green Power Private Limited (Purvah), a subsidiary of CESC Limited", "CESC Ltd",
+                               "Rajasthan Urja Vikas and IT Services Limited") == "Purvah Green Power Private Limited"
+    assert recipient_from_cell("HCL Infotech Limited, wholly owned subsidiary, which is also a material subsidiary of the "
+                               "Company", "HCL Infosystems Ltd", None) == "HCL Infotech Limited"
+    assert recipient_from_cell("Fine Organic Industries (SEZ) Private Limited", "Fine Organic Industries Ltd",
+                               None) == "Fine Organic Industries (SEZ) Private Limited"
+
+
+def test_a_labelled_recipient_naming_the_awarder_or_the_company_is_dropped():
+    # Capacite typed the awarder into "Name of the entity to which the order(s)/contract(s) is awarded"
+    awarder = "City And Industrial Development Corporation Of Maharashtra Limited (CIDCO)"
+    assert recipient_from_cell("City and Industrial Development Corporation of Maharashtra Limited (CIDCO)",
+                               "Capacite Infraprojects Ltd", awarder) is None
+    assert recipient_from_cell("Capacit'e Infraprojects Limited", "Capacite Infraprojects Ltd", awarder) is None
+    for empty in ("Not Applicable", "NA", "N.A.", "-", "Nil", "The Company"):
+        assert recipient_from_cell(empty, "Capacite Infraprojects Ltd", awarder) is None, empty
+    assert same_org("SJVN Green Energy Limited", "SGEL") and same_org("NHAI", "National Highways Authority of India")
+    assert not same_org("NLC India Renewables Limited", "NLC India Limited")

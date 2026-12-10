@@ -251,6 +251,17 @@ export function OrderDetailBody({ o, reasons }: { o: OrderDetail; reasons?: (r: 
               </span>
             }
           />
+          {o.recipient && (
+            <Fact
+              k="Received by"
+              v={
+                <span>
+                  {o.recipient}
+                  <span className="block text-[11px] text-ink-2">named in the filing as the company's subsidiary, joint venture or unit</span>
+                </span>
+              }
+            />
+          )}
           {o.materiality_pct !== null && <Fact k="Materiality" v={`${pct(o.materiality_pct)} of market cap`} />}
           {o.period_months !== null && <Fact k="Execution period" v={`${o.period_months} months`} />}
         </dl>
