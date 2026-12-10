@@ -251,3 +251,36 @@ export function awarderText(o: { awarder_name: string | null; awarder_descriptor
   if (o.awarder_undisclosed) return d ? `Undisclosed: ${d}` : "Undisclosed";
   return o.awarder_name ?? d ?? "–";
 }
+
+/** A return given as a fraction, signed: 0.0123 → "+1.23%", −0.004 → "−0.40%". */
+export function signedPct(f: number | null | undefined, digits = 2): string {
+  if (f === null || f === undefined || !Number.isFinite(f)) return "–";
+  const v = f * 100;
+  if (Math.abs(v) < 0.005) return `0.${"0".repeat(digits)}%`;
+  return `${v > 0 ? "+" : "−"}${Math.abs(v).toFixed(digits)}%`;
+}
+
+/** Why a price reaction is partial or unreliable. */
+export const MARKET_FLAGS: Record<string, string> = {
+  time_unknown: "Filing time unknown: T0 assumes after-hours",
+  t0_not_trading_day: "No session on the expected reaction day",
+  no_prices: "No prices for the stock",
+  extreme_return: "A daily move above 35% in the window",
+  no_trade_sessions: "Sessions with no trade (counted as 0%)",
+  window_incomplete: "Fewer than 6 sessions since the news",
+  corporate_action_in_window: "Corporate action (split, bonus, dividend…) in the window",
+  short_history: "Under 10 sessions of volume history",
+};
+
+export const MCAP_SOURCES: Record<string, string> = {
+  nse_mcap: "NSE market-cap file",
+  nse_shares: "NSE issue size × close",
+  bse_derived: "BSE shares × close",
+  scrip_master: "BSE scrip master",
+};
+
+/** "Railways", "Kavach" from the meta lists; unknown keys read as words. */
+export function tagLabel(list: { id: string; label: string }[] | undefined, key: string | null | undefined): string {
+  if (!key || key === "none") return "Unclassified";
+  return list?.find((x) => x.id === key)?.label ?? key.replace(/_/g, " ");
+}

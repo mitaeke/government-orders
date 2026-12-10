@@ -29,6 +29,10 @@ export interface Filters {
   subclass: string[];
   state: string | null;
   country: string | null;
+  sectors: string[];
+  schemes: string[];
+  materiality_min: number | null; // order value as % of market cap
+  materiality_max: number | null;
   company_id: number | null;
   company_name: string | null;
   awarder_id: number | null;
@@ -58,6 +62,10 @@ export const DEFAULTS: Filters = {
   subclass: [],
   state: null,
   country: null,
+  sectors: [],
+  schemes: [],
+  materiality_min: null,
+  materiality_max: null,
   company_id: null,
   company_name: null,
   awarder_id: null,
@@ -67,8 +75,8 @@ export const DEFAULTS: Filters = {
   order: null,
 };
 
-const LIST_KEYS = new Set(["bands", "stages", "subclass"]);
-const NUM_KEYS = new Set(["value_min_cr", "value_max_cr", "threshold", "company_id", "awarder_id"]);
+const LIST_KEYS = new Set(["bands", "stages", "subclass", "sectors", "schemes"]);
+const NUM_KEYS = new Set(["value_min_cr", "value_max_cr", "threshold", "company_id", "awarder_id", "materiality_min", "materiality_max"]);
 const BOOL_KEYS = new Set(["include_undisclosed", "include_fi", "end_client", "inflow_only"]);
 
 export function parseFilters(search: string): Filters {
@@ -157,9 +165,23 @@ export function apiQuery(f: Filters, opts: { withSection?: boolean } = {}): stri
   if (f.subclass.length) p.set("subclass", f.subclass.join(","));
   if (f.state) p.set("state", f.state);
   if (f.country) p.set("country", f.country);
+  if (f.sectors.length) p.set("sector", f.sectors.join(","));
+  if (f.schemes.length) p.set("scheme", f.schemes.join(","));
+  if (f.materiality_min !== null) p.set("materiality_min", String(f.materiality_min));
+  if (f.materiality_max !== null) p.set("materiality_max", String(f.materiality_max));
   if (f.company_id !== null) p.set("company_id", String(f.company_id));
   if (f.awarder_id !== null) p.set("awarder_id", String(f.awarder_id));
   return p.toString();
+}
+
+/** The filter query plus any keys of the page's own (a selected company, a list view…) already in the URL. */
+function withForeignKeys(qs: string): string {
+  const out = new URLSearchParams(qs);
+  const cur = new URLSearchParams(window.location.search);
+  cur.forEach((v, k) => {
+    if (!(k in DEFAULTS) && !out.has(k)) out.set(k, v);
+  });
+  return out.toString();
 }
 
 /** URL-backed filter state. `push` adds a history entry (tab changes); other edits replace it. */
@@ -179,7 +201,7 @@ export function useFilters(): [Filters, (patch: Partial<Filters>, opts?: { push?
   const update = useCallback((patch: Partial<Filters>, opts: { push?: boolean } = {}) => {
     const next = { ...current.current, ...patch };
     current.current = next;
-    const qs = serializeFilters(next);
+    const qs = withForeignKeys(serializeFilters(next));
     const url = `${window.location.pathname}${qs ? `?${qs}` : ""}`;
     if (opts.push) window.history.pushState(null, "", url);
     else window.history.replaceState(null, "", url);

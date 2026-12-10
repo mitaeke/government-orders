@@ -19,6 +19,8 @@ export interface Meta {
   size_bands: SizeBand[];
   date_range: { min: string | null; max: string | null };
   govt_threshold_pct?: number;
+  sectors?: { id: string; label: string }[];
+  schemes?: { id: string; label: string }[];
   [k: string]: unknown;
 }
 
@@ -56,6 +58,8 @@ export interface Summary {
   by_ownership: ({ ownership: string | null } & Agg)[];
   by_state: ({ state: string } & Agg)[];
   by_country: ({ country: string } & Agg)[];
+  by_sector: ({ sector: string; by_section?: Partial<Record<SectionId, { events: number; disclosed_cr: number }>> } & Agg)[];
+  by_scheme: { scheme: string; events: number; disclosed_cr: number }[];
   size_hist: { band: string; label: string; min_cr: number | null; max_cr: number | null; events: number }[];
   value_hist: { min_cr: number; max_cr: number | null; events: number }[];
   exchange: { both: number; bse_only: number; nse_only: number; with_xbrl: number; median_lag_s: number | null; lag_n: number };
@@ -120,6 +124,7 @@ export interface OrderRow {
   n_members: number;
   dedup_rule: string | null;
   materiality_pct: number | null;
+  sector?: string | null;
   needs_review: boolean;
   review_reasons: string[];
   badges: string[];
@@ -168,7 +173,37 @@ export interface Holding {
   verified: boolean;
 }
 
+/** Price reaction to the news: market-adjusted returns around T0 (fractions, not %). */
+export interface Market {
+  exchange: string;
+  ref_day: string | null;
+  mcap_cr: number | null;
+  mcap_source: string | null;
+  t0: string | null;
+  ret_t0: number | null;
+  ar_t0: number | null;
+  ar_t1: number | null;
+  car_0_5: number | null;
+  vol_ratio: number | null;
+  benchmark: string | null;
+  complete: boolean;
+  flags: string[];
+  /** [offset, day, stock return, benchmark return, abnormal return] */
+  path?: [number, string, number | null, number | null, number | null][];
+}
+
+export interface Tag {
+  key: string;
+  label: string;
+  score?: number;
+  /** "headline: kavach", "awarder sector: railways" … */
+  evidence: string[];
+}
+
 export interface OrderDetail extends OrderRow {
+  market?: Market | null;
+  sectors?: Tag[];
+  schemes?: Tag[];
   filings: Filing[];
   evidence: Record<string, Evidence[]> | null;
   awarder_match: {
@@ -194,6 +229,147 @@ export interface OrderDetail extends OrderRow {
     holdings: Holding[];
     match: { method?: string; alias?: string; score?: number };
   } | null;
+}
+
+type SectionSplit = Partial<Record<SectionId, { events: number; disclosed_cr: number }>>;
+
+export interface CompanyRow {
+  company_id: number;
+  company_name: string;
+  events: number;
+  disclosed_cr: number;
+  last_date: string | null;
+  max_materiality_pct: number | null;
+  mean_car_0_5: number | null;
+  reaction_n: number;
+  nse_symbol: string | null;
+  bse_scrip: string | null;
+  is_sme: boolean;
+  mcap_cr: number | null;
+  by_section?: SectionSplit;
+}
+
+export interface CompanyDetail {
+  company: {
+    id: number;
+    name: string;
+    nse_symbol: string | null;
+    bse_scrip: string | null;
+    isin: string | null;
+    is_sme: boolean;
+    mcap_cr: number | null;
+    mcap_as_of: string | null;
+    mcap_source: string;
+  };
+  events: (OrderRow & { market: Market | null })[];
+  /** [day, close, volume] */
+  prices: { exchange: string | null; rows: [string, number | null, number | null][] };
+}
+
+export interface AwarderRow {
+  awarder_id: number;
+  key: string;
+  name: string;
+  kind: string | null;
+  registry_ownership: string | null;
+  subclass: string | null;
+  state: string | null;
+  country: string | null;
+  verified: boolean;
+  sector: string | null;
+  events: number;
+  disclosed_cr: number;
+  companies: number;
+  last_date: string | null;
+  govt_pct: number | null;
+  govt_pct_fi: number | null;
+  by_section?: SectionSplit;
+}
+
+export interface UnresolvedAwarder {
+  name: string;
+  events: number;
+  disclosed_cr: number;
+  companies: number;
+  last_date: string | null;
+  ownership: string | null;
+  class_source: string | null;
+}
+
+export interface AwarderDetail {
+  awarder: {
+    id: number;
+    key: string;
+    name: string;
+    short_name: string | null;
+    kind: string;
+    ownership: string | null;
+    subclass: string | null;
+    domicile: string | null;
+    state: string | null;
+    country: string | null;
+    cin: string | null;
+    sector: string | null;
+    verified: boolean;
+    source: string | null;
+    notes: string | null;
+    aliases: string[];
+    parents: { key: string; name: string }[];
+    children: { key: string; name: string }[];
+    govt_pct_today: number | null;
+    govt_pct_fi_today: number | null;
+    foreign_govt_pct_today: number | null;
+    govt_pct_basis: string | null;
+    govt_pct_path: string[];
+    holdings: (Holding & { holder_key: string | null })[];
+  };
+  events: OrderRow[];
+}
+
+export interface ReactionPoint {
+  key: string;
+  company_name: string;
+  ist_date: string;
+  value_cr: number | null;
+  basis: string | null;
+  materiality_pct: number | null;
+  section: SectionId;
+  bucket: string;
+  ar_t0: number | null;
+  car_0_5: number | null;
+  vol_ratio: number | null;
+  complete: boolean;
+  flags: string[];
+}
+
+export interface Reaction {
+  points: ReactionPoint[];
+  event_study: { bucket: string; label: string; events: number; path: { k: number; mean_ar: number | null; median_ar: number | null; n: number; mean_car: number | null }[] }[];
+  buckets: { id: string; label: string; min_pct: number; max_pct: number | null }[];
+  summary: { events: number; with_reaction: number; complete: number; mean_car_0_5: number | null; median_car_0_5: number | null; positive_share: number | null };
+  method: string;
+}
+
+export interface CoverageDay {
+  day: string;
+  bse: number;
+  nse_rss: number;
+  nse_pr: number;
+  order_tier: number;
+  orders: number;
+  errors: number;
+  events?: number;
+}
+
+export interface DataHealth {
+  coverage: CoverageDay[];
+  pipeline: { status: { tier: string | null; status: string; n: number }[]; decisions: Record<string, number>; versions: Record<string, number> };
+  review: { orders: number; duplicates: number; filings: number; [k: string]: unknown };
+  dedup: { events: number; both_exchanges: number; with_xbrl: number; median_lag_s: number | null; lag_n: number; items: number };
+  documents: { total: number; errors: number; with_ocr: number };
+  market: { days: number; first_day: string | null; last_day: string | null; events_with_mcap: number; events_with_market_row: number; complete_reaction: number };
+  sources: { key: string; updated_at: string | null }[];
+  settings: { govt_threshold_pct: number; ocr: boolean; nse_api: boolean };
 }
 
 async function getJSON<T>(path: string, signal?: AbortSignal): Promise<T> {
@@ -234,4 +410,27 @@ export const api = {
     p.set("sort", sort);
     return `/api/orders.csv?${p.toString()}`;
   },
+  xlsxUrl: (qs: string, sort: string) => {
+    const p = new URLSearchParams(qs);
+    p.set("sort", sort);
+    return `/api/orders.xlsx?${p.toString()}`;
+  },
+  companies: (qs: string, sort: string, limit: number, offset: number, signal?: AbortSignal) => {
+    const p = new URLSearchParams(qs);
+    p.set("sort", sort);
+    p.set("limit", String(limit));
+    p.set("offset", String(offset));
+    return getJSON<{ total: number; items: CompanyRow[] }>(`/api/companies?${p.toString()}`, signal);
+  },
+  company: (id: number, qs: string, signal?: AbortSignal) => getJSON<CompanyDetail>(`/api/companies/${id}?${qs}`, signal),
+  awarders: (qs: string, resolved: boolean, limit: number, offset: number, signal?: AbortSignal) => {
+    const p = new URLSearchParams(qs);
+    p.set("resolved", String(resolved));
+    p.set("limit", String(limit));
+    p.set("offset", String(offset));
+    return getJSON<{ total: number; items: (AwarderRow | UnresolvedAwarder)[] }>(`/api/awarders?${p.toString()}`, signal);
+  },
+  awarder: (key: string, qs: string, signal?: AbortSignal) => getJSON<AwarderDetail>(`/api/awarders/${encodeURIComponent(key)}?${qs}`, signal),
+  reaction: (qs: string, signal?: AbortSignal) => getJSON<Reaction>(`/api/stats/reaction?${qs}`, signal),
+  dataHealth: (days: number, signal?: AbortSignal) => getJSON<DataHealth>(`/api/health/data?days=${days}`, signal),
 };

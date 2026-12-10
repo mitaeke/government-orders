@@ -1,30 +1,16 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { lazy, Suspense, useCallback } from "react";
+import { AppHeader } from "./components/AppHeader";
 import { FilterBar } from "./components/FilterBar";
 import { OrderDrawer } from "./components/OrderDrawer";
 import { OrdersTable } from "./components/OrdersTable";
 import { api } from "./lib/api";
 import { apiQuery, useFilters, type Tab } from "./lib/filters";
 import { count, day, SECTION_ORDER, SECTIONS } from "./lib/format";
-import { useTheme } from "./lib/theme";
+import { usePage } from "./lib/router";
 import { Dashboard } from "./pages/Dashboard";
 
-function ThemeToggle() {
-  const [theme, setTheme] = useTheme();
-  const next = theme === "dark" ? "light" : "dark";
-  return (
-    <button
-      type="button"
-      onClick={() => setTheme(next)}
-      className="rounded-md border border-line px-2.5 py-1 text-xs text-ink hover:bg-hover"
-      aria-label={`Switch to ${next} mode`}
-    >
-      {theme === "dark" ? "Light mode" : "Dark mode"}
-    </button>
-  );
-}
-
-export default function App() {
+function DashboardPage() {
   const [filters, update] = useFilters();
   const qs = apiQuery(filters);
   const meta = useQuery({ queryKey: ["meta"], queryFn: ({ signal }) => api.meta(signal), staleTime: 5 * 60_000 });
@@ -42,20 +28,16 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen bg-page">
-      <header className="border-b border-line bg-surface">
-        <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div>
-            <h1 className="text-lg font-semibold text-ink">OrderWatch India</h1>
-            <p className="text-xs text-ink-2">
-              Order wins disclosed by BSE- and NSE-listed companies, each counted once across both exchanges
-              {meta.data?.date_range.min && meta.data.date_range.max
-                ? ` · filings ${day(meta.data.date_range.min)} – ${day(meta.data.date_range.max)}`
-                : ""}
-            </p>
-          </div>
-          <ThemeToggle />
-        </div>
+    <>
+      <AppHeader
+        page="dashboard"
+        subtitle={
+          <>
+            Order wins disclosed by BSE- and NSE-listed companies, each counted once across both exchanges
+            {meta.data?.date_range.min && meta.data.date_range.max ? ` · filings ${day(meta.data.date_range.min)} – ${day(meta.data.date_range.max)}` : ""}
+          </>
+        }
+      >
         <nav className="mx-auto flex max-w-[1400px] gap-1 overflow-x-auto px-4" aria-label="Sections">
           {tabs.map((t) => {
             const on = filters.tab === t.id;
@@ -74,7 +56,7 @@ export default function App() {
             );
           })}
         </nav>
-      </header>
+      </AppHeader>
 
       <main className="mx-auto max-w-[1400px] space-y-4 px-4 py-4">
         <FilterBar filters={filters} update={update} meta={meta.data} summary={s} />
@@ -84,7 +66,7 @@ export default function App() {
         )}
         {s ? (
           <div className={`transition-opacity ${summary.isPlaceholderData ? "opacity-60" : ""}`}>
-            <Dashboard s={s} filters={filters} update={update} qs={qs} />
+            <Dashboard s={s} filters={filters} update={update} qs={qs} meta={meta.data} />
           </div>
         ) : (
           !summary.isError && <p className="py-20 text-center text-sm text-ink-2">Loading…</p>
@@ -103,6 +85,31 @@ export default function App() {
       </main>
 
       {filters.order && <OrderDrawer orderKey={filters.order} qs={qs} onClose={closeDrawer} />}
+    </>
+  );
+}
+
+const ReviewPage = lazy(() => import("./pages/Review").then((m) => ({ default: m.ReviewPage })));
+const CompaniesPage = lazy(() => import("./pages/Companies").then((m) => ({ default: m.CompaniesPage })));
+const AwardersPage = lazy(() => import("./pages/Awarders").then((m) => ({ default: m.AwardersPage })));
+const ReactionPage = lazy(() => import("./pages/Reaction").then((m) => ({ default: m.ReactionPage })));
+const HealthPage = lazy(() => import("./pages/Health").then((m) => ({ default: m.HealthPage })));
+
+const OTHER_PAGES = { review: ReviewPage, companies: CompaniesPage, awarders: AwardersPage, reaction: ReactionPage, health: HealthPage };
+
+export default function App() {
+  const page = usePage();
+  const Other = page === "dashboard" ? null : OTHER_PAGES[page];
+  return (
+    <div className="min-h-screen bg-page">
+      {Other ? (
+        <Suspense fallback={<p className="py-20 text-center text-sm text-ink-2">Loading…</p>}>
+          {/* keyed by page: each page mounts fresh and reads its own query string */}
+          <Other key={page} />
+        </Suspense>
+      ) : (
+        <DashboardPage />
+      )}
     </div>
   );
 }

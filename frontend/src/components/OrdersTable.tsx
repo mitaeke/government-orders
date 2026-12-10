@@ -213,8 +213,11 @@ export function OrdersTable({ filters, qs, update, showSection }: { filters: Fil
               <option value="value">Largest first</option>
             </select>
           </label>
-          <a className="rounded-md border border-line px-2 py-1 text-xs text-ink hover:bg-hover" href={api.csvUrl(qs, filters.sort)} download>
-            Download CSV
+          <a className="rounded-md border border-line px-2 py-1 text-xs text-ink hover:bg-hover" href={api.csvUrl(qs, filters.sort)} download title="The orders under these filters as CSV">
+            CSV
+          </a>
+          <a className="rounded-md border border-line px-2 py-1 text-xs text-ink hover:bg-hover" href={api.xlsxUrl(qs, filters.sort)} download title="Excel workbook: the orders under these filters, plus a sheet on sources and method">
+            Excel
           </a>
         </div>
       </div>

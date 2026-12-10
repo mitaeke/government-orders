@@ -160,7 +160,7 @@ export function SizeFilter({ filters, update, summary }: { filters: Filters; upd
       <Toggle
         checked={filters.include_undisclosed}
         onChange={(v) => update({ include_undisclosed: v })}
-        label={`Include undisclosed value (${count(undisclosed)})`}
+        label={summary ? `Include undisclosed value (${count(undisclosed)})` : "Include undisclosed value"}
         hint="Orders whose filing gives no value stay listed under a size filter unless this is off"
       />
     </div>

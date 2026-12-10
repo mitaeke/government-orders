@@ -13,6 +13,17 @@ export default defineConfig({
   build: {
     outDir: "dist",
     sourcemap: false,
-    chunkSizeWarningLimit: 900,
+    chunkSizeWarningLimit: 600,
+    rollupOptions: {
+      output: {
+        // vendor code changes rarely: separate chunks stay cached across app releases
+        manualChunks(id: string) {
+          if (/node_modules\/(echarts|zrender)\//.test(id)) return "charts";
+          if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return "react";
+          if (/node_modules\/@tanstack\//.test(id)) return "tanstack";
+          return undefined;
+        },
+      },
+    },
   },
 });

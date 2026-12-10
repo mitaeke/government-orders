@@ -34,7 +34,7 @@ from govorders.db.models import (
 from govorders.enrich.tags import default_tagger
 
 MATERIALITY_BUCKETS: tuple[tuple[str, str, float, float | None], ...] = (
-    ("lt1", "< 1% of market cap", 0.0, 1.0),
+    ("lt1", "< 1%", 0.0, 1.0),
     ("1-5", "1–5%", 1.0, 5.0),
     ("5-20", "5–20%", 5.0, 20.0),
     ("ge20", "≥ 20%", 20.0, None),
@@ -99,14 +99,20 @@ def insights_router(db) -> APIRouter:
         total = s.scalar(select(func.count()).select_from(base.group_by(E.company_id).subquery())) or 0
         rows = [dict(x._mapping) for x in s.execute(base.group_by(E.company_id).order_by(order, E.company_id)
                                                      .limit(limit).offset(offset))]
-        info = {c.id: c for c in s.scalars(select(Company).where(Company.id.in_([x["company_id"] for x in rows])))}
+        ids = [x["company_id"] for x in rows]
+        info = {c.id: c for c in s.scalars(select(Company).where(Company.id.in_(ids)))}
+        last = (select(MarketCap.company_id, func.max(MarketCap.day).label("day"))
+                .where(MarketCap.company_id.in_(ids)).group_by(MarketCap.company_id).subquery())
+        latest = {cid: v for cid, v in s.execute(
+            select(MarketCap.company_id, MarketCap.mcap_inr)
+            .join(last, and_(last.c.company_id == MarketCap.company_id, last.c.day == MarketCap.day)))}
         for x in rows:
             c = info.get(x["company_id"])
             x["disclosed_cr"] = _cr(int(x.pop("disclosed_inr") or 0))
             x["nse_symbol"] = c.nse_symbol if c else None
             x["bse_scrip"] = c.bse_scrip if c else None
             x["is_sme"] = bool(c.is_sme) if c else False
-            x["mcap_cr"] = c.mcap_cr if c else None
+            x["mcap_cr"] = _cr(latest[x["company_id"]]) if latest.get(x["company_id"]) else (c.mcap_cr if c else None)
             x["mean_car_0_5"] = None if x["mean_car_0_5"] is None else round(float(x["mean_car_0_5"]), 5)
         return {"total": total, "items": _with_sections(s, f, rows, "company_id")}
 

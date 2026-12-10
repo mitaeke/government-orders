@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import type { Agg, SectionId, Summary } from "../lib/api";
-import { count, cr, crLong, lag, OWNERSHIP, plural, SECTION_ORDER, SECTIONS, subclassLabel } from "../lib/format";
+import type { Agg, Meta, SectionId, Summary } from "../lib/api";
+import { count, cr, crLong, lag, OWNERSHIP, plural, SECTION_ORDER, SECTIONS, subclassLabel, tagLabel } from "../lib/format";
 import { presetRange, type Filters, type Metric } from "../lib/filters";
 import { RankedBars, ThinSegmentedBar, type BarRow } from "../components/bars";
 import { LargestOrders } from "../components/LargestOrders";
@@ -221,6 +221,7 @@ function Ranked({
   filters,
   update,
   section,
+  limit = 10,
 }: {
   title: string;
   subtitle?: string;
@@ -229,6 +230,7 @@ function Ranked({
   filters: Filters;
   update: Update;
   section: SectionId | null;
+  limit?: number;
 }) {
   const m = filters.metric;
   // rank by the measure; a row with only banded values follows, by its band's lower bound
@@ -239,7 +241,7 @@ function Ranked({
       const [b1, b2] = rank(y.a);
       return b1 - a1 || b2 - a2;
     })
-    .slice(0, 10);
+    .slice(0, limit);
   const bars: BarRow[] = sorted.map((r) => ({
     id: r.id,
     label: r.label,
@@ -260,7 +262,49 @@ function Ranked({
   );
 }
 
-export function Dashboard({ s, filters, update, qs }: { s: Summary; filters: Filters; update: Update; qs: string }) {
+/** Orders naming a government scheme. A filing can name several, so the rows do not add up to a total. */
+function Schemes({ s, filters, update, meta }: { s: Summary; filters: Filters; update: Update; meta?: Meta }) {
+  const m = filters.metric;
+  const rows = [...s.by_scheme]
+    .sort((a, b) => (m === "value" ? b.disclosed_cr - a.disclosed_cr || b.events - a.events : b.events - a.events))
+    .slice(0, 10);
+  const bars: BarRow[] = rows.map((x) => {
+    const v = m === "value" ? x.disclosed_cr : x.events;
+    return {
+      id: x.scheme,
+      label: tagLabel(meta?.schemes, x.scheme),
+      value: v,
+      valueLabel: metricLabel(v, m),
+      color: filters.tab === "overview" ? "var(--series-1)" : SECTIONS[filters.tab].color,
+      tip: (
+        <>
+          <TipRow value={plural(x.events, "order")} label="name the scheme" />
+          <TipRow value={`₹${cr(x.disclosed_cr)} Cr`} label="disclosed value" />
+        </>
+      ),
+      active: filters.schemes.includes(x.scheme),
+      onClick: () => update({ schemes: filters.schemes.includes(x.scheme) ? filters.schemes.filter((y) => y !== x.scheme) : [...filters.schemes, x.scheme] }),
+    };
+  });
+  return (
+    <ChartCard
+      title="Government schemes"
+      subtitle="Orders whose filing names a scheme or mission (Kavach, Jal Jeevan, RDSS…); one order can name several. Click one to filter"
+      actions={<MetricToggle filters={filters} update={update} />}
+      table={
+        <DataTable
+          caption="Orders by scheme"
+          columns={[{ label: "Scheme" }, { label: "Orders", align: "right" }, { label: "Disclosed ₹ Cr", align: "right" }]}
+          rows={rows.map((x) => [tagLabel(meta?.schemes, x.scheme), count(x.events), cr(x.disclosed_cr)])}
+        />
+      }
+    >
+      <RankedBars rows={bars} empty="No order under these filters names a government scheme" />
+    </ChartCard>
+  );
+}
+
+export function Dashboard({ s, filters, update, qs, meta }: { s: Summary; filters: Filters; update: Update; qs: string; meta?: Meta }) {
   const section = filters.tab === "overview" ? null : filters.tab;
   const sections = section ? [section] : SECTION_ORDER;
 
@@ -320,6 +364,26 @@ export function Dashboard({ s, filters, update, qs }: { s: Summary; filters: Fil
     </ChartCard>
   );
 
+  const sectors = s.by_sector.map((x) => ({
+    id: x.sector,
+    label: tagLabel(meta?.sectors, x.sector),
+    a: x,
+    active: filters.sectors.includes(x.sector),
+    onClick: () => update({ sectors: filters.sectors.includes(x.sector) ? filters.sectors.filter((y) => y !== x.sector) : [...filters.sectors, x.sector] }),
+  }));
+  const sectorCard = (
+    <Ranked
+      title="Sectors"
+      subtitle="What the orders are for, tagged from the order's nature, headline and awarder; click one to filter"
+      rows={sectors}
+      name="Sector"
+      filters={filters}
+      update={update}
+      section={section}
+      limit={12}
+    />
+  );
+  const schemeCard = <Schemes s={s} filters={filters} update={update} meta={meta} />;
   const largest = <LargestOrders qs={qs} filters={filters} update={update} />;
   const typeCard = <Ranked title="Awarder type" subtitle="Click a type to filter" rows={subclasses} name="Awarder type" filters={filters} update={update} section={section} />;
   const countryCard = (
@@ -339,23 +403,29 @@ export function Dashboard({ s, filters, update, qs }: { s: Summary; filters: Fil
     ) : null;
 
   // row pairs below the trend and the top lists, per page
-  const rows: [ReactNode, ReactNode][] =
+  const rows: ReactNode[][] =
     section === null
       ? [
+          [sectorCard, schemeCard],
           [typeCard, countryCard],
           [stateMap, largest],
         ]
       : section === "government"
         ? [
+            [sectorCard, schemeCard],
             [typeCard, stateMap],
             [largest, <Exchanges s={s} />],
           ]
         : section === "international"
           ? [
               [typeCard, countryCard],
-              [largest, <Exchanges s={s} />],
+              [sectorCard, largest],
+              [<Exchanges s={s} />],
             ]
-          : [[typeCard, largest]];
+          : [
+              [sectorCard, typeCard],
+              [largest, schemeCard],
+            ];
 
   return (
     <div className="space-y-4">
@@ -390,10 +460,13 @@ export function Dashboard({ s, filters, update, qs }: { s: Summary; filters: Fil
         />
       </div>
 
-      {rows.map(([a, b], i) => (
+      {rows.map((pair, i) => (
         <div key={i} className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-          {a}
-          {b}
+          {pair.map((card, j) => (
+            <div key={j} className="min-w-0 *:h-full">
+              {card}
+            </div>
+          ))}
         </div>
       ))}
     </div>

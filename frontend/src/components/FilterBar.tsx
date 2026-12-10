@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Meta, Summary } from "../lib/api";
-import { STAGES, subclassLabel } from "../lib/format";
+import { STAGES, subclassLabel, tagLabel } from "../lib/format";
 import { DEFAULTS, presetRange, type DatePreset, type Filters } from "../lib/filters";
 import { SizeFilter } from "./SizeFilter";
 import { Segmented, Toggle } from "./ui";
@@ -51,6 +51,16 @@ export function FilterBar({ filters, update, meta, summary }: { filters: Filters
   if (filters.state) facets.push({ key: "st", label: `State: ${filters.state}`, clear: { state: null } });
   if (filters.country) facets.push({ key: "ct", label: `Country: ${filters.country}`, clear: { country: null } });
   for (const s of filters.subclass) facets.push({ key: `sc:${s}`, label: `Type: ${subclassLabel(s)}`, clear: { subclass: filters.subclass.filter((x) => x !== s) } });
+  if (filters.sectors.length > 1)
+    for (const s of filters.sectors) facets.push({ key: `se:${s}`, label: `Sector: ${tagLabel(meta?.sectors, s)}`, clear: { sectors: filters.sectors.filter((x) => x !== s) } });
+  if (filters.schemes.length > 1)
+    for (const s of filters.schemes) facets.push({ key: `sh:${s}`, label: `Scheme: ${tagLabel(meta?.schemes, s)}`, clear: { schemes: filters.schemes.filter((x) => x !== s) } });
+  if (filters.materiality_max !== null)
+    facets.push({
+      key: "mat",
+      label: `Materiality: ${filters.materiality_min ?? 0}–${filters.materiality_max}% of market cap`,
+      clear: { materiality_min: null, materiality_max: null },
+    });
 
   const changed =
     facets.length > 0 ||
@@ -66,7 +76,15 @@ export function FilterBar({ filters, update, meta, summary }: { filters: Filters
     !filters.inflow_only ||
     filters.exchange !== null ||
     filters.q !== "" ||
-    filters.review !== DEFAULTS.review;
+    filters.review !== DEFAULTS.review ||
+    filters.sectors.length > 0 ||
+    filters.schemes.length > 0 ||
+    filters.materiality_min !== null ||
+    filters.materiality_max !== null;
+
+  // one value in a select; several (picked from the charts) read as a count, removable as chips below
+  const many = (n: number) => (n > 1 ? [{ id: "__many", label: `${n} selected` }] : []);
+  const pick = (list: string[]) => (list.length === 1 ? list[0] : list.length > 1 ? "__many" : "");
 
   return (
     <div className="space-y-3 rounded-xl border border-line bg-surface p-4">
@@ -143,6 +161,36 @@ export function FilterBar({ filters, update, meta, summary }: { filters: Filters
             onChange={(e) => setQ(e.target.value)}
           />
         </label>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Select
+          label="Sector"
+          value={pick(filters.sectors)}
+          title="Tagged from the order's nature, headline, awarder and letter text by keyword rules"
+          onChange={(v) => v !== "__many" && update({ sectors: v ? [v] : [] })}
+          options={[{ id: "", label: "Any" }, ...many(filters.sectors.length), ...(meta?.sectors ?? []), { id: "none", label: "Unclassified" }]}
+        />
+        <Select
+          label="Scheme"
+          value={pick(filters.schemes)}
+          title="Orders whose filing names a government scheme or mission"
+          onChange={(v) => v !== "__many" && update({ schemes: v ? [v] : [] })}
+          options={[{ id: "", label: "Any" }, ...many(filters.schemes.length), ...(meta?.schemes ?? [])]}
+        />
+        <Select
+          label="Materiality"
+          value={filters.materiality_max !== null ? "__range" : filters.materiality_min !== null ? String(filters.materiality_min) : ""}
+          title="Order value as a share of the company's market cap at the close before the news"
+          onChange={(v) => v !== "__range" && update({ materiality_min: v ? Number(v) : null, materiality_max: null })}
+          options={[
+            { id: "", label: "Any" },
+            ...(filters.materiality_max !== null ? [{ id: "__range", label: `${filters.materiality_min ?? 0}–${filters.materiality_max}%` }] : []),
+            { id: "1", label: "≥ 1% of market cap" },
+            { id: "5", label: "≥ 5% of market cap" },
+            { id: "20", label: "≥ 20% of market cap" },
+          ]}
+        />
       </div>
 
       <SizeFilter filters={filters} update={update} summary={summary} />
