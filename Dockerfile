@@ -4,6 +4,7 @@
 #
 # Base images are build arguments so a mirror or a proxy-trusting base can be swapped in:
 #   docker build --build-arg PYTHON_IMAGE=mirror.gcr.io/library/python:3.13-slim-bookworm .
+# WITH_OCR=false builds without Tesseract (see below).
 ARG NODE_IMAGE=node:22-bookworm-slim
 ARG PYTHON_IMAGE=python:3.13-slim-bookworm
 
@@ -22,10 +23,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never
-# Tesseract (English + Hindi) reads scanned filings; poppler is not needed (pypdfium2 renders pages)
-RUN apt-get update \
- && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-hin \
- && rm -rf /var/lib/apt/lists/*
+# Tesseract (English + Hindi) reads scanned filings; poppler is not needed (pypdfium2 renders pages).
+# --build-arg WITH_OCR=false leaves it out (for a network without the Debian mirror): scanned
+# filings then go to the review queue instead of being read.
+ARG WITH_OCR=true
+RUN if [ "$WITH_OCR" = "true" ]; then \
+      apt-get update \
+      && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-hin \
+      && rm -rf /var/lib/apt/lists/*; \
+    fi
 RUN pip install --no-cache-dir uv==0.11.32
 WORKDIR /app/backend
 # dependencies first (cached while only the code changes)

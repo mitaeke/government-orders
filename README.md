@@ -108,6 +108,8 @@ docker compose up -d api worker
 - `migrate` runs `govorders db upgrade` (Alembic) before the API and the worker start.
 - Filings are kept in the `corpus` volume. Postgres data is kept in `pgdata`.
 - Base images are build arguments (`PYTHON_IMAGE`, `NODE_IMAGE`), so you can use a mirror.
+- `--build-arg WITH_OCR=false` builds without Tesseract, for a network that cannot reach the
+  Debian package mirror. Scanned filings then wait in the review queue.
 
 To move a database you built on SQLite into Postgres, run this once against the empty target:
 
