@@ -24,7 +24,7 @@ from govorders.db.models import Announcement, Document
 from govorders.ingest.companies import CompanyResolver
 from govorders.pipeline.classify.triage import triage_bse_row, triage_nse_item
 from govorders.sources.bse import BseSource, parse_bse_ts
-from govorders.sources.nse import NseSource, PrAnnouncement, RssItem, parse_an_txt, parse_rss
+from govorders.sources.nse import NseSource, PrAnnouncement, RssItem, parse_an_txt, parse_rss, subject_is_xbrl
 
 log = logging.getLogger(__name__)
 IST = ZoneInfo("Asia/Kolkata")
@@ -270,7 +270,7 @@ def ingest_nse_pr_rows(session: Session, day: date, rows: list[PrAnnouncement], 
         session.add(Announcement(
             exchange="NSE", source="nse_pr", exch_id=exch_id, company_id=company.id, company_name=r.company,
             scrip=r.symbol, subject=r.subject, headline=r.description, disseminated_at=None, ist_date=day,
-            attachment_url=None, attachment_kind=None, is_xbrl=r.subject.upper().endswith("-XBRL"),
+            attachment_url=None, attachment_kind=None, is_xbrl=subject_is_xbrl(r.subject),
             tier=tri.tier.value, raw={"line": r.line_no, "symbol": r.symbol},
         ))
         st.created += 1

@@ -80,6 +80,18 @@ def link_kind(link: str) -> str:
     return "other"
 
 
+_XBRL_SUBJECT_RE = re.compile(r"(?:-\s*XBRL|\(\s*Sub-para\s*\d+\s*-\s*Para\s*[A-Z]\s*\))\s*$", re.I)
+
+
+def subject_is_xbrl(subject: str | None) -> bool:
+    """Whether an NSE subject names an XBRL filing, for sources without a link (the daily PR file).
+
+    NSE files the XBRL copy of a Regulation 30 disclosure under the PDF's subject plus "-XBRL"
+    ("Trading Window-XBRL") or, for the Para B events, plus the sub-para ("Bagging/Receiving of
+    orders/contracts (Sub-para 4-Para B)")."""
+    return bool(subject and _XBRL_SUBJECT_RE.search(subject))
+
+
 def parse_rss(raw: bytes) -> list[RssItem]:
     root = DET.fromstring(raw)
     items: list[RssItem] = []

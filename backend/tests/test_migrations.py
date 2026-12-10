@@ -170,3 +170,34 @@ def test_a_missing_json_value_is_sql_null_everywhere(tmp_path):
     for url in (src, dst):
         with Session(get_engine(url)) as s:
             assert s.scalars(select(Document.path).where(Document.ocr_pages.is_not(None))).all() == ["b"], url
+
+
+def test_nse_daily_file_xbrl_rows_are_flagged_on_upgrade(tmp_path):
+    cfg = Config(str(BACKEND / "alembic.ini"))
+    cfg.set_main_option("script_location", str(BACKEND / "migrations"))
+    cfg.attributes["configure_logger"] = False
+    eng = create_engine(f"sqlite:///{tmp_path / 'x.db'}")
+
+    def to(rev: str, *, down: bool = False) -> None:
+        with eng.begin() as conn:
+            cfg.attributes["connection"] = conn
+            (command.downgrade if down else command.upgrade)(cfg, rev)
+
+    to("0002_wider_categories")
+    subjects = ["Bagging/Receiving of orders/contracts (Sub-para 4-Para B)", "Trading Window-XBRL",
+                "Bagging/Receiving of orders/contracts"]
+    with eng.begin() as conn:
+        for i, subject in enumerate(subjects, 1):
+            conn.exec_driver_sql(
+                "INSERT INTO announcements (id, exchange, source, exch_id, company_name, ist_date, subject, "
+                "headline, is_xbrl, tier, status, created_at) VALUES (?, 'NSE', 'nse_pr', ?, 'X Ltd', "
+                "'2026-12-08', ?, '', ?, 'order', 'new', '2026-12-08 10:00:00')", (i, f"pr{i}", subject, i == 2))
+    def flags() -> list[int]:
+        with eng.connect() as conn:
+            return [r[0] for r in conn.exec_driver_sql("SELECT is_xbrl FROM announcements ORDER BY id")]
+
+    to("0003_nse_pr_xbrl_flags")
+    assert flags() == [1, 1, 0]
+    to("0002_wider_categories", down=True)
+    assert flags() == [0, 1, 0]
+    eng.dispose()

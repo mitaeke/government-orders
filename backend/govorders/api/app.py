@@ -36,6 +36,7 @@ from govorders.db.models import (
     OrderItem,
 )
 from govorders.enrich.tags import default_tagger
+from govorders.pipeline.dedup.listings import row_is_xbrl
 
 SECTION_LABELS = {
     "government": "Government (incl. govt-linked ≥ threshold)",
@@ -318,7 +319,7 @@ def create_app(db_url: str | None = None, *, static_dir: str | Path | None = Non
         if listing:
             anns = s.scalars(select(Announcement).where(Announcement.id.in_(listing.get("announcements", [])))).all()
             out["nse_listing"] = {"match": listing.get("match"), "rows": [
-                {"subject": a.subject, "description": a.headline, "ist_date": a.ist_date, "is_xbrl": a.is_xbrl,
+                {"subject": a.subject, "description": a.headline, "ist_date": a.ist_date, "is_xbrl": row_is_xbrl(a),
                  "url": ann_url(a)} for a in anns]}
         out["possible_duplicates"] = prov.get("possible_duplicates", [])
         out["awarder"] = _awarder_info(primary.awarder_match if primary else None)

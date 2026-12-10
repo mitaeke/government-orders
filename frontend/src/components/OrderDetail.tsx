@@ -377,7 +377,12 @@ export function OrderDetailBody({ o, reasons }: { o: OrderDetail; reasons?: (r: 
           <div className="mt-3 text-xs">
             <p className="text-ink-2">
               Also listed in NSE's daily announcements file
-              {o.nse_listing.match === "unique" ? ", as the company's only order filing that day" : ", among several order filings by the company that day"} (the
+              {o.nse_listing.match === "unique"
+                ? ", as the company's only order filing that day"
+                : o.nse_listing.match === "agrees"
+                  ? ", in a line whose description matches this order"
+                  : ", among several order filings by the company that day"}{" "}
+              (the
               file has no document link):
             </p>
             <ul className="mt-1 list-disc pl-5 text-ink">

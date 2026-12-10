@@ -30,6 +30,7 @@ from govorders.db.models import (
 )
 from govorders.pipeline.dedup.engine import RULE_PRIORITY, DedupResult, choose_primary, cluster, role_of
 from govorders.pipeline.dedup.features import ItemView
+from govorders.pipeline.dedup.listings import Filing, event_text, is_order_subject, row_is_xbrl, share_rows
 from govorders.pipeline.resolve.registry import Registry, default_registry
 from govorders.pipeline.twins import shingles
 
@@ -262,10 +263,9 @@ class DedupStage:
 
     # -- NSE history listings ----------------------------------------------------------------------------
     def _attach_nse_listings(self, events: list[OrderEvent]) -> int:
-        """NSE PR-bundle rows (subject and description, no document) that say the company filed an order
-        on NSE: linked to the company's BSE-only events of that day or the next.  When a company has
-        several events that day the rows cannot say which is which: each event is marked on NSE only if
-        there are at least as many rows as events."""
+        """NSE PR-bundle rows (subject and description, no document) that say the company filed the order
+        on NSE, linked to the company's BSE-only events.  Rows are shared out by filing — the events read
+        from one BSE filing share NSE's one copy of it — under the rules of ``listings.share_rows``."""
         need = [ev for ev in events if not ev.on_nse and ev.company_id is not None]
         if not need:
             return 0
@@ -279,32 +279,39 @@ class DedupStage:
         by_company: dict[int, list[Announcement]] = defaultdict(list)
         for r in rows:
             by_company[r.company_id].append(r)
+        event_days: dict[int, set[date]] = defaultdict(set)
+        for ev in events:
+            if ev.company_id is not None:
+                event_days[ev.company_id].add(ev.ist_date)
+        need = [ev for ev in need if by_company.get(ev.company_id)]
+        bse_ids = {ev.bse_announcement_id for ev in need if ev.bse_announcement_id}
+        bse = {a.id: a for a in self.s.scalars(select(Announcement).where(Announcement.id.in_(bse_ids)))}
+        keys = dict(self.s.execute(select(Awarder.id, Awarder.key).where(
+            Awarder.id.in_({ev.awarder_id for ev in need if ev.awarder_id}))).all())
+        filings: dict[int, dict[tuple, Filing]] = defaultdict(dict)
+        for ev in sorted(need, key=lambda e: (e.first_disseminated_at is None, e.first_disseminated_at)):
+            entry = self.reg.get(keys.get(ev.awarder_id)) if ev.awarder_id else None
+            b = bse.get(ev.bse_announcement_id)
+            f = filings[ev.company_id].setdefault((ev.ist_date, ev.bse_announcement_id or id(ev)), Filing(
+                day=ev.ist_date, events=[], texts=[], order_subject=is_order_subject(b.subject if b else None)))
+            f.events.append(ev)
+            f.texts.append(event_text(ev, b, entry.names() if entry else ()))
         linked = 0
-        ev_by_company: dict[int, list[OrderEvent]] = defaultdict(list)
-        for ev in need:
-            ev_by_company[ev.company_id].append(ev)
-        for cid, evs in ev_by_company.items():
-            cands = sorted(by_company.get(cid, []), key=lambda r: (r.ist_date, (r.raw or {}).get("line", 0)))
-            for day in sorted({ev.ist_date for ev in evs}):
-                day_evs = [ev for ev in evs if ev.ist_date == day]
-                day_rows = [r for r in cands if r.ist_date in (day, day + timedelta(days=1))]
-                pdf_rows = [r for r in day_rows if not r.is_xbrl]
-                xbrl_rows = [r for r in day_rows if r.is_xbrl]
-                if not pdf_rows and not xbrl_rows:
+        for cid, by_key in filings.items():
+            cands = sorted(by_company[cid], key=lambda r: (r.ist_date, (r.raw or {}).get("line", 0)))
+            share_rows(list(by_key.values()), cands, event_days[cid])
+            for f in by_key.values():
+                if not f.rows:
                     continue
-                unique = len(day_evs) == 1
-                if not unique and len(pdf_rows) < len(day_evs):
-                    continue
-                for ev in day_evs:
+                for ev in f.events:
                     prov = dict(ev.provenance or {})
-                    prov["nse_listing"] = {"announcements": [r.id for r in day_rows],
-                                           "match": "unique" if unique else "same_day_multiple"}
+                    prov["nse_listing"] = {"announcements": [r.id for r in f.rows], "match": f.how}
                     ev.provenance = prov
-                    if pdf_rows:
-                        ev.on_nse = True
-                        if unique:
-                            ev.nse_announcement_id = pdf_rows[0].id
-                    if xbrl_rows:
+                    ev.on_nse = True
+                    if f.how != "same_day_multiple":
+                        pdf = [r for r in f.rows if not row_is_xbrl(r)]
+                        ev.nse_announcement_id = (pdf or f.rows)[0].id
+                    if any(row_is_xbrl(r) for r in f.rows):
                         ev.has_xbrl = True
                     linked += 1
         return linked
