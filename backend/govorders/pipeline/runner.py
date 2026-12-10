@@ -138,8 +138,10 @@ class ExtractStage:
 
     # -- selection ------------------------------------------------------------------------------
     def pending(self, *, tiers=PROCESS_TIERS, reprocess: bool = False, limit: int | None = None,
-                ids: list[int] | None = None) -> list[Announcement]:
+                ids: list[int] | None = None, days: tuple[date, date] | None = None) -> list[Announcement]:
         q = select(Announcement).where(Announcement.tier.in_(tiers))
+        if days:
+            q = q.where(Announcement.ist_date.between(*days))
         if ids:
             q = q.where(Announcement.id.in_(ids))
         elif not reprocess:

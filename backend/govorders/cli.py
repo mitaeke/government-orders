@@ -229,6 +229,56 @@ def extract(
         typer.echo(f"extract: {st}")
 
 
+@app.command("backfill")
+def backfill(
+    start: str = typer.Option(..., "--from", help="First IST day (YYYY-MM-DD), e.g. 2024-01-01."),
+    end: str = typer.Option("", "--to", help="Last IST day (default: yesterday)."),
+    chunk_days: int = typer.Option(7, help="Days per chunk; progress is saved after each chunk."),
+    tiers: str = typer.Option("order,hint,generic", help="Triage tiers whose attachments are downloaded and read. "
+                              "'generic' (misfiled categories) is about 90% of the disk but finds real orders."),
+    max_gb: float = typer.Option(0.0, help="Stop when the corpus reaches this many GB (0 = no limit)."),
+    min_free_gb: float = typer.Option(2.0, help="Stop when the corpus volume has less free space than this."),
+    bse: bool = typer.Option(True, help="BSE announcements and attachments."),
+    nse: bool = typer.Option(True, help="NSE announcement history (daily PR bundles)."),
+    market: bool = typer.Option(True, help="Prices, index levels and market caps for the range."),
+    extract: bool = typer.Option(True, help="Read the new filings after each chunk."),
+    finish: bool = typer.Option(True, help="Resolve awarders and deduplicate when the walk ends."),
+    redo: bool = typer.Option(False, help="Ignore the saved progress and walk the whole range again."),
+    verbose: bool = False,
+) -> None:
+    """Capture, ingest and extract a past date range, resumably (oldest first, chunk by chunk)."""
+    _setup_logging(verbose)
+    from govorders.backfill import GB, Backfill, BackfillOptions, parse_tiers
+    from govorders.capture.runner import today_ist
+    from govorders.db.base import init_db, session_scope
+    from govorders.sources.http import PoliteClient
+
+    s = get_settings()
+    d0 = date.fromisoformat(start)
+    d1 = _parse_day(end, today_ist() - timedelta(days=1))
+    if d1 >= today_ist():
+        raise typer.BadParameter("--to must be before today (today's filings are still arriving)")
+    if d0 > d1:
+        raise typer.BadParameter("--from is after --to")
+    try:
+        tier_list = parse_tiers(tiers)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    opts = BackfillOptions(start=d0, end=d1, chunk_days=chunk_days, tiers=tier_list, max_bytes=int(max_gb * GB),
+                           min_free_bytes=int(min_free_gb * GB), bse=bse, nse=nse, market=market,
+                           extract=extract, finish=finish, redo=redo)
+    init_db()
+    with session_scope() as session:
+        job = Backfill(session, s.corpus_dir, capturer=_capturer(), client=PoliteClient(s), ocr=s.enable_ocr,
+                       tesseract_cmd=s.tesseract_cmd, threshold=s.govt_threshold_pct, progress=typer.echo)
+        rep = job.run(opts)
+    typer.echo(f"backfill: {rep.summary()}")
+    for k, v in rep.finish.items():
+        typer.echo(f"  {k}: {v}")
+    if rep.stopped:
+        raise typer.Exit(3)
+
+
 # ---------------------------------------------------------------------------------------------
 # Awarder registry and resolution
 # ---------------------------------------------------------------------------------------------

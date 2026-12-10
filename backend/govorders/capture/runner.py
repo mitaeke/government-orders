@@ -99,7 +99,10 @@ class Capturer:
         self.progress(f"BSE {day}: {len(out)}/{total} rows in {pages} pages")
         return out
 
-    def capture_bse(self, start: date, end: date, *, download: bool = True, refresh_today: bool = True) -> CaptureStats:
+    def capture_bse(self, start: date, end: date, *, download: bool = True, refresh_today: bool = True,
+                    tiers: Iterable[Tier] | None = None) -> CaptureStats:
+        """List every announcement of each day and download the attachments of ``tiers``."""
+        wanted = DOWNLOAD_TIERS if tiers is None else set(tiers)
         st = CaptureStats()
         for day in daterange(start, end):
             try:
@@ -113,7 +116,7 @@ class Capturer:
             for row in rows:
                 tri = triage_bse_row(row)
                 st.tiers[tri.tier.value] += 1
-                if not download or tri.tier not in DOWNLOAD_TIERS:
+                if not download or tri.tier not in wanted:
                     continue
                 self._download_bse(row, tri.tier.value, st)
         return st

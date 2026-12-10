@@ -278,11 +278,12 @@ def ingest_nse_pr_rows(session: Session, day: date, rows: list[PrAnnouncement], 
     return st
 
 
-def ingest_nse_pr_corpus(session: Session, corpus: Corpus, *, companies: CompanyResolver) -> IngestStats:
+def ingest_nse_pr_corpus(session: Session, corpus: Corpus, *, companies: CompanyResolver,
+                         days: list[date] | None = None) -> IngestStats:
     total = IngestStats()
     for path in sorted(corpus.raw_path("nse/pr").glob("PR*.zip")):
         day = pr_day_from_name(path.name)
-        if day is None:
+        if day is None or (days is not None and day not in days):
             continue
         try:
             members = NseSource.pr_members(path.read_bytes())
