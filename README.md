@@ -33,7 +33,19 @@ evidence level. Anything that cannot be corroborated goes to a review queue inst
 
 `govorders eval` checks the database against hand-audited orders. It fails on any **silent error**
 (an order published with a wrong value, awarder or stage) and on any regression. The current
-results and method are in [docs/EVALUATION.md](docs/EVALUATION.md).
+results and method are in [docs/EVALUATION.md](docs/EVALUATION.md). In short, on five weeks of
+filings (8 Nov to 11 Dec 2026):
+
+- **All 286 accepted orders were checked by hand against their filings, and all 286 are published
+  as checked.** The 95% upper bound on the silent-error rate is 1.3%.
+- **New filings fare worse than that.** On filings the rules had not been fixed against, 2 of 11
+  orders (an earlier version) and 2 of 33 (a live run) had a wrong buyer, and 2 more of the 33 were
+  in the wrong section. Values and stages were right in all of them. Each defect was fixed with a
+  regression test, and a later batch of 9 new orders was all right.
+- **Every merge of copies was checked: 61 of 61 right.** No order is counted twice in the default
+  view.
+- **60% of the orders found wait for a reviewer**, because their value or buyer could not be
+  confirmed. Recall, the orders never found, is not measured yet.
 
 How the "never silently wrong" rule works:
 

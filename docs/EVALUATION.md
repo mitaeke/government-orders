@@ -1,0 +1,519 @@
+# Evaluation
+
+This page explains how accurate the published orders are, how that is measured, and what is not
+measured yet.
+
+The numbers come from pipeline **m1.11**, run on 11 Dec 2026 over the development corpus:
+
+- every BSE announcement from 8 Nov to 11 Dec 2026;
+- NSE's daily announcement files for the trading days from 9 Nov to 10 Dec;
+- NSE's live feed on 8 and 11 Dec.
+
+The days from 9 to 11 Dec came from a live run of the worker, and checking it by hand led to m1.10
+and m1.11 ([The live run](#the-live-run-9-to-11-dec-at-m19)). Commands to reproduce the numbers are
+at the end.
+
+## Summary
+
+- **Every labelled order is published as labelled.** The 286 audit labels cover every order the
+  pipeline accepts, from 8 Nov to 11 Dec, and all 286 are confirmed: no silent errors. With no
+  errors in 286, the 95% upper bound on the silent-error rate is 1.3%.
+- **That figure flatters the pipeline.** The labels and the fixes were made from the same filings.
+  On filings the rules were not fixed against, errors do appear:
+  - At m1.6, 2 of 11 orders from days that reached the corpus late had a wrong awarder (95%
+    interval 5–48%). Their values and stages were right. Both errors are fixed.
+  - In the live run of 9 to 11 Dec, at m1.9, 2 of the 33 newly accepted orders had a wrong
+    awarder (95% interval 2–20%). 2 more appeared in the wrong section because their awarder was
+    missing from the registry, and one order was counted twice. Values and stages were right in
+    all 33. m1.10 fixes all five.
+  - 9 orders from 12 Nov that m1.10 read for the first time were all right.
+- **Deduplication merged nothing wrongly.**
+  - All 61 merges are right (95% interval 94–100%). 4 of them come from a rule added after the live
+    run: it ended two double counts, where a filing's total was also counted as the XBRL copies that
+    list its orders one by one.
+  - A sample of 40 of the 160 matches to NSE's daily file is all plausible.
+  - A probe for missed merges found no order counted twice in the default view. Pairs that look
+    like one order filed twice have at least one side held for review.
+- **Most order items wait for a reviewer.** Of 714 order items, 286 (40%) were accepted and 428 are
+  held, mostly because the value or the awarder could not be confirmed.
+- **Recall is not measured:** nothing yet counts the orders the pipeline never found.
+
+## The audit labels
+
+The labels live in [`backend/eval/labels/audit_m1.yaml`](../backend/eval/labels/audit_m1.yaml).
+
+**How they were made.**
+
+1. Every item the pipeline auto-accepted at m1.3 was checked by hand against its filing: the
+   annexure cells, the narrative and, for NSE, the XBRL.
+2. That audit found silent errors in 13 items.
+3. The errors were fixed in m1.4. Each fix covered a class of defect and came with a regression
+   test built from the real cell text. The labels record the right answers.
+4. Each later pipeline version was diffed item by item against the previous state, and every
+   changed item was checked again.
+
+**Added in December.** On 10 Dec, 13 more items were labelled: every accepted item that had no label
+yet. Each was checked against its filing.
+
+- 11 were filed from 8 to 11 Nov. Those days reached the corpus late, through the backfill command,
+  after the labels above were made.
+- The other 2 were first accepted by a later version.
+- 4 of the 13 are marked *corrected*: m1.6 or m1.7 published them wrongly (see
+  [Out of sample](#out-of-sample)).
+
+**Added on 11 Dec.** 42 more, again every accepted item without a label:
+
+- the 33 that m1.9 first accepted in the live run, 5 of them *corrected*
+  ([The live run](#the-live-run-9-to-11-dec-at-m19));
+- 9 from 12 Nov that m1.10 read for the first time, all right.
+
+One older label was itself wrong. Pasupati Acrylon's order comes from three oil marketing companies,
+but the pipeline published BPCL alone, and the label recorded that. The rule added in m1.10 for lists
+of companies exposed it, and the label is now corrected.
+
+**What they contain.** 286 items, 258 filed on BSE and 28 on NSE.
+
+| | |
+|---|---|
+| Values | 209 exact, 64 approximate, 3 "over", 2 bands, 1 range, 7 stated as undisclosed |
+| Foreign currency | 15 |
+| Awarders not named in the filing | 71 (described instead, for example "a Maharatna PSU") |
+| Ownership | 150 government, 1 government-linked, 74 private, 61 unknown |
+| Domicile | 261 domestic, 21 international, 4 unknown |
+| Verdicts | 263 confirmed as first published, 23 corrected (13 at m1.4, 4 on 10 Dec, 6 on 11 Dec) |
+
+**What is compared.**
+
+- the stage, and whether it counts as order inflow;
+- the awarder's name or, when the filing does not name it, its descriptor (for example, "a
+  Maharatna PSU");
+- domicile, ownership and subclass;
+- the value: basis, currency, amount, upper amount and rupee range.
+
+Rupee values converted from a foreign currency may differ by up to ±0.5%, because the exchange
+rate is the only moving part. Every other field must match exactly.
+
+The labels do not record the *recipient*: the subsidiary, joint venture or unit that a filing names as
+receiving the order. [Fields outside the labels](#fields-outside-the-labels) says how it is checked.
+
+**Corrections.** The labels also list 8 filings that an earlier version published wrongly:
+
+- 3 were not orders at all;
+- 3 do not disclose a value, but the pipeline had taken some other number from the filing;
+- 2 were periodic roll-ups.
+
+If any of them is published the same wrong way again, that is a regression.
+
+## How each labelled order is scored
+
+`govorders eval` puts each labelled item into one of four outcomes:
+
+| Outcome | Meaning |
+|---|---|
+| confirmed | Published, and it matches its label. |
+| **silent error** | Published, but it differs from its label. The design forbids this outcome. |
+| held | Sent to the review queue instead of being published. This is safe, but the order stays hidden until a reviewer accepts it. |
+| missing | No longer found as an order. |
+
+The command exits with a non-zero status on any silent error or regression, so it can gate CI.
+
+The **silent-error rate** is the number of silent errors divided by the number of labelled items
+that were published. Its 95% confidence interval is a Wilson score interval. With zero errors, the
+upper bound is z² / (n + z²), so it depends only on how many items were checked:
+
+| Published labelled items | Upper bound with 0 errors |
+|---|---|
+| 100 | 3.7% |
+| 244 (the labels on 10 Dec) | 1.6% |
+| 253 | 1.5% (the plan's target) |
+| 286 (the labels now) | 1.3% |
+| 765 | 0.5% |
+
+## Results
+
+### In sample
+
+| Outcome | Items |
+|---|---|
+| confirmed | 286 |
+| silent error | 0 |
+| held | 0 |
+| missing | 0 |
+
+None of the 8 corrected filings is published wrongly again (0 regressions). The silent-error rate is
+0.0%, with a 95% interval of 0.0–1.3% (n = 286). The plan aimed for an upper bound of 1.5%, which
+needs 253 error-free items, so that target is met, in sample.
+
+This is not an independent test. The labels were made from the accepted items, and the defects the
+audit found were fixed before the labels were frozen. The result shows that nothing has regressed
+since. It does not show how often a new filing is read wrongly; the next two checks do.
+
+### Out of sample
+
+**Late days (8 to 11 Nov), at m1.6.** Filings from 9 and 11 Nov reached the corpus after the labels
+were made, when the backfill command fetched them. m1.6 accepted 11 orders from those days, and each
+was checked against its filing:
+
+- 2 had a wrong awarder:
+  - Ameenji Rubber's order named the buying office ("Office of the Principal Chief Materials
+    Manager") instead of Central Railway.
+  - Time Technoplast's order published the description "Public-Sector Oil Marketing Company" as if
+    it were a name, of unknown class.
+- A third named the right railway with its office in front ("Office of the PCMM, East Coast
+  Railway").
+- A fourth, L&T's Noida Metro order, was left unclassified: "Noida Metro" was not yet an alias in
+  the registry, so the order appeared under Mixed / Unclassified instead of Government.
+- Values and stages were right in all 11.
+
+2 wrong awarders in 11 orders is 18%, with a 95% interval of 5–48%. All four problems were fixed, in
+m1.7 and m1.8, and the 11 orders are now labelled.
+
+#### The live run (9 to 11 Dec), at m1.9
+
+On 11 Dec the worker ran against the development database as it would in production:
+
+1. `govorders backfill --from 2026-11-12 --to 2026-12-08`: every BSE day was already complete, so it
+   fetched nothing (8 Dec: 679 of 679 filings known).
+2. `govorders worker --once nightly`:
+   - refreshed the security masters (9 companies added, 9,016 updated);
+   - fetched 9 and 10 Dec: 1,145 BSE filings, NSE's two daily files, 260 documents, 3,361 new
+     filings in all;
+   - read 498 of them in 9.8 minutes, with no errors, and found 54 order items.
+3. `govorders worker --once poll`, early afternoon on 11 Dec:
+   - NSE's live feed held 632 filings (44 documents downloaded);
+   - BSE had 196 filings so far that day (36 documents);
+   - of 823 new filings, 80 were read, with 28 order items.
+
+m1.9 accepted 33 order items from these three days. Each was checked by hand against its filing: the
+annexure cells, the letter text and, on NSE, the XBRL. Values and stages were right in all 33. Five
+things were wrong.
+
+**Two wrong awarders.** That is 2 of 33, or 6%, with a 95% interval of 2–20%.
+
+- Srinibas Pradhan Constructions' press release names "A P Construction, Engineers & Contractors".
+  The initials "A P" were taken for the article "a", so the firm was published as an undisclosed
+  description, of unknown class.
+- Marine Electricals' XBRL names three customers with one amount: two private companies and Cochin
+  Shipyard. Only Cochin Shipyard is in the registry, so the whole ₹25.94 Cr was published as its
+  order, under Government.
+
+**Two orders in the wrong section.** The awarder was named correctly, but it was not in the registry.
+Its class was inferred from the legal form, which the order detail marks as inferred.
+
+- Coal India's order from Rajasthan Solar Park Development Company appeared under Other private.
+  The company is owned by the Rajasthan government.
+- NPST's order from Sahakar Sarathi Private Limited (filed on BSE, with an XBRL copy on NSE) also
+  appeared under Other private. NABARD and NCDC hold two-thirds of the company.
+
+**One order counted twice.** Vinyas's letter gives "Domestic Customer ₹28.16 Cr". Its XBRL filings
+list the same orders one by one: Alpha-Elsec ₹22.09 Cr and L&T ₹6.07 Cr. No rule matched a total to
+its parts, so the ₹28.16 Cr was counted twice.
+
+**m1.10 fixes all five,** each with a regression test built from the real text:
+
+- "A" followed by a single capital letter is read as an initial, not an article.
+- A field that lists two or more complete company names is a basket. Each name is classified on
+  its own, and the order counts as government only if every awarder is; a mix goes to Mixed /
+  Unclassified. One company with a unit, an address or a parent ("…, a subsidiary of …") is still
+  one awarder, and so is a joint venture.
+- The registry gains Rajasthan Solar Park Development Company, Sahakar Sarathi with its holdings,
+  NCDC, and Dorjilung Hydro Power. Dorjilung is Bhutanese, held 60% by Druk Green Power; Patel
+  Engineering's held order is from it.
+- A new deduplication rule, `xbrl_parts`, joins a filing's total to the XBRL copies that itemise it.
+  2 to 4 unmatched XBRL amounts must add up to the total, to the precision the total is stated in,
+  and no other set of them may. The event keeps the filing's total, so it is counted once.
+
+**After the fixes.** The whole database was read again with m1.10, and then m1.11 (below). All 33
+items are now published as checked. They were added to the labels, 5 of them marked *corrected*.
+
+**Two more findings from that reprocess.**
+
+- **A second double count, from before the live run.** The new `xbrl_parts` rule also joined Danish
+  Power's 8 Dec filing ("Leading EPC Companies", ₹41.94 Cr) to its two XBRL filings (₹29.10 Cr and
+  ₹12.84 Cr). Those three orders had been counted twice, since 8 Dec.
+- **Nine more orders checked: 9 of 9 right.** The reprocess read 16 filings from 12 Nov for the first
+  time; their attachments had not been linked to them before. It accepted 9. Each was checked against
+  its filing, and all 9 are right: values, buyers, classes and stages, including two L1 bids kept
+  out of inflow and a US$6.83 million order from a ministry of Dominica. One is incomplete rather
+  than wrong: GRE Renew's filing says "Domestic" in a table whose label is split over two rows, so the
+  domicile stays unknown. Its masked buyer puts it under Mixed / Unclassified either way. The 9 are
+  in the labels too.
+
+**Other things the check turned up,** none of them wrong:
+
+- Aurionpro and Monarch Surveyors each filed a second BSE document for the same order. The second
+  copy is held for review, so the default view counts each order once; a reviewer who accepts it
+  links the two.
+- OBSC Perfection's customer is "US-based", but the filing says the order is domestic. With the two
+  in conflict, the order is shown under Mixed / Unclassified.
+- Hazoor Multi Projects and Highway Infrastructure won toll-collection contracts. Their value is the
+  contract amount the filing states.
+- Coal India's annexure gives the estimated cost of the solar and storage project it was awarded,
+  ₹8,000 Cr, as the order's size. It is published as stated.
+
+### Fields outside the labels
+
+The labels do not cover every field. The backstop is a diff of every field of every item between
+two pipeline versions: it shows each change, and each change is checked by hand.
+
+The diff from m1.7 to m1.8 showed that the recipient was wrong in 2 accepted items:
+
+- JSW Infrastructure's recipient came from the letter's copy-to line ("India International
+  Exchange (IFSC) Limited, Unit No. 101").
+- Capacite had typed the awarder, CIDCO, into the row meant for the entity receiving the order.
+
+Seven held items had wrong or redundant recipients too. m1.9 fixes them:
+
+- a name stops at a legal form ("Limited", "LLP" …);
+- "a subsidiary of X" counts only when X is the company itself;
+- a recipient that repeats the awarder or the company is dropped.
+
+The diff from m1.8 to m1.9 changed exactly those 9 recipients, plus the text of 2 held items whose
+garbled awarder is now cut at the column length. The dashboard did not show the recipient until
+m1.9; it now appears in the order detail as "Received by".
+
+The diff from m1.9 to m1.10 changed what the live-run fixes meant to change, and one thing more: the
+execution period of 7 items moved by a day. "To be completed by September, 2027" had ended on the
+10th when the filing was read on 10 Dec, and on the 11th when it was read on 11 Dec, because the
+date parser filled the missing day from the calendar. m1.11 makes such a deadline the last day of
+its month, whatever day the filing is read. The diff from m1.10 to m1.11 changed only those 7
+periods, one buyer's wording, and one review reason of an item that was held anyway.
+
+## The whole corpus
+
+**Filings.**
+
+| Source | Filings | Days |
+|---|---|---|
+| BSE announcements, all categories | 22,536 | 34 calendar days, 8 Nov to 11 Dec |
+| NSE daily announcement files | 31,152 | 22 trading days, 9 Nov to 10 Dec |
+| NSE live feed | 1,847 | 8 and 11 Dec |
+
+**Triage.** Each filing is sorted by its subject, before any document is fetched:
+
+| Tier | Filings | What it holds |
+|---|---|---|
+| order | 933 | the exchanges' order subjects ("Bagging/Receiving of orders/contracts" and its XBRL copy) |
+| hint | 221 | other subjects or headlines that mention an order |
+| generic | 5,524 | uninformative subjects ("General Updates", "Press Release" …), where misfiled orders hide |
+| skip | 48,857 | specific non-order topics: results, board meetings, trading windows … |
+
+The 6,678 filings in the first three tiers are read:
+
+- 3,596 had a document: 3,449 distinct files with 17,585 pages. Only 11 needed OCR on a page.
+- 3,082 had none. All of them are lines from NSE's daily files, which never carry a document; they
+  can only join an event as a listing.
+
+**Decisions** on the 3,596 filings with a document:
+
+| Decision | Filings |
+|---|---|
+| order | 524 |
+| held for review | 135 |
+| not an order | 2,937 |
+
+The largest groups of non-orders are results (435), regulatory actions (197), other disclosures
+(163), court orders (142) and completion certificates (95). Another 1,698 carried no sign of an
+order at all.
+
+**Order items.** These filings hold 714 order items, because one filing can announce several orders.
+
+- 286 (40%) were accepted.
+- 428 (60%) are held. An item can be held for several reasons:
+
+| Reason | Items |
+|---|---|
+| no value found | 193 |
+| no awarder found | 172 |
+| value read only from the narrative, not corroborated (E2) | 162 |
+| awarder read only from the narrative (E2) | 112 |
+| order words, but no sign that the company received the order | 86 |
+| an annexure "consideration" row without an amount | 79 |
+| an annexure without order rows | 67 |
+
+How the accepted items are backed:
+
+| Value evidence | Awarder evidence | Items |
+|---|---|---|
+| E3: a labelled annexure field | E3 | 134 |
+| E4: corroborated by an independent source | E3 | 75 |
+| E4 | E4 | 46 |
+| E3 | E4 | 31 |
+
+By awarder: 147 domestic government, 1 government-linked, 69 domestic private, 44 domestic
+unclassified, 21 international (3 government, 5 private, 13 unclassified) and 4 of unknown domicile.
+
+**Events.** Deduplication turns the 714 items into 653 events:
+
+- 602 come from one filing, 43 from two, 6 from three and 2 from four.
+- 201 are on both exchanges; 111 of them have an XBRL copy.
+- 435 are on BSE only.
+- 17 are on NSE only, all from the two days with NSE's live feed (8 Dec: 8, 11 Dec: 9). All but 2 come
+  from companies listed only on NSE. The other 2 (L&T and S. P. Apparels, both held for review) have
+  no matching BSE filing.
+- 249 events are accepted. The dashboard's default view shows 245 of them, because it leaves out
+  orders between related parties.
+
+**Exchange lag.** Only NSE's live feed gives a time, so the lag between the exchanges is known only
+for 8 and 11 Dec. On those days 22 events were on both exchanges:
+
+- NSE published first in 16 of them, and the median gap was 45 seconds;
+- 13 were within a minute of each other, and 20 within an hour;
+- the outlier is an XBRL copy filed 5.9 days after the PDF.
+
+## Deduplication
+
+The deduplication engine attaches a filing to another filing's event only by one of its rules, and
+it records the rule and the features it used ("why merged" in the order detail). Every attachment it
+made was checked by hand, and so was a sample of its matches in NSE's daily file.
+
+**Merges: 61 of 61 right.** The engine attached 61 filings to another filing's event:
+
+| Rule | Attachments | What it joins |
+|---|---|---|
+| same document | 36 | the same PDF filed twice: on both exchanges, or under two BSE subjects |
+| XBRL copy | 10 | the XBRL filing of an order, up to 7 days after the PDF |
+| press-release companion | 7 | a press release that repeats the order's value and awarder |
+| XBRL parts | 4 | XBRL filings that list one by one the orders a filing gives as one total |
+| same text | 2 | the same letter body in two different files |
+| revision | 2 | a corrected or revised filing, which replaces the earlier one field by field |
+
+41 of them were checked when the corpus ended on 8 Dec; the other 20 came with the live run and the
+m1.10 rules, and were checked the same way. Each of the 61 is the same order as its event, or, for
+the held filings that are not orders (a share swap, a power purchase agreement, an order-book
+update), the same filing. With 61 of 61 right, the 95% interval for merge precision is 94.1–100%.
+
+**The XBRL-parts rule.** Before m1.10, nothing matched a filing's total to its parts, so both were
+counted. The rule joins a filing to 2–4 XBRL copies not matched to anything else, when their amounts
+add up to the filing's amount to the precision it is stated in (at least 3 significant digits),
+within 7 days, and when no other set of them adds up. It fired twice, both right:
+
+- Vinyas, 11 Dec: "Domestic Customer ₹28.16 Cr" = Alpha-Elsec ₹22.09 Cr + L&T ₹6.07 Cr.
+- Danish Power, 8 Dec: "Leading EPC Companies ₹41.94 Cr" = ₹29.10 Cr + ₹12.84 Cr.
+
+The checks that needed the documents:
+
+- ADMACH's press release came 26.5 hours after its purchase order. Its text names the same ₹1.74 Cr
+  order for NDT equipment.
+- ITI's XBRL copy reached NSE 5.9 days after the BSE filing, inside the 7-day window. The value and
+  the awarder agree.
+- EXPO's "Revised" filing changed only the subject line (₹4.01 Cr became ₹1.04 Cr) and carries the same
+  PDF, so it joined as a twin. The order is held, because the PDF states no value.
+
+**Missed merges: not measured, but probed.** Measuring them needs labelled pairs, and there are none
+yet. A probe looked for likely misses: two events of one company within 72 hours, with values
+within 1% or the same awarder and stage. On the final data it found 33 pairs; the probe is wide on
+purpose, so it also catches different orders from one buyer.
+
+- **16 pairs have both sides published, and all 16 are different orders.** Their values or buyers
+  differ, or they are separate items of one filing: three SECI letters of award in one Oneindig
+  filing, Kwick Forensic's three police orders, two Siyaram orders from one buyer on consecutive
+  days, and Ecoboard's two orders of ₹9.90 Cr from two different companies. Kratikal's pair is two
+  orders in one filing: USD 68,981 from a foreign utility, and ₹64 lakh from a bank.
+- **In the other 17, at least one side is held for review.** They include the pairs that look like
+  one order filed twice and not merged: an announcement and its press release, or a re-filing.
+  Examples are Jyoti Structures' ₹272 Cr LOI (the awarder was misread in one copy), Man Industries,
+  Aurionpro, Jupiter Wagons, and ADMACH's purchase order of 12 Nov with its press release of 14 Nov.
+
+So no order is counted twice in the default view. A reviewer who accepts a held side links the two.
+
+**NSE's daily file.** Before the live feed started on 8 Dec, NSE's only record of a filing is a line in
+its daily announcements file. The line gives the subject and a description, but no document and no
+time. Such a line is matched to an event by company and day, and by what the description says.
+
+The audit found two defects in this matching, both fixed before the numbers below:
+
+- NSE files the XBRL copy of an order as "Bagging/Receiving of orders/contracts (Sub-para 4-Para B)".
+  Only "-XBRL" subjects were read as XBRL, so 285 such lines were taken for PDF filings.
+- A results press release that mentioned the order book was matched to a joint-venture filing on
+  company and day alone.
+
+The rules now:
+
+- give each line to one filing at most;
+- let the events read from one filing share its copy;
+- use a press-release title or a "General Updates" note only when it agrees with the order on value,
+  awarder or wording;
+- share bare "Bagging/Receiving" lines among a day's filings only when there are enough of them for
+  every filing.
+
+Every match that changed under the new rules was checked:
+
+- 8 were dropped. 4 had been wrong, and 4 rested on nothing but company and day.
+- 9 were added, and all 9 are right.
+
+A fresh random sample of 40 of the 160 matches is all plausible (95% interval 91.2–100%). A match on a
+bare order line still rests on company and day only, and the order detail says so.
+
+## Other checks
+
+- **PostgreSQL.** A copy of the database (at m1.7) was loaded into PostgreSQL 16. The API answered 270
+  requests from it and from SQLite. All 270 answers matched, except one average that differed in
+  the fifth decimal place.
+- **Tests.** The test suite (418 tests) includes a regression test built from the real text of
+  every defect above. At the time of the PostgreSQL check it passed on both databases.
+- **The deployment, end to end.** The Docker Compose setup was run on a clean database on 11 Dec: a
+  first start that fetched the company masters and two days of history (3,361 filings, 0 failures),
+  a scheduled poll of both exchanges, and a restart. It also showed that BSE's API refuses Debian
+  12's older TLS library, so the image is now based on Debian 13. Details are in
+  [DEPLOY.md](DEPLOY.md#what-was-tested).
+
+## What is not measured yet
+
+These are the honest limits of the numbers above.
+
+- **Recall is not measured.** The labels started from what the pipeline *accepted*. So they
+  measure whether published orders are right, not whether every order was found. Two kinds of
+  order are not counted:
+  - orders filed under a subject the triage never looks at, with no order words in it;
+  - orders that stay in the review queue.
+
+  Measuring recall needs a random sample of *all* filings, each labelled "order" or "not an
+  order" by hand. That is the next labelling task.
+- **No labelled duplicate pairs yet.** The plan called for at least 300. Every merge was checked,
+  and the probe above looked for missed ones, but neither is a labelled sample. So there is no
+  measured recall for deduplication.
+- **NSE is thin in the labels.**
+  - NSE's documents (PDF and XBRL) are available only from the day the live feed started (8 Dec
+    in this corpus).
+  - NSE's daily files carry text without documents.
+  - So most NSE copies join an event as a *listing*: matched on company, day and subject, with
+    no value or awarder to compare.
+- **Companies listed only on NSE are covered only from the live feed's first day.** Events are made
+  from documents, and NSE's daily files carry none. So before 8 Dec, orders from companies not
+  listed on BSE are missing from this corpus. A running worker reads NSE's live feed every few
+  minutes, so this gap closes going forward, but older history needs NSE's announcement API, which
+  refuses this network.
+- **Five weeks of filings.** All the labels come from November and December 2026. Formats from
+  before the XBRL rule (July 2025), and older annexure layouts, are not covered.
+- **Few scanned filings.** OCR ran on 11 documents in the corpus, so OCR accuracy has hardly been
+  tested. The Docker image's OCR install step could not be run in the test network either.
+- **Classes are checked only where the label states them.** Shareholdings in the awarder
+  registry are hand-entered with their sources. Entries not yet verified are shown as
+  unverified in the dashboard, but nothing checks them automatically.
+- **Some fields are outside the labels**, such as the recipient, the execution period and the
+  sector and scheme tags. Only the version-to-version diff checks them.
+
+## Reproducing
+
+On the development database:
+
+```bash
+cd backend
+uv run govorders extract --reprocess    # re-read every filing with the current pipeline
+uv run govorders resolve
+uv run govorders dedup                  # also refreshes tags, materiality and price reaction
+uv run govorders eval --show-held
+```
+
+A fresh database needs the corpus first:
+
+```bash
+uv run govorders db upgrade
+uv run govorders masters fetch
+uv run govorders registry load
+uv run govorders backfill --from 2026-11-08 --to 2026-12-11
+```
+
+The backfill downloads the filings, then extracts, resolves and deduplicates them. The README
+lists its disk use and run time.
