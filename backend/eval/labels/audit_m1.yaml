@@ -9,7 +9,8 @@
 # verdict: confirmed (published as labelled) | corrected (an earlier version published it wrongly; the
 # label is right).
 # value.inr_min / inr_max are rupees; foreign amounts are converted at the ECB rate of the filing day.
-# Corpus: BSE 8 Nov - 8 Dec 2026 and NSE (live feed and daily files). Written 2026-12-09.
+# Corpus: BSE 8 Nov - 11 Dec 2026 and NSE (daily files; live feed from 8 Dec). Written 2026-12-09, extended
+# 2026-12-10 and 2026-12-11.
 
 version: 1
 pipeline: m1.4
@@ -58,10 +59,11 @@ items:
     decision: order
     stage: CONTRACT
     counts_as_inflow: true
-    awarder: {name: "Bharat Petroleum Corporation Limited (BPCL)"}
-    class: {domicile: DOMESTIC, ownership: GOVERNMENT, subclass: cpse}
+    awarder: {name: "Bharat Petroleum Corporation Limited (BPCL), Indian Oil Corporation Limited (IOCL) and Hindustan Petroleum Corporation Limited (HPCL)"}
+    class: {domicile: DOMESTIC, ownership: GOVERNMENT, subclass: basket}
     value: {basis: approx, currency: INR, amount: "3340000000.00", inr_min: 3340000000, inr_max: 3340000000}
-    verdict: confirmed
+    verdict: corrected
+    note: "the filing names three oil marketing companies; up to m1.10 the pipeline published BPCL alone (the other two as its unit), and this label, written at m1.4, recorded that mistake. Found by the m1.10 list rule; corrected 11 Dec"
   - exchange: BSE
     exch_id: "2cc64654-5906-4b53-ba59-708a8967e565"
     item: 0
@@ -2973,6 +2975,546 @@ items:
     value: {basis: approx, currency: INR, amount: "3200000000", inr_min: 3200000000, inr_max: 3200000000}
     verdict: confirmed
     note: "value from the letter text: 'valued around Rs. 320 Crs.'"
+
+  # Added 11 Dec 2026 (m1.11): the 33 items m1.9 first accepted in the live run of 9-11 Dec, each checked by
+  # hand against its filing before any fix. 'corrected' marks the 5 that m1.9 published wrongly (2 awarders,
+  # 2 classes of awarders missing from the registry, 1 XBRL copy of one of them); m1.10 fixed them.
+  - exchange: BSE
+    exch_id: "104c0137-fcec-458e-8433-30e1fcf964de"
+    item: 0
+    company: "Aurionpro Solutions Ltd"
+    filed: 2026-12-09
+    decision: order
+    stage: CONTRACT
+    counts_as_inflow: true
+    awarder: {name: "Maharashtra Metro Rail Corporation Limited (MMRCL)"}
+    class: {domicile: DOMESTIC, ownership: GOVERNMENT, subclass: govt_jv}
+    value: {basis: exact, currency: INR, amount: "1500000000", inr_min: 1500000000, inr_max: 1500000000}
+    verdict: confirmed
+    note: "Nagpur Metro (Maha-Metro); a second BSE filing of this order is held for review"
+  - exchange: BSE
+    exch_id: "0bb8c608-29b9-46c6-9856-9b59a37610d2"
+    item: 0
+    company: "Coal India Ltd"
+    filed: 2026-12-09
+    decision: order
+    stage: LOA
+    counts_as_inflow: true
+    awarder: {name: "Rajasthan Solar Park Development Company Limited"}
+    class: {domicile: DOMESTIC, ownership: GOVERNMENT, subclass: spse}
+    value: {basis: approx, currency: INR, amount: "80000000000", inr_min: 80000000000, inr_max: 80000000000}
+    verdict: corrected
+    note: "m1.9 inferred private from 'Company Limited'; Rajasthan Solar Park Development Company is a Rajasthan state company. The size row gives the estimated cost of the solar and storage project awarded, Rs 8,000 Cr"
+  - exchange: BSE
+    exch_id: "13a1e7ea-d837-4b25-a4be-f3515341e249"
+    item: 0
+    company: "DMR Engineering Ltd"
+    filed: 2026-12-09
+    decision: order
+    stage: WORK_ORDER
+    counts_as_inflow: true
+    awarder: {name: "Druk Green Power Corporation Limited"}
+    class: {domicile: INTERNATIONAL, ownership: GOVERNMENT, subclass: foreign_soe}
+    value: {basis: exact, currency: INR, amount: "50497332.50", inr_min: 50497332, inr_max: 50497332}
+    verdict: confirmed
+  - exchange: BSE
+    exch_id: "c1ec0318-4e8b-4f76-878c-20a813ca3d5e"
+    item: 0
+    company: "JD Cables Ltd"
+    filed: 2026-12-09
+    decision: order
+    stage: WORK_ORDER
+    counts_as_inflow: true
+    awarder: {undisclosed: true, descriptor: "Private Entity"}
+    class: {domicile: DOMESTIC, ownership: PRIVATE, subclass: private_company}
+    value: {basis: approx, currency: INR, amount: "170000000.00", inr_min: 170000000, inr_max: 170000000}
+    verdict: confirmed
+  - exchange: BSE
+    exch_id: "f3c34601-bc89-4ca3-b77f-3dc6bab0adfe"
+    item: 0
+    company: "Monarch Surveyors and Engineering Consultants Ltd"
+    filed: 2026-12-09
+    decision: order
+    stage: LOA
+    counts_as_inflow: true
+    awarder: {name: "North Eastern Railway"}
+    class: {domicile: DOMESTIC, ownership: GOVERNMENT, subclass: central_govt}
+    value: {basis: exact, currency: INR, amount: "224053464.71", inr_min: 224053464, inr_max: 224053464}
+    verdict: confirmed
+    note: "the annexure uses the acquisition template ('Name of the target entity'); a second filing of the order is held"
+  - exchange: BSE
+    exch_id: "399cace7-5c30-472e-834f-034f0f3659ba"
+    item: 0
+    company: "Network People Services Technologies Ltd"
+    filed: 2026-12-09
+    decision: order
+    stage: PO
+    counts_as_inflow: true
+    awarder: {name: "Sahakar Sarathi Private Limited (SSPL)"}
+    class: {domicile: DOMESTIC, ownership: GOVERNMENT, subclass: govt_company}
+    value: {basis: approx, currency: INR, amount: "1092600000.00", inr_min: 1092600000, inr_max: 1092600000}
+    verdict: corrected
+    note: "m1.9 inferred private from 'Private Limited'; NABARD and NCDC hold two-thirds of Sahakar Sarathi"
+  - exchange: BSE
+    exch_id: "df4caefd-8bb5-45fa-9bb8-fc034530c50c"
+    item: 0
+    company: "Om Power Transmission Ltd"
+    filed: 2026-12-09
+    decision: order
+    stage: LOA
+    counts_as_inflow: true
+    awarder: {name: "Hild Projects Private Limited"}
+    class: {domicile: DOMESTIC, ownership: PRIVATE, subclass: private_company}
+    value: {basis: exact, currency: INR, amount: "731819715", inr_min: 731819715, inr_max: 731819715}
+    verdict: confirmed
+    note: "sub-contract for an NTPC solar project"
+  - exchange: BSE
+    exch_id: "745d0a9a-975e-4fcc-b0ec-41817eb8f3c3"
+    item: 0
+    company: "Siyaram Recycling Industries Ltd"
+    filed: 2026-12-09
+    decision: order
+    stage: CONTRACT
+    counts_as_inflow: true
+    awarder: {name: "Anurag Impex"}
+    class: {domicile: DOMESTIC, ownership: PRIVATE, subclass: private_company}
+    value: {basis: exact, currency: INR, amount: "23148202", inr_min: 23148202, inr_max: 23148202}
+    verdict: confirmed
+  - exchange: BSE
+    exch_id: "628d323c-ca7d-46d8-bf18-30ffa72eb7bc"
+    item: 0
+    company: "Ceinsys Tech Ltd"
+    filed: 2026-12-10
+    decision: order
+    stage: CONTRACT
+    counts_as_inflow: true
+    awarder: {name: "T Second India Private Limited"}
+    class: {domicile: DOMESTIC, ownership: PRIVATE, subclass: private_company}
+    value: {basis: exact, currency: INR, amount: "119150000", inr_min: 119150000, inr_max: 119150000}
+    verdict: confirmed
+  - exchange: BSE
+    exch_id: "f166636b-412f-4898-ae97-64bf05f0ef41"
+    item: 0
+    company: "Desco Infratech Ltd"
+    filed: 2026-12-10
+    decision: order
+    stage: PO
+    counts_as_inflow: true
+    awarder: {name: "KP Energy Limited"}
+    class: {domicile: DOMESTIC, ownership: PRIVATE, subclass: private_company}
+    value: {basis: exact, currency: INR, amount: "44409894", inr_min: 44409894, inr_max: 44409894}
+    verdict: confirmed
+    note: "two purchase orders, one total"
+  - exchange: BSE
+    exch_id: "53a6b8f0-676c-455d-a314-69dfa47a52c8"
+    item: 0
+    company: "Hazoor Multi Projects Ltd-$"
+    filed: 2026-12-10
+    decision: order
+    stage: LOA
+    counts_as_inflow: true
+    awarder: {name: "National Highways Authority of India (NHAI)"}
+    class: {domicile: DOMESTIC, ownership: GOVERNMENT, subclass: statutory_body}
+    value: {basis: exact, currency: INR, amount: "1327504635", inr_min: 1327504635, inr_max: 1327504635}
+    verdict: confirmed
+    note: "user-fee collection: the value is the contract amount the filing states"
+  - exchange: BSE
+    exch_id: "51e89bf4-5bff-4ffd-841c-531d275bf2ba"
+    item: 0
+    company: "Highway Infrastructure Ltd"
+    filed: 2026-12-10
+    decision: order
+    stage: LOA
+    counts_as_inflow: true
+    awarder: {name: "Ahmedabad Urban Development Authority (AUDA)"}
+    class: {domicile: DOMESTIC, ownership: GOVERNMENT, subclass: statutory_body}
+    value: {basis: exact, currency: INR, amount: "1080777777", inr_min: 1080777777, inr_max: 1080777777}
+    verdict: confirmed
+    note: "user-fee collection: the value is the contract amount the filing states"
+  - exchange: BSE
+    exch_id: "f232aa42-a465-4420-94ad-601b04724276"
+    item: 0
+    company: "Mini Diamonds India Ltd"
+    filed: 2026-12-10
+    decision: order
+    stage: CONTRACT
+    counts_as_inflow: true
+    awarder: {name: "AURA DIAMOND"}
+    class: {domicile: DOMESTIC, ownership: UNKNOWN, subclass: unknown}
+    value: {basis: exact, currency: INR, amount: "145000000.00", inr_min: 145000000, inr_max: 145000000}
+    verdict: confirmed
+  - exchange: BSE
+    exch_id: "6d660032-2afc-44fb-beb9-50b66fe33a58"
+    item: 0
+    company: "PTC Industries Ltd"
+    filed: 2026-12-10
+    decision: order
+    stage: CONTRACT
+    counts_as_inflow: true
+    awarder: {name: "Indian Air Force (IAF)"}
+    class: {domicile: DOMESTIC, ownership: GOVERNMENT, subclass: central_govt}
+    value: {basis: undisclosed}
+    verdict: confirmed
+    note: "filed twice on BSE; one event"
+  - exchange: BSE
+    exch_id: "f4215c0e-e88b-4944-bd97-878126d665ee"
+    item: 0
+    company: "PTC Industries Ltd"
+    filed: 2026-12-10
+    decision: order
+    stage: CONTRACT
+    counts_as_inflow: true
+    awarder: {name: "Indian Air Force (IAF)"}
+    class: {domicile: DOMESTIC, ownership: GOVERNMENT, subclass: central_govt}
+    value: {basis: undisclosed}
+    verdict: confirmed
+    note: "filed twice on BSE; one event"
+  - exchange: BSE
+    exch_id: "80cda60a-6e96-4d53-8889-b8d6bed83b36"
+    item: 0
+    company: "Rossell Techsys Ltd"
+    filed: 2026-12-10
+    decision: order
+    stage: PO
+    counts_as_inflow: true
+    awarder: {undisclosed: true, descriptor: "Overseas customer in a Semiconductor segment"}
+    class: {domicile: INTERNATIONAL, ownership: UNKNOWN, subclass: unknown}
+    value: {basis: over, currency: USD, amount: "6700000.0", inr_min: 621626000, inr_max: null, fx_rate: 92.78}
+    verdict: confirmed
+  - exchange: BSE
+    exch_id: "2546c279-00ce-4674-a6ec-440b79339dec"
+    item: 0
+    company: "Sattrix Information Security Ltd"
+    filed: 2026-12-10
+    decision: order
+    stage: CONTRACT
+    counts_as_inflow: true
+    awarder: {undisclosed: true, descriptor: "One of the leading pharmaceutical company."}
+    class: {domicile: DOMESTIC, ownership: UNKNOWN, subclass: unknown}
+    value: {basis: exact, currency: INR, amount: "28001220", inr_min: 28001220, inr_max: 28001220}
+    verdict: confirmed
+  - exchange: NSE
+    exch_id: "ETOETRANS_11122026091527_L1_9_SE_Intimation_Lowest_Bidder_WR_Virar_Surat.pdf"
+    item: 0
+    company: "E To E Transportation Infrastructure Limited"
+    filed: 2026-12-11
+    decision: order
+    stage: L1
+    counts_as_inflow: false
+    awarder: {name: "Western Railway"}
+    class: {domicile: DOMESTIC, ownership: GOVERNMENT, subclass: central_govt}
+    value: {basis: exact, currency: INR, amount: "378120209.78", inr_min: 378120209, inr_max: 378120209}
+    verdict: confirmed
+    note: "L1: pipeline, not inflow"
+  - exchange: NSE
+    exch_id: "ENVIPO_11122026121149_Order_11_12_2026.pdf"
+    item: 0
+    company: "Envirotech Systems Limited"
+    filed: 2026-12-11
+    decision: order
+    stage: PO
+    counts_as_inflow: true
+    awarder: {name: "GMMCO Limited"}
+    class: {domicile: DOMESTIC, ownership: PRIVATE, subclass: private_company}
+    value: {basis: approx, currency: INR, amount: "182752500", inr_min: 182752500, inr_max: 182752500}
+    verdict: confirmed
+  - exchange: NSE
+    exch_id: "KAYCEE_11122026111124_Letter_of_Award_KAY_CEE.pdf"
+    item: 0
+    company: "Kay Cee Energy & Infra Limited"
+    filed: 2026-12-11
+    decision: order
+    stage: WORK_ORDER
+    counts_as_inflow: true
+    awarder: {name: "Delhi Metro Rail Corporation Ltd"}
+    class: {domicile: DOMESTIC, ownership: GOVERNMENT, subclass: govt_jv}
+    value: {basis: exact, currency: INR, amount: "204888479.79", inr_min: 204888479, inr_max: 204888479}
+    verdict: confirmed
+  - exchange: NSE
+    exch_id: "REG30_PARA_B_22707_WebXMLFile_20261211_111322805.xml"
+    item: 0
+    company: "Kay Cee Energy & Infra Limited"
+    filed: 2026-12-11
+    decision: order
+    stage: CONTRACT
+    counts_as_inflow: true
+    awarder: {name: "Delhi Metro Rail Corporation Limited"}
+    class: {domicile: DOMESTIC, ownership: GOVERNMENT, subclass: govt_jv}
+    value: {basis: exact, currency: INR, amount: "204888479", inr_min: 204888479, inr_max: 204888479}
+    verdict: confirmed
+    note: "XBRL copy"
+  - exchange: NSE
+    exch_id: "REG30_PARA_B_16788_WebXMLFile_20261211_104923154.xml"
+    item: 0
+    company: "Marine Electricals (India) Limited"
+    filed: 2026-12-11
+    decision: order
+    stage: CONTRACT
+    counts_as_inflow: true
+    awarder: {name: "Adaniconnex Private Limited, Digital Edge DC (India) Pvt Ltd, Cochin Shipyard Limited"}
+    class: {domicile: DOMESTIC, ownership: UNKNOWN, subclass: basket}
+    value: {basis: exact, currency: INR, amount: "259383574", inr_min: 259383574, inr_max: 259383574}
+    verdict: corrected
+    note: "m1.9 published the order as Cochin Shipyard's (government): the XBRL names three customers, two of them private, with one amount"
+  - exchange: NSE
+    exch_id: "REG30_PARA_B_19148_WebXMLFile_20261211_124948210.xml"
+    item: 0
+    company: "Network People Services Technologies Limited"
+    filed: 2026-12-11
+    decision: order
+    stage: CONTRACT
+    counts_as_inflow: true
+    awarder: {name: "Sahakar Sarathi Private Limited (SSPL)"}
+    class: {domicile: DOMESTIC, ownership: GOVERNMENT, subclass: govt_company}
+    value: {basis: exact, currency: INR, amount: "1092557200", inr_min: 1092557200, inr_max: 1092557200}
+    verdict: corrected
+    note: "XBRL copy; m1.9 inferred private (see the BSE filing)"
+  - exchange: NSE
+    exch_id: "OBSCPERFECTION_11122026102417_OBSCP_Disclosure_Receipt_of_Nomination_Letter_11122026.pdf"
+    item: 0
+    company: "OBSC Perfection Limited"
+    filed: 2026-12-11
+    decision: order
+    stage: CONTRACT
+    counts_as_inflow: true
+    awarder: {undisclosed: true, descriptor: "US-based Industrial Equipment Manufacturer"}
+    class: {domicile: DOMESTIC, ownership: UNKNOWN, subclass: unknown}
+    value: {basis: exact, currency: INR, amount: "52000000.0", inr_min: 52000000, inr_max: 52000000}
+    verdict: confirmed
+    note: "the filing says domestic, the description says US-based: shown unclassified"
+  - exchange: BSE
+    exch_id: "598fdc14-c37b-4329-9695-e4dae6e64480"
+    item: 0
+    company: "RailTel Corporation of India Ltd"
+    filed: 2026-12-11
+    decision: order
+    stage: WORK_ORDER
+    counts_as_inflow: true
+    awarder: {name: "IndianNavy"}
+    class: {domicile: DOMESTIC, ownership: GOVERNMENT, subclass: central_govt}
+    value: {basis: exact, currency: INR, amount: "5253124000", inr_min: 5253124000, inr_max: 5253124000}
+    verdict: confirmed
+    note: "'IndianNavy' as printed"
+  - exchange: NSE
+    exch_id: "RAILTEL_11122026110917_Railtel_Order_Book_Company_Rep_101226.pdf"
+    item: 0
+    company: "Railtel Corporation Of India Limited"
+    filed: 2026-12-11
+    decision: order
+    stage: WORK_ORDER
+    counts_as_inflow: true
+    awarder: {name: "IndianNavy"}
+    class: {domicile: DOMESTIC, ownership: GOVERNMENT, subclass: central_govt}
+    value: {basis: exact, currency: INR, amount: "5253124000", inr_min: 5253124000, inr_max: 5253124000}
+    verdict: confirmed
+    note: "'IndianNavy' as printed"
+  - exchange: NSE
+    exch_id: "REG30_PARA_B_18826_WebXMLFile_20261211_111906284.xml"
+    item: 0
+    company: "Railtel Corporation Of India Limited"
+    filed: 2026-12-11
+    decision: order
+    stage: CONTRACT
+    counts_as_inflow: true
+    awarder: {name: "Indian Navy"}
+    class: {domicile: DOMESTIC, ownership: GOVERNMENT, subclass: central_govt}
+    value: {basis: exact, currency: INR, amount: "5253124000", inr_min: 5253124000, inr_max: 5253124000}
+    verdict: confirmed
+    note: "XBRL copy"
+  - exchange: NSE
+    exch_id: "SPCL_11122026134659_Press_Release_.pdf"
+    item: 1
+    company: "Srinibas Pradhan Constructions Limited"
+    filed: 2026-12-11
+    decision: order
+    stage: WORK_ORDER
+    counts_as_inflow: true
+    awarder: {name: "A P Construction, Engineers & Contractors"}
+    class: {domicile: UNKNOWN, ownership: UNKNOWN, subclass: unknown}
+    value: {basis: exact, currency: INR, amount: "449300000.00", inr_min: 449300000, inr_max: 449300000}
+    verdict: corrected
+    note: "m1.9 read the initials 'A P' as the article 'a' and published the firm as an undisclosed description; the client is NTPC Mining"
+  - exchange: NSE
+    exch_id: "REG30_PARA_B_22447_WebXMLFile_20261211_132115514.xml"
+    item: 0
+    company: "Vinyas Innovative Technologies Limited"
+    filed: 2026-12-11
+    decision: order
+    stage: CONTRACT
+    counts_as_inflow: true
+    awarder: {name: "Alpha-Elsec Defense & Aerospace Systems"}
+    class: {domicile: DOMESTIC, ownership: PRIVATE, subclass: private_company}
+    value: {basis: exact, currency: INR, amount: "220899640", inr_min: 220899640, inr_max: 220899640}
+    verdict: confirmed
+    note: "XBRL; one of the two orders the PDF totals as 'Domestic Customer'"
+  - exchange: NSE
+    exch_id: "REG30_PARA_B_22447_WebXMLFile_20261211_132129792.xml"
+    item: 0
+    company: "Vinyas Innovative Technologies Limited"
+    filed: 2026-12-11
+    decision: order
+    stage: CONTRACT
+    counts_as_inflow: true
+    awarder: {name: "Elbit Systems Electro Optics"}
+    class: {domicile: INTERNATIONAL, ownership: UNKNOWN, subclass: unknown}
+    value: {basis: exact, currency: INR, amount: "226003017", inr_min: 226003017, inr_max: 226003017}
+    verdict: confirmed
+    note: "XBRL copy of the 'International Customer' order"
+  - exchange: NSE
+    exch_id: "REG30_PARA_B_22447_WebXMLFile_20261211_132141154.xml"
+    item: 0
+    company: "Vinyas Innovative Technologies Limited"
+    filed: 2026-12-11
+    decision: order
+    stage: CONTRACT
+    counts_as_inflow: true
+    awarder: {name: "Larsen and Turbo Limited"}
+    class: {domicile: DOMESTIC, ownership: PRIVATE, subclass: private_company}
+    value: {basis: exact, currency: INR, amount: "60706390", inr_min: 60706390, inr_max: 60706390}
+    verdict: confirmed
+    note: "XBRL; one of the two orders the PDF totals as 'Domestic Customer'; 'Larsen and Turbo' as printed"
+  - exchange: NSE
+    exch_id: "VINYAS_11122026132008_Reg_30_Intimation_Bagging_Of_Orders.pdf"
+    item: 0
+    company: "Vinyas Innovative Technologies Limited"
+    filed: 2026-12-11
+    decision: order
+    stage: PO
+    counts_as_inflow: true
+    awarder: {undisclosed: true, descriptor: "Domestic Customer"}
+    class: {domicile: DOMESTIC, ownership: UNKNOWN, subclass: unknown}
+    value: {basis: exact, currency: INR, amount: "281600000.00", inr_min: 281600000, inr_max: 281600000}
+    verdict: confirmed
+    note: "the total of two orders the XBRL copies list one by one (22.09 + 6.07 Cr); m1.9 counted both"
+  - exchange: NSE
+    exch_id: "VINYAS_11122026132008_Reg_30_Intimation_Bagging_Of_Orders.pdf"
+    item: 1
+    company: "Vinyas Innovative Technologies Limited"
+    filed: 2026-12-11
+    decision: order
+    stage: PO
+    counts_as_inflow: true
+    awarder: {undisclosed: true, descriptor: "International Customer"}
+    class: {domicile: INTERNATIONAL, ownership: UNKNOWN, subclass: unknown}
+    value: {basis: exact, currency: INR, amount: "226000000.00", inr_min: 226000000, inr_max: 226000000}
+    verdict: confirmed
+  # Added 11 Dec 2026 (m1.11): 9 items from 12 Nov first read at m1.10, when their attachments were linked;
+  # each checked by hand against its filing, all 9 right.
+  - exchange: BSE
+    exch_id: "666f995b-6365-4ac8-832d-33f31c6cc5d0"
+    item: 0
+    company: "Admach Systems Ltd"
+    filed: 2026-11-12
+    decision: order
+    stage: PO
+    counts_as_inflow: true
+    awarder: {undisclosed: true, descriptor: "A renowned domestic company in the NDT industry, offering NDT Equipment- X-Ray cabinet systems."}
+    class: {domicile: DOMESTIC, ownership: UNKNOWN, subclass: unknown}
+    value: {basis: exact, currency: INR, amount: "9704000.00", inr_min: 9704000, inr_max: 9704000}
+    verdict: confirmed
+    note: "a press release of 14 Nov repeats the order: the two events are flagged as a possible duplicate"
+  - exchange: BSE
+    exch_id: "4bd7c642-e2c2-47ea-ad36-d30405a64d1f"
+    item: 0
+    company: "Dev Information Technology Ltd"
+    filed: 2026-11-12
+    decision: order
+    stage: WORK_ORDER
+    counts_as_inflow: true
+    awarder: {name: "Gujarat Metro Rail Corporation Limited (GMRCL)"}
+    class: {domicile: DOMESTIC, ownership: GOVERNMENT, subclass: govt_jv}
+    value: {basis: approx, currency: INR, amount: "15800000.00", inr_min: 15800000, inr_max: 15800000}
+    verdict: confirmed
+  - exchange: BSE
+    exch_id: "cd2b8751-006b-4368-b89f-9c0a9fb2a7a4"
+    item: 0
+    company: "Dev Information Technology Ltd"
+    filed: 2026-11-12
+    decision: order
+    stage: WORK_ORDER
+    counts_as_inflow: true
+    awarder: {name: "Vadodara Municipal Corporation (VMC)"}
+    class: {domicile: DOMESTIC, ownership: GOVERNMENT, subclass: local_body}
+    value: {basis: approx, currency: INR, amount: "155000000.00", inr_min: 155000000, inr_max: 155000000}
+    verdict: confirmed
+    note: "revenue over three years, as stated"
+  - exchange: BSE
+    exch_id: "e12a8ec0-1dfb-4ac5-8551-ec6f3d67a64c"
+    item: 0
+    company: "Dilip Buildcon Ltd"
+    filed: 2026-11-12
+    decision: order
+    stage: L1
+    counts_as_inflow: false
+    awarder: {name: "Gurugram Metro Rail Limited (GMRL)"}
+    class: {domicile: DOMESTIC, ownership: GOVERNMENT, subclass: spse}
+    value: {basis: exact, currency: INR, amount: "4194700000.00", inr_min: 4194700000, inr_max: 4194700000}
+    verdict: confirmed
+    note: "L1: pipeline, not inflow"
+  - exchange: BSE
+    exch_id: "adf55bd6-70bf-4257-9b5c-c8e6c12b23c1"
+    item: 0
+    company: "Dynacons Systems & Solutions Ltd"
+    filed: 2026-11-12
+    decision: order
+    stage: CONTRACT
+    counts_as_inflow: true
+    awarder: {name: "Ministry of Public Works, Public Utilities and Digital Economy, Caribbean Digital Transformation Project Unit, Commonwealth of Dominica"}
+    class: {domicile: INTERNATIONAL, ownership: GOVERNMENT, subclass: foreign_govt}
+    value: {basis: exact, currency: USD, amount: "6831084.46", inr_min: 642395182, inr_max: 642395182, fx_rate: 94.04}
+    verdict: confirmed
+    note: "a Caribbean government ministry (Commonwealth of Dominica)"
+  - exchange: BSE
+    exch_id: "f9cfd992-578e-4af3-86af-b268d5e97712"
+    item: 0
+    company: "GRE Renew Enertech Ltd"
+    filed: 2026-11-12
+    decision: order
+    stage: CONTRACT
+    counts_as_inflow: true
+    awarder: {undisclosed: true, descriptor: "masked (**)"}
+    class: {domicile: UNKNOWN, ownership: UNKNOWN, subclass: unknown}
+    value: {basis: exact, currency: INR, amount: "4266683", inr_min: 4266683, inr_max: 4266683}
+    verdict: confirmed
+    note: "masked buyer; the filing's domestic flag sits in a label split over two rows, so the domicile stays unknown"
+  - exchange: BSE
+    exch_id: "f9cfd992-578e-4af3-86af-b268d5e97712"
+    item: 1
+    company: "GRE Renew Enertech Ltd"
+    filed: 2026-11-12
+    decision: order
+    stage: CONTRACT
+    counts_as_inflow: true
+    awarder: {undisclosed: true, descriptor: "masked (**)"}
+    class: {domicile: UNKNOWN, ownership: UNKNOWN, subclass: unknown}
+    value: {basis: exact, currency: INR, amount: "10781100", inr_min: 10781100, inr_max: 10781100}
+    verdict: confirmed
+    note: "masked buyer; domicile unknown as above"
+  - exchange: BSE
+    exch_id: "ade06fdf-faa5-4b20-8907-2833611a536d"
+    item: 0
+    company: "Praruh Technologies Ltd"
+    filed: 2026-11-12
+    decision: order
+    stage: LOA
+    counts_as_inflow: true
+    awarder: {name: "Delhi Metro Rail Corporation Ltd"}
+    class: {domicile: DOMESTIC, ownership: GOVERNMENT, subclass: govt_jv}
+    value: {basis: exact, currency: INR, amount: "78078092.24", inr_min: 78078092, inr_max: 78078092}
+    verdict: confirmed
+  - exchange: BSE
+    exch_id: "5b536baf-cd30-40a6-b911-0a7125eb9dff"
+    item: 0
+    company: "Sai Urja Indo Ventures Ltd"
+    filed: 2026-11-12
+    decision: order
+    stage: L1
+    counts_as_inflow: false
+    awarder: {name: "NTPC Limited"}
+    class: {domicile: DOMESTIC, ownership: GOVERNMENT, subclass: cpse}
+    value: {basis: exact, currency: INR, amount: "88400000.00", inr_min: 88400000, inr_max: 88400000}
+    verdict: confirmed
+    note: "L1: pipeline, not inflow"
 
 # Filings m1.3 auto-accepted wrongly. The label is the right answer; 'was' is what used to be published.
 corrections:

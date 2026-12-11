@@ -316,3 +316,13 @@ def test_a_list_of_companies_stays_whole():
                 "Adani Infra (India) Limited, a subsidiary of Adani Enterprises Limited",
                 "GMMCO Limited, Survey No 17, Hayathnagar, Hyderabad, Telangana, 501505"):
         assert entity_list(one) is None, one
+
+
+def test_a_list_is_found_behind_a_descriptive_bracket():
+    # Pasupati Acrylon: the three oil marketing companies were published as BPCL alone, the others as its "unit"
+    cell = ('Bharat Petroleum Corporation Limited (BPCL), Indian Oil Corporation Limited (IOCL) and Hindustan '
+            'Petroleum Corporation Limited (HPCL) (hereinafter collectively referred as "Oil Marketing Companies" '
+            'or "OMCs").')
+    c = parse_awarder_cell(cell)
+    assert c.name == ("Bharat Petroleum Corporation Limited (BPCL), Indian Oil Corporation Limited (IOCL) and "
+                      "Hindustan Petroleum Corporation Limited (HPCL)") and c.unit == ""

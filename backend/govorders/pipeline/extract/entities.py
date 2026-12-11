@@ -642,11 +642,11 @@ def parse_awarder_cell(cell: str) -> AwarderCell:
             return f" ({inner})"
         out.appositives.append(inner)
         return " "
-    if entity_list(main):  # several awarders in one field: keep them all, never one with the rest as its "unit"
-        out.name = re.sub(r"\s*,\s*", ", ", re.sub(r"\s+", " ", main)).strip(" ,;")
-        return out
     main = re.sub(r"\s*\(([^()]{1,160})\)", _paren, main)
     main = re.sub(r"\s+", " ", main).strip(" ,;-–")
+    if entity_list(main.rstrip(" .")):  # several awarders in one field: all of them, never one with the rest as "unit"
+        out.name = re.sub(r"\s*,\s*", ", ", main.rstrip(" .")).strip(" ,;")
+        return out
     # label fragments that wrapped into the value column ("… Private Limited order /contract")
     main = re.sub(r"(?i)\s+(?:the\s+)?(?:orders?|contracts?)(?:\s*/\s*(?:orders?|contracts?))?\s*[;:]?$", "", main)
     # unit / address tail after a comma (keep "…, Government of Chhattisgarh")
