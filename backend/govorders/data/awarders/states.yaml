@@ -247,6 +247,8 @@ groups:
       - {key: rj-rvun, name: Rajasthan Rajya Vidyut Utpadan Nigam Limited, sector: Power, aliases: [RVUN, RVUNL, RRVUNL]}
       - {key: rj-ruvnl, name: Rajasthan Urja Vikas Nigam Limited, sector: Power, aliases: [RUVNL]}
       - {key: rj-rrecl, name: Rajasthan Renewable Energy Corporation Limited, sector: Renewables, aliases: [RRECL]}
+      - {key: rj-rspdcl, name: Rajasthan Solar Park Development Company Limited, parent: rj-rrecl, sector: Renewables,
+         aliases: [RSPDCL], source: "a subsidiary of Rajasthan Renewable Energy Corporation (Government of Rajasthan)"}
       - {key: rj-riico, name: Rajasthan State Industrial Development and Investment Corporation Limited, aliases: [RIICO]}
       - {key: rj-phed, name: "Public Health Engineering Department, Rajasthan", kind: department, sector: Water, aliases: [PHED Rajasthan]}
       - {key: rj-ruidp, name: Rajasthan Urban Infrastructure Development Project, kind: department, aliases: [RUIDP]}

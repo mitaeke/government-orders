@@ -108,6 +108,30 @@ def test_baskets():
     assert section_of(r.domicile, r.ownership, r.subclass, r.govt_pct, r.govt_pct_fi) == "government"
 
 
+def test_a_list_of_companies_is_a_basket_classed_by_all_of_them():
+    # Marine Electricals' XBRL names three customers with one amount; only Cochin Shipyard is in the
+    # registry, and the order must not be published as Cochin Shipyard's (a government order)
+    r = R.resolve(name="Adaniconnex Private Limited", unit="Digital Edge DC (India) Pvt Ltd, Cochin Shipyard Limited",
+                  on=D, stated_domicile="DOMESTIC")
+    assert (r.subclass, r.ownership, r.key) == ("basket", "UNKNOWN", None) and "class:mixed_basket" in r.reasons
+    assert section_of(r.domicile, r.ownership, r.subclass, r.govt_pct, r.govt_pct_fi) == "mixed"
+    assert r.match["parts"] == ["Adaniconnex Private Limited", "Digital Edge DC (India) Pvt Ltd", "Cochin Shipyard Limited"]
+    r = R.resolve(name="Hild Projects Private Limited and Tata Projects Limited", on=D, stated_domicile="DOMESTIC")
+    assert (r.subclass, r.ownership) == ("basket", "PRIVATE")
+    # one company with a unit, an address or a parent stays one awarder
+    assert R.resolve(name="GMMCO Limited", unit="Survey No 17, Hayathnagar, Hyderabad, Telangana, 501505", on=D).subclass != "basket"
+    assert R.resolve(name="Larsen & Toubro Limited", on=D).key == "lt"
+
+
+def test_registry_additions_from_the_live_run():
+    # a state solar park company, a NABARD/NCDC company and a Bhutanese state company's project company
+    assert R.resolve(name="Rajasthan Solar Park Development Company Limited", on=D).ownership == "GOVERNMENT"
+    r = R.resolve(name="Sahakar Sarathi Private Limited (SSPL)", on=D)
+    assert (r.ownership, round(r.govt_pct)) == ("GOVERNMENT", 67)
+    r = R.resolve(name="Dorjilung Hydro Power Limited (DHPL)", on=D)
+    assert (r.domicile, r.ownership) == ("INTERNATIONAL", "GOVERNMENT")
+
+
 # -- ownership ----------------------------------------------------------------------------------------
 @pytest.mark.parametrize(("k", "on", "pct", "own"), [
     ("nmial", D, 45.24, "GOVT_LINKED"),  # CIDCO 26 + MIAL 74 × AAI's 26%

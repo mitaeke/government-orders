@@ -124,6 +124,7 @@ entries:
   - {key: irdai, name: Insurance Regulatory and Development Authority of India, kind: statutory, parent: mof, verified: true, aliases: [IRDAI]}
   - {key: trai, name: Telecom Regulatory Authority of India, kind: statutory, parent: dot, verified: true, aliases: [TRAI]}
   - {key: nabard, name: National Bank for Agriculture and Rural Development, kind: statutory, parent: mof, verified: true, aliases: [NABARD]}
+  - {key: ncdc, name: National Cooperative Development Corporation, kind: statutory, verified: true}
   - {key: sidbi, name: Small Industries Development Bank of India, kind: statutory, parent: mof, verified: true, aliases: [SIDBI]}
   - {key: eximindia, name: Export-Import Bank of India, kind: statutory, parent: mof, verified: true, aliases: [EXIM Bank, India Exim Bank, Exim Bank of India, Export Import Bank of India]}
   - {key: nhb, name: National Housing Bank, kind: statutory, parent: mof, verified: true, aliases: [NHB]}

@@ -203,3 +203,41 @@ def test_value_relations():
     assert value_relation(band, item(amount="120000000000"))[0] == "compatible"  # never a positive key
     assert value_relation(base, item(amount=None, basis="undisclosed"))[0] == "na"
     assert significant_digits("14410400000") == 6 and significant_digits("120000000") == 2
+
+
+def test_a_total_and_the_xbrl_copies_that_itemise_it_are_one_event():
+    # Vinyas, 11 Dec: the PDF gives "Domestic Customer Rs 28.16 Cr" and "International Customer Rs 22.60 Cr";
+    # its three XBRL filings name Alpha-Elsec (22.09 Cr), Elbit (22.60 Cr) and L&T (6.07 Cr)
+    kw = dict(exchange="NSE", awarder_key=None)
+    dom = item(ann=9001, idx=0, amount="281600000.00", awarder_name=None, undisclosed=True,
+               descriptor="Domestic Customer", **kw)
+    intl = item(ann=9001, idx=1, amount="226000000.00", awarder_name=None, undisclosed=True,
+                descriptor="International Customer", **kw)
+    alpha = item(minutes=1, xbrl=True, amount="220899640", awarder_name="Alpha-Elsec Defense & Aerospace Systems", **kw)
+    elbit = item(minutes=1, xbrl=True, amount="226003017", awarder_name="Elbit Systems Electro Optics", **kw)
+    lt = item(minutes=2, xbrl=True, amount="60706390", awarder_name="Larsen and Turbo Limited", **kw)
+    res = cluster([dom, intl, alpha, elbit, lt])
+    assert groups(res, dom, intl, alpha, elbit, lt) == [[0, 2, 4], [1, 3]]
+    assert res.attach[alpha.item_id].rule == res.attach[lt.item_id].rule == "xbrl_parts"
+    assert res.attach[lt.item_id].extra["parts_sum"] == 281606030
+    assert role_of(alpha, dom, res.attach[alpha.item_id]) == "xbrl_part"
+    assert choose_primary([dom, alpha, lt]) is dom  # the event keeps the filing's total
+
+
+def test_xbrl_parts_need_a_precise_total_and_a_single_way_to_make_it():
+    kw = dict(exchange="NSE", awarder_key=None, awarder_name=None, undisclosed=True, descriptor="Domestic Customer")
+    # "Rs 30 Crore" (one significant digit) could be any two amounts near it
+    rough = item(amount="300000000", **kw)
+    a = item(minutes=1, xbrl=True, amount="180000000", exchange="NSE", awarder_name="A Limited")
+    b = item(minutes=1, xbrl=True, amount="120500000", exchange="NSE", awarder_name="B Limited")
+    assert len(cluster([rough, a, b]).clusters) == 3
+    # a month's roll-up is not the total of the orders filed one by one
+    rollup = item(amount="281600000.00", stage="AGGREGATE_UPDATE", **kw)
+    c = item(minutes=1, xbrl=True, amount="220899640", exchange="NSE", awarder_name="C Limited")
+    d = item(minutes=1, xbrl=True, amount="60706390", exchange="NSE", awarder_name="D Limited")
+    assert len(cluster([rollup, c, d]).clusters) == 3
+    # two different pairs add up to the total: leave all of them apart
+    total = item(amount="281600000.00", **kw)
+    parts = [item(minutes=1, xbrl=True, amount=v, exchange="NSE", awarder_name=f"P{v} Limited")
+             for v in ("220899640", "60706390", "200000000", "81600000")]
+    assert len(cluster([total, *parts]).clusters) == 5

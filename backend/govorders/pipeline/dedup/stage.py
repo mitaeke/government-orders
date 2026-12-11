@@ -36,7 +36,7 @@ from govorders.pipeline.twins import shingles
 
 log = logging.getLogger(__name__)
 
-DEDUP_VERSION = "d1.0"
+DEDUP_VERSION = "d1.1"
 CRORE = Decimal(10) ** 7
 _VALUE_COLS = ("value_basis", "currency", "amount", "amount_high", "amount_inr_stated", "gst", "band",
                "undisclosed_reason", "value_inr_min", "value_inr_max", "value_inr_sort", "fx_rate", "value_level",
@@ -257,8 +257,8 @@ class DedupStage:
             edge = res.attach.get(m.item_id)
             ev.members.append(OrderEventMember(
                 item_id=m.item_id, role=role_of(m, primary, edge), rule=edge.rule if edge else None,
-                features=({"with_item": edge.b if edge.a == m.item_id else edge.a, **edge.features.as_json()}
-                          if edge else None)))
+                features=({"with_item": edge.b if edge.a == m.item_id else edge.a, **edge.features.as_json(),
+                           **edge.extra} if edge else None)))
         return ev
 
     # -- NSE history listings ----------------------------------------------------------------------------

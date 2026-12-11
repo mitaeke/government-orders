@@ -35,6 +35,10 @@ entries:
   - {key: nea, name: Nepal Electricity Authority, kind: foreign_soe, country: Nepal, sector: Power, verified: true}
   - {key: cebsl, name: Ceylon Electricity Board, kind: foreign_soe, country: Sri Lanka, sector: Power, verified: true, aliases: [CEB]}
   - {key: dgpc, name: Druk Green Power Corporation Limited, kind: foreign_soe, country: Bhutan, sector: Power, verified: true, aliases: [DGPC, Druk Green Power]}
+  - {key: dhpl, name: Dorjilung Hydro Power Limited, kind: foreign_soe, country: Bhutan, sector: Power, parent: dgpc, verified: true,
+     aliases: [DHPL, Dorjilung Hydropower Limited],
+     holdings: [{holder: dgpc, pct: 60, verified: true, source: "Tata Power media release, 21 Nov 2025: the project SPV is held 60% by DGPC and 40% by Tata Power"},
+                {holder_name: The Tata Power Company Limited, kind: private, pct: 40, verified: true}]}
   - {key: bpcbhutan, name: Bhutan Power Corporation Limited, kind: foreign_soe, country: Bhutan, sector: Power, verified: true, aliases: [Bhutan Power Corporation]}
   - {key: kplc, name: Kenya Power and Lighting Company PLC, kind: foreign_soe, country: Kenya, sector: Power, verified: true, aliases: [Kenya Power, KPLC, Kenya Power & Lighting Company]}
   - {key: ketraco, name: Kenya Electricity Transmission Company Limited, kind: foreign_soe, country: Kenya, sector: Transmission, verified: true, aliases: [KETRACO]}

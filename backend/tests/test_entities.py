@@ -6,6 +6,7 @@ from govorders.pipeline.extract.entities import (
     clean_cin,
     clean_entity,
     descriptor_problem,
+    entity_list,
     find_awarders,
     find_end_client,
     is_generic_descriptor,
@@ -293,3 +294,22 @@ def test_a_labelled_recipient_naming_the_awarder_or_the_company_is_dropped():
         assert recipient_from_cell(empty, "Capacite Infraprojects Ltd", awarder) is None, empty
     assert same_org("SJVN Green Energy Limited", "SGEL") and same_org("NHAI", "National Highways Authority of India")
     assert not same_org("NLC India Renewables Limited", "NLC India Limited")
+
+
+def test_initials_are_not_an_article():
+    # Srinibas Pradhan: "Work Order Issued by: A P Construction, Engineers & Contractors" names a firm
+    assert not is_generic_descriptor("A P Construction, Engineers & Contractors")
+    c = parse_awarder_cell("A P Construction, Engineers & Contractors")
+    assert not c.undisclosed and c.name.startswith("A P Construction")
+    assert is_generic_descriptor("A leading EPC company") and is_generic_descriptor("A Navratna PSU")
+
+
+def test_a_list_of_companies_stays_whole():
+    c = parse_awarder_cell("Adaniconnex Private Limited,Digital Edge DC (India) Pvt Ltd,Cochin Shipyard Limited")
+    assert (c.name, c.unit) == ("Adaniconnex Private Limited, Digital Edge DC (India) Pvt Ltd, Cochin Shipyard Limited", "")
+    assert entity_list("M/s. ABC Private Limited and M/s. XYZ Limited") == ["ABC Private Limited", "XYZ Limited"]
+    for one in ("Larsen & Toubro Limited", "Tata Projects Limited, Mumbai",
+                "Afcons Infrastructure Limited & Vijay Mishra Construction Pvt Ltd (JV)",
+                "Adani Infra (India) Limited, a subsidiary of Adani Enterprises Limited",
+                "GMMCO Limited, Survey No 17, Hayathnagar, Hyderabad, Telangana, 501505"):
+        assert entity_list(one) is None, one

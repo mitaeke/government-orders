@@ -5,6 +5,11 @@
 # is private unless listed otherwise.
 defaults: {kind: company, parent: null}
 entries:
+  # shared services
+  - {key: sspl, name: Sahakar Sarathi Private Limited, sector: Banking,
+     notes: "shared technology services for rural cooperative banks, registered July 2025",
+     holdings: [{holder: nabard, pct: 33.33, source: "Press reports (GKToday, Indian Cooperative): NABARD, NCDC and the rural cooperative banks one-third each"},
+                {holder: ncdc, pct: 33.33, source: "as above"}]}
   # airports
   - {key: bial, name: Bangalore International Airport Limited, state: Karnataka, sector: Aviation, verified: true,
      aliases: [BIAL, Bengaluru International Airport Limited, Kempegowda International Airport Bengaluru],

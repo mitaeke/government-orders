@@ -22,6 +22,11 @@ Merge rules, in order:
   6. ``press_release_companion`` — a press release and the order filing it describes: a specific value
                               (≥ 4 significant digits) and another key agree, or the value alone when it
                               carries ≥ 6 significant digits.
+  7. ``xbrl_parts``         — an order filing whose one row is the total of orders its XBRL copies list one by
+                              one (Vinyas: "Domestic Customer Rs 28.16 Cr" = 22.09 + 6.07 Cr in two XBRL
+                              filings): the sum of 2–4 unmatched XBRL amounts equals the filing's amount to
+                              the precision it is stated in (≥ 3 significant digits), within 7 days, and no
+                              other set of them does.  The event keeps the filing's total, counted once.
   Anything else with ≥ 2 agreeing keys (or one, on similar text) is flagged ``possible_duplicate`` for review.
 
 Clusters are built by union-find over the edges in rule order; an edge is refused when any pair across
@@ -35,8 +40,10 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import timedelta
+from decimal import Decimal
+from itertools import combinations
 
-from govorders.pipeline.dedup.features import ItemView, PairFeatures, compare
+from govorders.pipeline.dedup.features import AWARD_STAGES, ItemView, PairFeatures, compare
 
 PDF_WINDOW = timedelta(hours=72)
 COMPANION_SOLO_DIGITS = 6  # value digits that let a press release merge on the value alone
@@ -45,8 +52,11 @@ XBRL_UNDISCLOSED_WINDOW = timedelta(days=2)
 
 RULE_PRIORITY = {
     "reviewer_must": 0, "same_document": 1, "same_text": 2, "xbrl_copy": 3, "cross_exchange_keys": 4,
-    "revision": 5, "press_release_companion": 6,
+    "revision": 5, "press_release_companion": 6, "xbrl_parts": 7,
 }
+PARTS_MAX = 4  # XBRL copies that one total may be split over
+PARTS_CANDIDATES = 10  # unmatched XBRL amounts searched per total
+PARTS_MIN_DIGITS = 3  # significant digits a total needs (Rs 28.16 Cr: 4)
 
 
 @dataclass
@@ -55,6 +65,7 @@ class Edge:
     b: int
     rule: str
     features: PairFeatures
+    extra: dict = field(default_factory=dict)  # rule-specific evidence shown with the merge
 
     @property
     def priority(self) -> int:
@@ -266,12 +277,72 @@ def cluster(items: list[ItemView], *, related: Callable[[str, str], bool] | None
                 slots.pop(rb, None)
                 slots[root] = {**sb, **sa}
 
+    _attach_parts(by_id, uf, attach, feats, cannot_link)
+
     clusters = []
     for root in sorted(uf.members, key=lambda r: min(by_id[i].sort_key for i in uf.members[r])):
         clusters.append(sorted(uf.members[root], key=lambda i: by_id[i].sort_key))
     root_of = {i: uf.find(i) for i in by_id}
     cross_flags = [fl for fl in flags if root_of[fl.a] != root_of[fl.b]]
     return DedupResult(clusters=clusters, attach=attach, flags=cross_flags, refused=refused)
+
+
+def _point_inr(v: ItemView) -> int | None:
+    """A single disclosed rupee amount (exact or approximate), else None."""
+    if v.value_basis not in ("exact", "approx", "computed") or (v.currency or "INR") != "INR" or not v.amount:
+        return None
+    try:
+        a = Decimal(str(v.amount))
+    except ArithmeticError:
+        return None
+    return int(a) if a > 0 else None
+
+
+def _attach_parts(by_id: dict[int, ItemView], uf: _UF, attach: dict[int, Edge], feats,
+                  cannot_link: set[frozenset[int]]) -> None:
+    """Rule 7 (``xbrl_parts``): join an order filing that states one total to the unmatched XBRL copies
+    that itemise it, so the orders are not counted twice (once as the total, once one by one)."""
+    totals: dict[int, list[tuple[int, int, ItemView]]] = defaultdict(list)  # company → (root, rupees, item)
+    parts: dict[int, list[tuple[int, int, ItemView]]] = defaultdict(list)
+    for root in sorted(uf.members, key=lambda r: min(by_id[i].sort_key for i in uf.members[r])):
+        ms = sorted((by_id[i] for i in uf.members[root]), key=lambda m: m.sort_key)
+        cid = ms[0].company_id
+        if cid is None or ms[0].at is None:
+            continue
+        if all(m.is_xbrl for m in ms):
+            vals = {_point_inr(m) for m in ms}
+            if len(vals) == 1 and None not in vals:
+                parts[cid].append((root, vals.pop(), ms[0]))
+        elif not any(m.is_xbrl for m in ms):  # an award, never a roll-up of the month's orders
+            with_value = [m for m in ms if _point_inr(m) and m.stage in AWARD_STAGES]
+            if with_value:
+                totals[cid].append((root, _point_inr(with_value[0]), with_value[0]))
+    for cid, tlist in sorted(totals.items()):
+        used: set[int] = set()
+        for root, total, p in tlist:
+            digits = str(total).rstrip("0")
+            if len(digits) < PARTS_MIN_DIGITS:
+                continue
+            tol = 10 ** (len(str(total)) - len(digits)) // 2 + PARTS_MAX  # half the last stated digit
+            cands = [(r, v, x) for r, v, x in parts.get(cid, []) if r not in used and v < total
+                     and abs(x.at - p.at) <= LONG_WINDOW][:PARTS_CANDIDATES]
+            found: list[tuple[tuple[int, int, ItemView], ...]] = []
+            for k in range(2, min(PARTS_MAX, len(cands)) + 1):
+                found += [c for c in combinations(cands, k) if abs(sum(v for _, v, _ in c) - total) <= tol]
+                if len(found) > 1:
+                    break
+            if len(found) != 1:
+                continue  # none, or two different sets of XBRL copies that add up: leave them apart
+            combo = found[0]
+            members = [*uf.members[uf.find(root)], *(i for r, _, _ in combo for i in uf.members[r])]
+            if any(frozenset((i, j)) in cannot_link for i in members for j in members if i < j):
+                continue
+            extra = {"parts_total": total, "parts": [[x.item_id, v] for _, v, x in combo],
+                     "parts_sum": sum(v for _, v, _ in combo), "tolerance": tol}
+            for r, _v, x in combo:
+                attach.setdefault(x.item_id, Edge(p.item_id, x.item_id, "xbrl_parts", feats(p.item_id, x.item_id), extra))
+                uf.union(p.item_id, x.item_id)
+                used.add(r)
 
 
 def _slots(members: list[int], by_id: dict[int, ItemView], local: _UF) -> dict[tuple[str, str], int]:
@@ -308,6 +379,8 @@ def choose_primary(members: list[ItemView]) -> ItemView:
 def role_of(member: ItemView, primary: ItemView, edge: Edge | None) -> str:
     if member.item_id == primary.item_id:
         return "primary"
+    if member.is_xbrl and edge is not None and edge.rule == "xbrl_parts":
+        return "xbrl_part"  # one of the orders the primary filing totals
     if member.is_xbrl:
         return "xbrl"
     if member.is_revision:

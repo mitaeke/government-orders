@@ -282,7 +282,7 @@ def _plausible_entity(ent: str) -> bool:
 # ---------------------------------------------------------------------------------------------
 
 _DETERMINER_START_RE = re.compile(
-    r"^(?:(?:a|an)(?=\s+[A-Za-z])|one\s+of(?:\s+(?:the|its|our|india'?s|india’s))?|some|two|three|several|multiple|various|certain|"
+    r"^(?:(?:a|an)(?=\s+[A-Za-z])(?!\s+(?-i:[A-Z])(?:\s|$))|one\s+of(?:\s+(?:the|its|our|india'?s|india’s))?|some|two|three|several|multiple|various|certain|"
     r"(?:india|india'?s|india’s)\s+(?:leading|largest|top|biggest|premier|major)|leading|reputed|reputable|renowned|"
     r"prominent|esteemed|prestigious|marquee|well[\s-]known|top|large|major|big|premier|existing|repeat|new|"
     r"another|other)\b",
@@ -540,6 +540,54 @@ def _split_legal_tail(head: str) -> tuple[str, str, bool]:
     return head[:end].strip(), "", True
 
 
+_ORG_END_RE = re.compile(rf"(?:{_STRONG_SUFFIX_RE.pattern})\s*(?:\([^()]{{1,24}}\))?\s*\.?$", re.I)
+_JV_END_RE = re.compile(r"(?:\(\s*j\.?v\.?\s*\)|\bj\.?v\.?|\bjoint\s+venture|\bconsortium)\s*\.?$", re.I)
+
+
+def _org_name(name: str) -> bool:
+    """A complete company name: capitalised, ending in a legal form, with words before it."""
+    if not (name[:1].isupper() or name[:1].isdigit()) or len(name) > 120 or not _ORG_END_RE.search(name):
+        return False
+    head = _STRONG_SUFFIX_RE.sub(" ", re.sub(r"\([^()]*\)", " ", name))
+    return bool(re.search(r"[A-Za-z]{2}", head)) and _plausible_entity(name)
+
+
+def entity_list(text: str | None) -> list[str] | None:
+    """Two or more complete company names in one awarder field ("Adaniconnex Private Limited,Digital Edge DC
+    (India) Pvt Ltd,Cochin Shipyard Limited"; "X Limited and Y Limited"): the names; otherwise None.
+    Every part must be a capitalised name ending in a legal form, so "Larsen & Toubro Limited", "GMMCO
+    Limited, Survey No 17, …", "Adani Infra (India) Limited, a subsidiary of …" and a joint venture
+    ("X Limited & Y Private Limited (JV)") are not lists."""
+    t = re.sub(r"\s+", " ", text or "").strip(" ,;.")
+    if not t or _JV_END_RE.search(t):
+        return None
+    stash: list[str] = []
+
+    def keep(m: re.Match) -> str:
+        stash.append(m.group(0))
+        return f"\x00{len(stash) - 1}\x00"
+
+    def restore(x: str) -> str:
+        return re.sub(r"\x00(\d+)\x00", lambda m: stash[int(m.group(1))], x)
+
+    masked = re.sub(r"\([^()]*\)", keep, t)
+    segs: list[str] = []
+    for piece in re.split(r"\s*[,;]\s*", masked):
+        start = 0
+        for m in re.finditer(r"\s+(?:and|&)\s+", piece, re.I):
+            if _ORG_END_RE.search(restore(piece[start:m.start()])):  # "and" after a complete name only
+                segs.append(piece[start:m.start()])
+                start = m.end()
+        segs.append(piece[start:])
+    names = [re.sub(r"^(?:m/s\.?|messrs\.?)\s*", "", restore(x).strip(" .:-"), flags=re.I) for x in segs]
+    names = [n for n in names if n]
+    if len(names) < 2 or not all(_org_name(n) for n in names):
+        return None
+    if len({norm_name(n) for n in names}) < len(names):
+        return None  # the same name twice
+    return names
+
+
 _MASK_RE = re.compile(r"^[\s*#xX•.\-]*[*#xX•]{2,}[\s*#xX•.\-]*$")
 
 
@@ -594,6 +642,10 @@ def parse_awarder_cell(cell: str) -> AwarderCell:
             return f" ({inner})"
         out.appositives.append(inner)
         return " "
+    names = entity_list(main)
+    if names:  # several awarders in one field: keep them all, never one of them with the rest as its "unit"
+        out.name = ", ".join(names)
+        return out
     main = re.sub(r"\s*\(([^()]{1,160})\)", _paren, main)
     main = re.sub(r"\s+", " ", main).strip(" ,;-–")
     # label fragments that wrapped into the value column ("… Private Limited order /contract")

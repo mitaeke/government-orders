@@ -26,12 +26,14 @@ const RULES: Record<string, string> = {
   cross_exchange_keys: "Separate BSE and NSE filings whose value, awarder and references match",
   revision: "Revised filing; its fields override the earlier one",
   press_release_companion: "Press release accompanying the order filing",
+  xbrl_parts: "XBRL copies listing one by one the orders this filing gives as a single total (counted once)",
   reviewer_must: "Merged by a reviewer",
 };
 
 const ROLES: Record<string, string> = {
   primary: "Primary",
   xbrl: "XBRL copy",
+  xbrl_part: "XBRL copy of one order in the total",
   revision: "Revision",
   superseded: "Superseded",
   companion: "Press release",
@@ -84,6 +86,8 @@ export function EvidenceList({ items }: { items: Evidence[] }) {
 
 export function FilingRow({ f }: { f: Filing }) {
   const positives = Array.isArray(f.why?.positives) ? (f.why!.positives as string[]) : [];
+  const partsSum = typeof f.why?.parts_sum === "number" ? (f.why.parts_sum as number) : null;
+  const partsTotal = typeof f.why?.parts_total === "number" ? (f.why.parts_total as number) : null;
   return (
     <li className="rounded-lg border border-line p-2.5">
       <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -96,7 +100,9 @@ export function FilingRow({ f }: { f: Filing }) {
       {f.rule && f.rule !== "single" && (
         <p className="mt-1 text-[11px] text-ink-2">
           Why merged: {RULES[f.rule] ?? f.rule}
-          {positives.length ? ` (agree on ${positives.join(", ").replace(/_/g, " ")})` : ""}
+          {f.rule === "xbrl_parts" && partsSum !== null && partsTotal !== null
+            ? ` (the XBRL amounts add up to ₹${cr(partsSum / 1e7)} Cr; the filing's total is ₹${cr(partsTotal / 1e7)} Cr)`
+            : positives.length ? ` (agree on ${positives.join(", ").replace(/_/g, " ")})` : ""}
         </p>
       )}
       <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px]">

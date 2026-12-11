@@ -22,6 +22,7 @@ from datetime import date
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from govorders.pipeline.extract.entities import entity_list
 from govorders.pipeline.resolve.matcher import Match, Matcher
 from govorders.pipeline.resolve.ownership import DEFAULT_THRESHOLD, entity_class
 from govorders.pipeline.resolve.registry import Registry, default_registry, sync_registry
@@ -65,6 +66,31 @@ def _from_rule(rc: RuleClass, *, source: str | None = None) -> Resolution:
                       confidence=rc.confidence, state=rc.state, country=rc.country, reasons=list(rc.reasons))
 
 
+def _combine(parts: list[Resolution]) -> Resolution:
+    """The class of a basket of awarders: government only when every one is, one shared ownership
+    otherwise, and UNKNOWN for a mix."""
+    doms = {p.domicile for p in parts}
+    owns = {p.ownership for p in parts}
+    r = Resolution(subclass="basket")
+    r.domicile = doms.pop() if len(doms) == 1 else "UNKNOWN"
+    if owns <= set(GOVT_OWNERSHIPS):
+        r.ownership = "GOVERNMENT" if owns == {"GOVERNMENT"} else "GOVT_LINKED"
+        pcts = [p.govt_pct for p in parts if p.govt_pct is not None]
+        r.govt_pct = min(pcts) if len(pcts) == len(parts) else None
+        fis = [p.govt_pct_fi for p in parts if p.govt_pct_fi is not None]
+        r.govt_pct_fi = min(fis) if len(fis) == len(parts) else None
+    elif len(owns) == 1:
+        r.ownership = owns.pop()
+    else:
+        r.ownership = "UNKNOWN"
+        r.reasons.append("class:mixed_basket")
+    states = {p.state for p in parts}
+    r.state = states.pop() if len(states) == 1 else None
+    countries = {p.country for p in parts}
+    r.country = countries.pop() if len(countries) == 1 else None
+    return r
+
+
 class Resolver:
     def __init__(self, reg: Registry | None = None, *, threshold: float = DEFAULT_THRESHOLD) -> None:
         self.reg = reg or default_registry()
@@ -106,30 +132,27 @@ class Resolver:
         return r
 
     def _from_basket(self, keys: list[str], on: date, m: Match) -> Resolution:
-        parts = [self._from_entry(k, on) for k in keys]
-        doms = {p.domicile for p in parts}
-        owns = {p.ownership for p in parts}
-        r = Resolution(source="registry:basket", confidence="high", match=m.as_json(), subclass="basket")
-        r.domicile = doms.pop() if len(doms) == 1 else "UNKNOWN"
-        if owns <= set(GOVT_OWNERSHIPS):
-            r.ownership = "GOVERNMENT" if owns == {"GOVERNMENT"} else "GOVT_LINKED"
-            pcts = [p.govt_pct for p in parts if p.govt_pct is not None]
-            r.govt_pct = min(pcts) if len(pcts) == len(parts) else None
-            fis = [p.govt_pct_fi for p in parts if p.govt_pct_fi is not None]
-            r.govt_pct_fi = min(fis) if len(fis) == len(parts) else None
-        elif len(owns) == 1:
-            r.ownership = owns.pop()
-        else:
-            r.ownership = "UNKNOWN"
-            r.reasons.append("class:mixed_basket")
-        states = {p.state for p in parts}
-        r.state = states.pop() if len(states) == 1 else None
-        countries = {p.country for p in parts}
-        r.country = countries.pop() if len(countries) == 1 else None
+        r = _combine([self._from_entry(k, on) for k in keys])
+        r.source, r.confidence, r.match = "registry:basket", "high", m.as_json()
+        return r
+
+    def _from_list(self, names: list[str], on: date) -> Resolution:
+        """Several companies named in one field (each a complete name): each is resolved on its own and
+        the order is a basket, government only when every awarder is."""
+        parts = [self.resolve_name(n, on) or Resolution() for n in names]
+        r = _combine(parts)
+        keys = [p.key for p in parts]
+        r.source = "registry:basket" if all(keys) else "list"
+        r.confidence = "high" if all(keys) else ("medium" if "UNKNOWN" not in {p.ownership for p in parts} else "low")
+        r.match = {"key": None, "method": "list", "parts": names, "candidates": [k for k in keys if k]}
+        r.reasons += [x for p in parts for x in p.reasons if x.startswith("class:")]
         return r
 
     # -- one awarder ---------------------------------------------------------------------------------
     def resolve_name(self, name: str, on: date, *, unit: str | None = None) -> Resolution | None:
+        names = entity_list(", ".join(x for x in (name, unit) if x))
+        if names:
+            return self._from_list(names, on)
         m = self.matcher.match(name)
         if (m is None or not (m.key or m.basket or m.umbrella)) and unit:
             mu = self.matcher.match(unit)
@@ -205,14 +228,14 @@ class Resolver:
             r = self.resolve_name(name, on, unit=unit)
         cin_rc = classify_cin(cin, self.reg.gaz) if cin else None
         # an Indian CIN is the registrar's own record: GOI/SGC decide; PLC/PTC only fill a gap
-        if cin_rc is not None and (r is None or r.source not in ("registry", "registry:basket")) and (
+        if cin_rc is not None and (r is None or r.source not in ("registry", "registry:basket", "list")) and (
                 cin_rc.ownership == "GOVERNMENT" or r is None or r.ownership == "UNKNOWN"):
             prev = r
             r = _from_rule(cin_rc, source=cin_rc.rule)
             r.match = (prev.match if prev else None) or {"key": None, "method": "cin"}
             if prev is not None and prev.ownership not in ("UNKNOWN", r.ownership):
                 r.reasons.append(f"class:cin_overrides:{prev.source}")
-        if r is None or r.ownership == "UNKNOWN":
+        if r is None or (r.ownership == "UNKNOWN" and r.subclass != "basket"):  # a group names one counterparty
             g = self.resolve_group(facts, on)
             if g is not None:
                 r = g
