@@ -1,21 +1,32 @@
 # OrderWatch India: Postgres, the API with the dashboard, and the scheduler worker.
 #
-#   cp .env.example .env            # set POSTGRES_PASSWORD and GOVORDERS_ADMIN_TOKEN
-#   docker compose up -d db migrate
-#   docker compose run --rm worker govorders masters fetch
-#   docker compose run --rm worker govorders backfill --from 2024-01-01   # long: see the README
-#   docker compose up -d api worker  # dashboard on http://localhost:8000
+#   docker compose up -d             # then open http://localhost:8000
+#
+# That is all a first start needs: the worker fetches the company masters and the last
+# GOVORDERS_HISTORY_DAYS (30) of filings by itself, then keeps polling both exchanges. The first
+# fill takes one to three hours; the Data health page shows how far it has got. Optional settings
+# (passwords, the admin token that turns on the review queue, ports) go in a .env file next to this
+# one: see .env.example and docs/DEPLOY.md.
 #
 # The worker's healthcheck is disabled: it serves no HTTP; the Data health page shows its last runs.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
 
 x-app: &app
   build: .
   image: orderwatch-india:latest
   restart: unless-stopped
+  logging: *logging
   environment:
-    GOVORDERS_DB_URL: postgresql+psycopg://govorders:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/govorders
+    GOVORDERS_DB_URL: postgresql+psycopg://govorders:${POSTGRES_PASSWORD:-orderwatch-local}@db:5432/govorders
     GOVORDERS_ADMIN_TOKEN: ${GOVORDERS_ADMIN_TOKEN:-}
     GOVORDERS_GOVT_THRESHOLD_PCT: ${GOVORDERS_GOVT_THRESHOLD_PCT:-24}
+    GOVORDERS_HISTORY_DAYS: ${GOVORDERS_HISTORY_DAYS:-30}
+    GOVORDERS_WORKER_TIERS: ${GOVORDERS_WORKER_TIERS:-order,hint,generic}
     GOVORDERS_ENABLE_OCR: ${GOVORDERS_ENABLE_OCR:-true}
     GOVORDERS_ENABLE_NSE_API: ${GOVORDERS_ENABLE_NSE_API:-false}
   volumes:
@@ -26,10 +37,12 @@ services:
   db:
     image: postgres:16-bookworm
     restart: unless-stopped
+    logging: *logging
+    # not published on the host: only the api and worker containers can reach it
     environment:
       POSTGRES_DB: govorders
       POSTGRES_USER: govorders
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-orderwatch-local}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -58,6 +71,7 @@ services:
   worker:
     <<: *app
     command: ["govorders", "worker"]
+    stop_grace_period: 30s
     healthcheck:
       disable: true
     depends_on:

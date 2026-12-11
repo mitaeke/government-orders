@@ -26,6 +26,8 @@ def test_catchup_starts_after_the_cursor_and_caps_long_gaps():
     start, warning = catchup_start({"through": "2026-10-01"}, Y, 14)
     assert start == date(2026, 11, 26)
     assert "govorders backfill --from 2026-10-02 --to 2026-11-25" in warning
+    # a first start fetches the configured history
+    assert catchup_start(None, Y, 14, 30) == (Y - timedelta(days=29), None)
 
 
 @pytest.fixture()
@@ -65,7 +67,7 @@ def test_a_job_records_its_outcome_and_failures_never_escape(worker, monkeypatch
 def test_the_schedule_polls_by_day_and_night_and_catches_up_nightly(worker):
     w, _ = worker
     jobs = {j.id: j for j in w.scheduler().get_jobs()}
-    assert set(jobs) == {"poll_day", "poll_night", "nightly"}
+    assert set(jobs) == {"poll_day", "poll_night", "nightly", "catchup_check"}
     assert "*/5" in str(jobs["poll_day"].trigger) and "7-23" in str(jobs["poll_day"].trigger)
     assert "hour='2'" in str(jobs["nightly"].trigger) and "Asia/Kolkata" in str(jobs["nightly"].trigger.timezone)
 
@@ -103,3 +105,28 @@ def test_today_is_listed_newest_first_until_a_page_brings_nothing_new(tmp_path):
     full = PagedBse([["5", "4", "3"], ["2", "1"], ["0"]])
     rows = Capturer(corpus, full, None, progress=lambda _m: None).bse_day(t, refresh=True)
     assert full.requested == 3 and len(rows) == 6  # a full listing reads every page
+
+
+def test_a_machine_that_was_off_at_night_catches_up(worker, monkeypatch):
+    from datetime import UTC, datetime
+
+    from govorders.worker import record
+
+    w, eng = worker
+    assert w.catchup_due() == "no catch-up has succeeded yet"  # a first start runs it at once
+    ran = []
+    monkeypatch.setattr(w, "nightly", lambda: ran.append(1) or "caught up")
+    assert w.catch_up_if_due() is True and ran == [1]
+    assert w.catchup_due() is None and w.catch_up_if_due() is None and ran == [1]  # fresh: nothing to do
+    with Session(eng) as s:  # the last success was two days ago: the PC was off at 02:10
+        row = s.get(IngestState, "worker:nightly")
+        row.value = {**row.value, "last_ok": (datetime.now(UTC) - timedelta(hours=49)).isoformat()}
+        s.commit()
+    assert "49 hours ago" in w.catchup_due()
+    assert w.catch_up_if_due() is True and ran == [1, 1]
+    with Session(eng) as s:  # a failed catch-up stays due
+        record(s, "nightly", started=datetime.now(UTC), ok=False, summary="failed", error="x")
+        row = s.get(IngestState, "worker:nightly")
+        row.value = {**row.value, "last_ok": (datetime.now(UTC) - timedelta(hours=30)).isoformat()}
+        s.commit()
+    assert w.catchup_due() is not None

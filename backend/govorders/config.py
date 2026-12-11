@@ -46,6 +46,11 @@ class Settings(BaseSettings):
     )
     include_financial_investors: bool = False
 
+    # Worker
+    history_days: int = Field(default=30, description="Days of history the worker fetches when it first starts.")
+    worker_tiers: str = Field(default="order,hint,generic",
+                              description="Triage tiers the worker reads (without 'generic': ~90% less disk).")
+
     # Text extraction
     enable_ocr: bool = True
     tesseract_cmd: str = "tesseract"

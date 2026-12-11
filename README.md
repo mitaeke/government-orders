@@ -23,7 +23,7 @@ evidence level. Anything that cannot be corroborated goes to a review queue inst
 | Capture | **BSE**: a sweep of *all* announcement categories, because order filings are often misfiled under "Others" or "Press Release", plus the attachments of order-relevant filings. **NSE**: the live announcements RSS (PDF and XBRL links) and the daily PR bundle (the full announcement list). Polite: about one request per second per host. |
 | Classification | Order or not (court, tax and GST orders, buy-backs, order-book updates and orders the company *placed* are excluded). Also the stage: LoA, work order, PO, contract, L1, amendment, and so on, with one rule deciding what counts as inflow. |
 | Extraction | Regulation 30 annexures (layout-aware tables, including whitespace-aligned columns), narrative text, amounts in words, XBRL facts, Indian and Western number grouping, 44 foreign currencies, L&T's value bands, JV shares, GST basis. OCR (Tesseract, English and Hindi) for scanned pages. |
-| Awarders | A registry of 763 entities: ministries, railway zones, CPSEs, state utilities, government-linked companies with effective-dated shareholdings and sources, and foreign state-owned companies. Matching uses aliases, acronyms and fuzzy names, with discriminating tokens that keep MSETCL ≠ MSEDCL and NCR ≠ SCR. CIN codes (GOI, SGC) and a rule cascade classify the rest. Government holdings are looked through. Portfolio stakes (LIC, banks, mutual funds) are excluded unless you turn on the toggle. |
+| Awarders | A registry of 764 entities: ministries, railway zones, CPSEs, state utilities, government-linked companies with effective-dated shareholdings and sources, and foreign state-owned companies. Matching uses aliases, acronyms and fuzzy names, with discriminating tokens that keep MSETCL ≠ MSEDCL and NCR ≠ SCR. CIN codes (GOI, SGC) and a rule cascade classify the rest. Government holdings are looked through. Portfolio stakes (LIC, banks, mutual funds) are excluded unless you turn on the toggle. |
 | Deduplication | An explainable rule ladder: same document, same text, XBRL copy, press-release companion, revision, and a filing's total joined to the XBRL copies that list its orders one by one (so the total is counted once). It never merges items from one filing, comparable values that conflict, or unrelated awarders. Each event records which exchange published first and how much later the other followed. |
 | Enrichment | FX (ECB rates and currency pegs), sector and scheme tags (Kavach, Jal Jeevan Mission, RDSS…), states and countries. **Materiality**: value against market cap. **Price reaction**: abnormal return against the Nifty 500 (Nifty SME Emerge for SME stocks) on T0 and T+1, the cumulative T0..T+5, and the volume ratio. |
 | Dashboard | Overview, Government, International, Other private and Mixed sections. Companies, Awarders (ownership and sources), Materiality & reaction (scatter plot, event study), Review queue, Data health. Every chart has a table view; dark mode; CSV and Excel export. |
@@ -82,34 +82,27 @@ in `frontend/`; it proxies `/api` to port 8000. To keep the data current, leave
 
 ## Production (Docker Compose, Postgres)
 
-```bash
-cp .env.example .env
-```
-
-Set `POSTGRES_PASSWORD` and `GOVORDERS_ADMIN_TOKEN` in `.env`, then:
+To run it on a machine that stays on, so it tracks both exchanges through the day, follow
+**[docs/DEPLOY.md](docs/DEPLOY.md)**: step by step for Windows, macOS and Linux, with access from
+other devices, backups, updates and troubleshooting. In short:
 
 ```bash
-docker compose up -d db migrate
+docker compose up -d
 ```
 
-```bash
-docker compose run --rm worker govorders masters fetch
-```
-
-```bash
-docker compose run --rm worker govorders backfill --from 2024-01-01
-```
-
-```bash
-docker compose up -d api worker
-```
-
-- One image holds the API, the built dashboard, the worker and Tesseract.
-- `migrate` runs `govorders db upgrade` (Alembic) before the API and the worker start.
-- Filings are kept in the `corpus` volume. Postgres data is kept in `pgdata`.
+- That one command starts Postgres, runs the database migrations, and starts the API (with the
+  dashboard on http://localhost:8000) and the worker.
+- On its first start the worker fetches the company masters and the last 30 days of filings by
+  itself (`GOVORDERS_HISTORY_DAYS`). That takes one to three hours; the Data health page shows
+  progress.
+- Optional settings go in `.env` (see `.env.example`). Without one, the defaults apply and the review
+  queue is read-only until you set `GOVORDERS_ADMIN_TOKEN`.
+- One image holds the API, the built dashboard, the worker and Tesseract. It is based on Debian 13,
+  because BSE's API refuses the TLS handshake of Debian 12's older OpenSSL (403).
+- Filings are kept in the `corpus` volume and Postgres data in `pgdata`. Logs are rotated (5 × 10 MB
+  per container).
 - Base images are build arguments (`PYTHON_IMAGE`, `NODE_IMAGE`), so you can use a mirror.
-- `--build-arg WITH_OCR=false` builds without Tesseract, for a network that cannot reach the
-  Debian package mirror. Scanned filings then wait in the review queue.
+  `--build-arg WITH_OCR=false` builds without Tesseract; scanned filings then wait in the review queue.
 
 To move a database you built on SQLite into Postgres, run this once against the empty target:
 
@@ -161,6 +154,9 @@ When the walk ends, awarders are resolved and orders deduplicated once.
 - **Nightly catch-up** (02:10). It refreshes the company masters. Then it backfills from the saved
   cursor to yesterday: complete BSE listings, NSE history, prices and market caps. Price-reaction
   windows fill in as the days pass.
+
+A machine that was off or asleep at 02:10 still gets its catch-up: the worker runs it when it
+starts, and every hour while the last successful one is more than a day old.
 
 Each run's outcome appears on the **Data health** page. If the worker was down for more than 14
 days, the nightly job catches up only that far and logs the `govorders backfill` command that

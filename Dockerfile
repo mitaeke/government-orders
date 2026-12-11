@@ -3,10 +3,14 @@
 #   docker compose up -d          (see docker-compose.yml and the README)
 #
 # Base images are build arguments so a mirror or a proxy-trusting base can be swapped in:
-#   docker build --build-arg PYTHON_IMAGE=mirror.gcr.io/library/python:3.13-slim-bookworm .
+#   docker build --build-arg PYTHON_IMAGE=mirror.gcr.io/library/python:3.13-slim-trixie .
 # WITH_OCR=false builds without Tesseract (see below).
+#
+# The Python stage must be Debian 13 (trixie) or newer: BSE's API refuses the TLS handshake of the
+# OpenSSL 3.0 in Debian 12 (bookworm) with a 403, while OpenSSL 3.5 is served (tested 11 Dec 2026,
+# same network, same requests code). Nothing is impersonated: it is the system's own OpenSSL.
 ARG NODE_IMAGE=node:22-bookworm-slim
-ARG PYTHON_IMAGE=python:3.13-slim-bookworm
+ARG PYTHON_IMAGE=python:3.13-slim-trixie
 
 # -- the dashboard ---------------------------------------------------------------------------------
 FROM ${NODE_IMAGE} AS web

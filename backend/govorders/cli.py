@@ -308,16 +308,22 @@ def worker(
     poll_minutes: int = typer.Option(5, help="Minutes between polls from 07:00 to midnight IST (15 overnight)."),
     once: str = typer.Option("", help="Run one job now and exit: 'poll' or 'nightly' (for cron-style hosting)."),
     max_catchup_days: int = typer.Option(14, help="Days the nightly job catches up after downtime."),
+    history_days: int = typer.Option(0, help="Days of history on the first start (default: GOVORDERS_HISTORY_DAYS)."),
     verbose: bool = False,
 ) -> None:
-    """Keep the database current: poll both exchanges, extract, resolve, deduplicate; nightly catch-up."""
+    """Keep the database current: poll both exchanges, extract, resolve, deduplicate; nightly catch-up.
+
+    On start it first catches up if the last catch-up is more than a day old (or never ran: then it
+    fetches the company masters and the history), so a machine that was off loses nothing."""
     _setup_logging(verbose)
     from govorders.db.base import init_db
     from govorders.worker import Worker, WorkerConfig, single_instance
 
     s = get_settings()
     init_db()
-    w = Worker(WorkerConfig(poll_minutes=poll_minutes, max_catchup_days=max_catchup_days), settings=s)
+    tiers = tuple(t.strip() for t in s.worker_tiers.split(",") if t.strip()) or ("order", "hint", "generic")
+    w = Worker(WorkerConfig(poll_minutes=poll_minutes, max_catchup_days=max_catchup_days,
+                            history_days=history_days or s.history_days, tiers=tiers), settings=s)
     if once:
         if once not in ("poll", "nightly"):
             raise typer.BadParameter("--once takes 'poll' or 'nightly'")
@@ -327,6 +333,10 @@ def worker(
             sched = w.scheduler()
             for job in sched.get_jobs():
                 typer.echo(f"scheduled: {job.name} ({job.trigger})")
+            why = w.catchup_due()
+            if why:
+                typer.echo(f"catching up before the schedule starts: {why}")
+                w.run_job("nightly")
             sched.start()
     except RuntimeError as exc:
         typer.echo(str(exc), err=True)

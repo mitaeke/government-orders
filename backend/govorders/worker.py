@@ -15,6 +15,10 @@ Two jobs, on India time:
   recomputes the enrichment.  A worker that was down for longer than ``max_catchup_days`` catches
   up only that far and says which ``govorders backfill`` closes the gap.
 
+A machine that is off or asleep at 02:10 still gets its catch-up: the worker runs it when it starts
+and every hour while the last successful one is more than a day old.  On the first start (no saved
+cursor) the catch-up fetches ``history_days`` of history, and the company masters with it.
+
 One job runs at a time (a single worker thread; missed runs are coalesced, so a slow job never builds
 a queue).  Each run's outcome is kept in ``ingest_state['worker:<job>']`` for the Data health page.
 A lock file in the var directory stops a second worker from starting.
@@ -47,6 +51,8 @@ class WorkerConfig:
     nightly_hour: int = 2
     nightly_minute: int = 10
     max_catchup_days: int = 14
+    history_days: int = 30  # history fetched on the first start, when nothing has been captured yet
+    stale_after_hours: int = 26  # a catch-up older than this runs again at once
     tiers: tuple[str, ...] = ("order", "hint", "generic")
 
 
@@ -76,11 +82,13 @@ def record(session: Session, job: str, *, started: datetime, ok: bool, summary: 
     session.commit()
 
 
-def catchup_start(cursor: dict | None, yesterday: date, max_days: int) -> tuple[date, str | None]:
-    """First day the nightly catch-up walks, and a warning when an older gap is left for a backfill."""
+def catchup_start(cursor: dict | None, yesterday: date, max_days: int,
+                  history_days: int = 2) -> tuple[date, str | None]:
+    """First day the nightly catch-up walks, and a warning when an older gap is left for a backfill.
+    With no cursor (a first start) it walks ``history_days`` back."""
     floor = yesterday - timedelta(days=max_days - 1)
     if not cursor or not cursor.get("through"):
-        return yesterday - timedelta(days=1), None
+        return yesterday - timedelta(days=max(1, history_days) - 1), None
     nxt = date.fromisoformat(cursor["through"]) + timedelta(days=1)
     if nxt > yesterday:
         return yesterday, None  # caught up: refresh yesterday (its listing may have been partial)
@@ -191,7 +199,7 @@ class Worker:
             job = Backfill(s, self.corpus_dir, capturer=cap, ocr=self.settings.enable_ocr,
                            tesseract_cmd=self.settings.tesseract_cmd, threshold=self.settings.govt_threshold_pct,
                            progress=log.info)
-            start, warning = catchup_start(job.cursor(), yesterday, self.cfg.max_catchup_days)
+            start, warning = catchup_start(job.cursor(), yesterday, self.cfg.max_catchup_days, self.cfg.history_days)
             if warning:
                 log.warning(warning)
             rep = job.run(BackfillOptions(start=start, end=yesterday, tiers=self.cfg.tiers))
@@ -218,6 +226,26 @@ class Worker:
             log.warning("scrip masters not refreshed: %s", exc)
             return f"not refreshed: {type(exc).__name__}"
         return f"fetched={fetched} loaded={loaded}"
+
+    def catchup_due(self) -> str | None:
+        """Why the catch-up should run now (never ran, or its last success is more than a day old), or None."""
+        with self.session() as s:
+            row = s.get(IngestState, JOB_KEY.format("nightly"))
+            last_ok = (row.value or {}).get("last_ok") if row is not None else None
+        if not last_ok:
+            return "no catch-up has succeeded yet"
+        age = datetime.now(UTC) - datetime.fromisoformat(last_ok)
+        if age > timedelta(hours=self.cfg.stale_after_hours):
+            return f"the last catch-up succeeded {age.total_seconds() / 3600:.0f} hours ago"
+        return None
+
+    def catch_up_if_due(self) -> bool | None:
+        """Run the nightly catch-up now if it is due (the machine was off or asleep at 02:10, or it failed)."""
+        why = self.catchup_due()
+        if why is None:
+            return None
+        log.info("catch-up due: %s", why)
+        return self.run_job("nightly")
 
     # -- shared steps -----------------------------------------------------------------------------------
     def extract(self, s: Session, first: date, last: date, parts: list[str]) -> int:
@@ -256,6 +284,9 @@ class Worker:
                       id="poll_night", name="poll (night)")
         sched.add_job(self.run_job, CronTrigger(hour=self.cfg.nightly_hour, minute=self.cfg.nightly_minute,
                                                 timezone=IST), args=["nightly"], id="nightly", name="nightly")
+        # a machine that was off or asleep at the nightly time catches up within the hour
+        sched.add_job(self.catch_up_if_due, CronTrigger(minute=40, timezone=IST), id="catchup_check",
+                      name="catch-up check (hourly)")
         return sched
 
 
