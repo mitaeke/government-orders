@@ -2,9 +2,24 @@ import { useQuery } from "@tanstack/react-query";
 import { AppHeader } from "../components/AppHeader";
 import { RankedBars } from "../components/bars";
 import { ChartCard, Segmented, StatTile } from "../components/ui";
-import { api, type CoverageDay, type WorkerJob } from "../lib/api";
+import { api, type CoverageDay, type DataHealth, type WorkerJob } from "../lib/api";
 import { count, day, istDateTime, lag, plural } from "../lib/format";
 import { navigate, useSearchState } from "../lib/router";
+
+const SOURCE_LABEL: Record<string, string> = {
+  "backfill:cursor": "History captured",
+  "market:missing_days": "Weekdays without market files",
+  registry_version: "Awarder registry",
+};
+
+// what a stored state says (the backfilled range, the registry's size); null shows when it changed instead
+function sourceValue(s: DataHealth["sources"][number]): string | null {
+  const i = s.info ?? {};
+  if (s.key === "backfill:cursor" && i.through) return `${day(i.start)} – ${day(i.through)}`;
+  if (s.key === "market:missing_days" && i.days != null) return count(i.days);
+  if (s.key === "registry_version" && i.entries != null) return `${count(i.entries)} entries`;
+  return null;
+}
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -303,12 +318,18 @@ export function HealthPage() {
               </ChartCard>
               <ChartCard title="Sources and settings">
                 <dl className="divide-y divide-line text-xs">
-                  {h.sources.map((s) => (
-                    <div key={s.key} className="flex justify-between gap-3 py-1.5">
-                      <dt className="truncate text-ink-2">{s.key.replace(/[_:]/g, " ")}</dt>
-                      <dd className="tnum whitespace-nowrap text-ink">{istDateTime(s.updated_at)}</dd>
-                    </div>
-                  ))}
+                  {h.sources.map((s) => {
+                    const value = sourceValue(s);
+                    return (
+                      <div key={s.key} className="flex justify-between gap-3 py-1.5">
+                        <dt className="truncate text-ink-2">{SOURCE_LABEL[s.key] ?? s.key.replace(/[_:]/g, " ")}</dt>
+                        <dd className="tnum text-right text-ink">
+                          {value ?? istDateTime(s.updated_at)}
+                          {value && <span className="block text-[11px] text-ink-2">updated {istDateTime(s.updated_at)}</span>}
+                        </dd>
+                      </div>
+                    );
+                  })}
                   <div className="flex justify-between py-1.5">
                     <dt className="text-ink-2">Govt-linked threshold (default)</dt>
                     <dd className="text-ink">{h.settings.govt_threshold_pct}%</dd>

@@ -369,7 +369,11 @@ export interface DataHealth {
   dedup: { events: number; both_exchanges: number; with_xbrl: number; median_lag_s: number | null; lag_n: number; items: number };
   documents: { total: number; errors: number; with_ocr: number };
   market: { days: number; first_day: string | null; last_day: string | null; events_with_mcap: number; events_with_market_row: number; complete_reaction: number };
-  sources: { key: string; updated_at: string | null }[];
+  sources: {
+    key: string;
+    updated_at: string | null;
+    info?: { start?: string | null; through?: string | null; days?: number; entries?: number | null };
+  }[];
   jobs: WorkerJob[];
   holidays: string[];
   settings: { govt_threshold_pct: number; ocr: boolean; nse_api: boolean };

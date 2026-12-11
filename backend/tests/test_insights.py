@@ -159,3 +159,26 @@ def test_xlsx_export(ctx):
     rows = list(ws.iter_rows(values_only=True))
     assert rows[0][0] == "Date (IST)" and len(rows) == 2 and rows[1][1] == "Alpha Infra Ltd"
     assert rows[1][16] == "Roads & Highways"
+
+
+def test_data_health_shows_what_stored_states_say(tmp_path):
+    from govorders.db.models import IngestState
+
+    url = f"sqlite:///{tmp_path / 'states.db'}"
+    eng = get_engine(url)
+    init_db(eng)
+    now = datetime.now(UTC)
+    with Session(eng) as s:
+        s.add_all([
+            IngestState(key="backfill:cursor", value={"start": "2026-11-08", "through": "2026-12-08"}, updated_at=now),
+            IngestState(key="market:missing_days", value={"NSE": ["2026-11-10", "2026-11-24"], "BSE": ["2026-11-10"]},
+                        updated_at=now),
+            IngestState(key="registry_version", value={"version": "abc", "entries": 759}, updated_at=now),
+            IngestState(key="worker:poll", value={"job": "poll", "ok": True, "summary": "done"}, updated_at=now),
+        ])
+        s.commit()
+    h = TestClient(create_app(url)).get("/api/health/data").json()
+    info = {x["key"]: x["info"] for x in h["sources"]}
+    assert info == {"backfill:cursor": {"start": "2026-11-08", "through": "2026-12-08"},
+                    "market:missing_days": {"days": 2}, "registry_version": {"entries": 759}}
+    assert [j["job"] for j in h["jobs"]] == ["poll"]  # worker runs are listed as jobs, not as sources

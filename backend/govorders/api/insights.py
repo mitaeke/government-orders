@@ -79,6 +79,21 @@ def event_extras(s: Session, event_id: int) -> dict:
     }
 
 
+
+def _state_info(key: str, value: dict) -> dict:
+    """What a stored state says, for the Data health page: the backfilled range, the registry's size,
+    the weekdays without market files (not the raw value, and not just when it last changed)."""
+    from govorders.backfill import CURSOR_KEY
+    from govorders.market.load import MISSING_KEY
+
+    if key == CURSOR_KEY:
+        return {"start": value.get("start"), "through": value.get("through")}
+    if key == MISSING_KEY:
+        return {"days": len(set().union(*(set(v) for v in value.values()))) if value else 0}
+    if key == "registry_version":
+        return {"entries": value.get("entries")}
+    return {}
+
 def insights_router(db) -> APIRouter:
     r = APIRouter()
     E = OrderEvent
@@ -322,10 +337,13 @@ def insights_router(db) -> APIRouter:
         holidays = sorted(set.intersection(*per_exchange)) if per_exchange else []  # no market files anywhere
         states, jobs = [], []
         for st in s.scalars(select(IngestState).order_by(IngestState.key)):
-            states.append({"key": st.key, "updated_at": st.updated_at})
-            if st.key.startswith("worker:") and isinstance(st.value, dict):
-                jobs.append({k: st.value.get(k) for k in ("job", "ok", "started", "finished", "seconds", "summary",
-                                                          "runs", "failures", "last_ok")})
+            if st.key.startswith("worker:"):  # the jobs card shows these
+                if isinstance(st.value, dict):
+                    jobs.append({k: st.value.get(k) for k in ("job", "ok", "started", "finished", "seconds",
+                                                              "summary", "runs", "failures", "last_ok")})
+                continue
+            states.append({"key": st.key, "updated_at": st.updated_at,
+                           "info": _state_info(st.key, st.value if isinstance(st.value, dict) else {})})
         return {
             "coverage": sorted(coverage.values(), key=lambda x: x["day"]),
             "pipeline": {"status": status, "decisions": decisions, "versions": versions},

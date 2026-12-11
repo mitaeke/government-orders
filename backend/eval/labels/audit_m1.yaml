@@ -6,7 +6,8 @@
 # answer the audit confirmed, so an item still published differently from its label is a silent error.
 #
 # Keys are stable across reprocessing: exchange + exch_id (+ item index for multi-order filings).
-# verdict: confirmed (published as labelled) | corrected (m1.3 published it wrongly; the label is right).
+# verdict: confirmed (published as labelled) | corrected (an earlier version published it wrongly; the
+# label is right).
 # value.inr_min / inr_max are rupees; foreign amounts are converted at the ECB rate of the filing day.
 # Corpus: BSE 8 Nov - 8 Dec 2026 and NSE (live feed and daily files). Written 2026-12-09.
 
@@ -2803,6 +2804,175 @@ items:
     class: {domicile: DOMESTIC, ownership: UNKNOWN, subclass: unknown}
     value: {basis: exact, currency: INR, amount: "6500000000.00", inr_min: 6500000000, inr_max: 6500000000}
     verdict: confirmed
+
+  # Added 10 Dec 2026 (m1.8): the 13 accepted items that had no label yet, each checked by hand against its
+  # filing. 11 come from 8-11 Nov, which reached the corpus after the labels above were made, so they were
+  # not seen while the rules were fixed; 'corrected' marks the 4 that m1.6 or m1.7 published wrongly.
+  - exchange: BSE
+    exch_id: "bd731a6c-c231-43b5-b0d9-c85749625463"
+    item: 0
+    company: "Oriental Rail Infrastructure Ltd"
+    filed: 2026-11-08
+    decision: order
+    stage: LOA
+    counts_as_inflow: true
+    awarder: {name: "Central Railway Loco Workshop, Parel, Mumbai"}
+    class: {domicile: DOMESTIC, ownership: GOVERNMENT, subclass: central_govt}
+    value: {basis: exact, currency: INR, amount: "441856224.67", inr_min: 441856224, inr_max: 441856224}
+    verdict: confirmed
+    note: "order to the JV ABOR Projects LLP; the value is the JV's"
+  - exchange: BSE
+    exch_id: "09d9ae71-fe0a-469c-9921-3a23b52fc17e"
+    item: 0
+    company: "Ashoka Buildcon Ltd"
+    filed: 2026-11-09
+    decision: order
+    stage: LOA
+    counts_as_inflow: true
+    awarder: {name: "National Highways Authority of India (NHAI)"}
+    class: {domicile: DOMESTIC, ownership: GOVERNMENT, subclass: statutory_body}
+    value: {basis: exact, currency: INR, amount: "8659000000.00", inr_min: 8659000000, inr_max: 8659000000}
+    verdict: confirmed
+  - exchange: BSE
+    exch_id: "aac5cb97-1a08-4a58-976d-cb7ae3021fce"
+    item: 0
+    company: "Ameenji Rubber Ltd"
+    filed: 2026-11-09
+    decision: order
+    stage: LOA
+    counts_as_inflow: true
+    awarder: {name: "CENTRAL RAILWAY"}
+    class: {domicile: DOMESTIC, ownership: GOVERNMENT, subclass: central_govt}
+    value: {basis: exact, currency: INR, amount: "154941151", inr_min: 154941151, inr_max: 154941151}
+    verdict: corrected
+    note: "m1.6 published the office ('Office of the Principal Chief Materials Manager') as the awarder"
+  - exchange: BSE
+    exch_id: "109d9d4b-aafc-4ad3-8981-e2c9a8150616"
+    item: 0
+    company: "Ameenji Rubber Ltd"
+    filed: 2026-11-09
+    decision: order
+    stage: PO
+    counts_as_inflow: true
+    awarder: {name: "East Coast Railway"}
+    class: {domicile: DOMESTIC, ownership: GOVERNMENT, subclass: central_govt}
+    value: {basis: exact, currency: INR, amount: "21636711.87", inr_min: 21636711, inr_max: 21636711}
+    verdict: corrected
+    note: "m1.6 published 'Office of the PCMM, East Coast Railway' as the awarder name"
+  - exchange: BSE
+    exch_id: "64936a52-eff1-44b5-8d2c-7b6f402261a2"
+    item: 0
+    company: "Larsen & Toubro Ltd"
+    filed: 2026-11-09
+    decision: order
+    stage: CONTRACT
+    counts_as_inflow: true
+    awarder: {name: "Noida Metro"}
+    class: {domicile: DOMESTIC, ownership: GOVERNMENT, subclass: spse}
+    value: {basis: band, currency: INR, amount: "10000000000", amount_high: "25000000000", inr_min: 10000000000, inr_max: 25000000000}
+    verdict: corrected
+    note: "m1.7 left the awarder unclassified: 'Noida Metro' was not yet an alias of NMRC"
+  - exchange: BSE
+    exch_id: "89c67d7e-60f2-4895-aa90-901a6515c3d0"
+    item: 0
+    company: "HLE Glascoat Ltd"
+    filed: 2026-11-10
+    decision: order
+    stage: CONTRACT
+    counts_as_inflow: true
+    awarder: {undisclosed: true, descriptor: "A leading international entity operating in the long duration Energy Storage Sector. Specific identity withheld on account of commercial confidentiality and competitive sensitivity."}
+    class: {domicile: INTERNATIONAL, ownership: UNKNOWN, subclass: unknown}
+    value: {basis: range, currency: USD, amount: "42000000", amount_high: "48000000", inr_min: 3945060000, inr_max: 4508640000, fx_rate: 93.93}
+    verdict: confirmed
+    note: "received by the subsidiary Kinam Engineering Industries Private Limited"
+  - exchange: BSE
+    exch_id: "7161659f-54bf-4353-9aff-8062b4f27363"
+    item: 0
+    company: "Artson Ltd"
+    filed: 2026-11-10
+    decision: order
+    stage: LOI
+    counts_as_inflow: true
+    awarder: {name: "Tata Steel, Jamshedpur"}
+    class: {domicile: DOMESTIC, ownership: PRIVATE, subclass: private_company}
+    value: {basis: exact, currency: INR, amount: "160666000", inr_min: 160666000, inr_max: 160666000}
+    verdict: confirmed
+  - exchange: BSE
+    exch_id: "e0b75485-dc6d-467c-9cda-73c45e4cc790"
+    item: 1
+    company: "GPT Infraprojects Ltd"
+    filed: 2026-11-10
+    decision: order
+    stage: L1
+    counts_as_inflow: false
+    awarder: {name: "CSTE, North Eastern Railway"}
+    class: {domicile: DOMESTIC, ownership: GOVERNMENT, subclass: central_govt}
+    value: {basis: exact, currency: INR, amount: "1035800000.00", inr_min: 1035800000, inr_max: 1035800000}
+    verdict: confirmed
+    note: "L1 of the subsidiary Alcon Builders and Engineers Private Limited"
+  - exchange: BSE
+    exch_id: "98b2dc39-929d-49e1-8965-7245e3780eaf"
+    item: 0
+    company: "Time Technoplast Ltd"
+    filed: 2026-11-11
+    decision: order
+    stage: ADDITIONAL
+    counts_as_inflow: true
+    awarder: {undisclosed: true, descriptor: "Public-Sector Oil Marketing Company"}
+    class: {domicile: DOMESTIC, ownership: GOVERNMENT, subclass: cpse}
+    value: {basis: approx, currency: INR, amount: "381400000.00", inr_min: 381400000, inr_max: 381400000}
+    verdict: corrected
+    note: "m1.6 published the description 'Public-Sector Oil Marketing Company' as a named awarder of unknown class"
+  - exchange: BSE
+    exch_id: "0b9ead6a-7d79-49d5-a25b-a00979a4ffbc"
+    item: 0
+    company: "Dilip Buildcon Ltd"
+    filed: 2026-11-11
+    decision: order
+    stage: L1
+    counts_as_inflow: false
+    awarder: {name: "National Buildings Construction Corporation Limited"}
+    class: {domicile: DOMESTIC, ownership: GOVERNMENT, subclass: cpse}
+    value: {basis: exact, currency: INR, amount: "9014300000.00", inr_min: 9014300000, inr_max: 9014300000}
+    verdict: confirmed
+  - exchange: BSE
+    exch_id: "e865e507-e7f7-4ae6-af06-18fee0206c68"
+    item: 0
+    company: "Ashoka Buildcon Ltd"
+    filed: 2026-11-11
+    decision: order
+    stage: LOA
+    counts_as_inflow: true
+    awarder: {name: "Druk Green Power Corporation Limited"}
+    class: {domicile: INTERNATIONAL, ownership: GOVERNMENT, subclass: foreign_soe}
+    value: {basis: exact, currency: USD, amount: "58900976.45", inr_min: 5518432483, inr_max: 5518432483, fx_rate: 93.69}
+    verdict: confirmed
+  - exchange: BSE
+    exch_id: "ba67eae1-35f1-493e-a3ea-f2c23684d2c5"
+    item: 0
+    company: "Leapfrog Engineering Services Ltd"
+    filed: 2026-11-21
+    decision: order
+    stage: LOI
+    counts_as_inflow: true
+    awarder: {name: "Karnataka Power Transmission Corporation Limited"}
+    class: {domicile: DOMESTIC, ownership: GOVERNMENT, subclass: spse}
+    value: {basis: exact, currency: INR, amount: "220503082.69", inr_min: 220503082, inr_max: 220503082}
+    verdict: confirmed
+    note: "value from the letter text: Rs 22,05,03,082.69 excluding GST"
+  - exchange: BSE
+    exch_id: "5d942c88-6edf-438e-a7db-86ec86ff1cc8"
+    item: 0
+    company: "BEML Ltd"
+    filed: 2026-11-30
+    decision: order
+    stage: LOA
+    counts_as_inflow: true
+    awarder: {name: "Coal India Limited"}
+    class: {domicile: DOMESTIC, ownership: GOVERNMENT, subclass: cpse}
+    value: {basis: approx, currency: INR, amount: "3200000000", inr_min: 3200000000, inr_max: 3200000000}
+    verdict: confirmed
+    note: "value from the letter text: 'valued around Rs. 320 Crs.'"
 
 # Filings m1.3 auto-accepted wrongly. The label is the right answer; 'was' is what used to be published.
 corrections:
