@@ -192,3 +192,22 @@ Put any of these in a `.env` file next to `docker-compose.yml` (copy `.env.examp
 - **Port 8000 is taken.** Set `API_PORT=8080` (or any free port) and open `http://localhost:8080`.
 - **Starting over.** `docker compose down -v` deletes the database and the downloaded filings. Back up
   first if you have review decisions to keep.
+
+## What was tested
+
+On 11 Dec 2026 this exact setup ran end to end with Docker Compose, on a clean database:
+
+- **First start.** The worker fetched the company masters (6,404 BSE and 3,234 NSE listings) and two days
+  of history (`GOVORDERS_HISTORY_DAYS=2` for the test): 3,361 new filings, 260 documents, 0 failures.
+  It read 498 of them, and the dashboard served the orders.
+- **A scheduled poll** at 15:15 IST read NSE's live feed (897 filings) and BSE's listing for the day
+  (261 filings), downloaded 93 documents, and added 28 order items within two minutes.
+- **A restart** did not repeat the catch-up, because the last one had just succeeded. Catching up after
+  a night with the machine off is covered by the test suite.
+- **BSE from inside Docker.** The image is based on Debian 13 because BSE's API refused Debian 12's
+  older TLS library with a 403. The same request from a Debian 13 container was served.
+
+One step could not run in the test environment: installing Tesseract (OCR) from Debian's package
+mirror, which that network blocks. The image was built there with `WITH_OCR=false`. On a normal network
+the default build installs it with `apt-get`. If that step ever fails, build with
+`docker compose build --build-arg WITH_OCR=false`; scanned filings then wait in the review queue.
