@@ -308,6 +308,9 @@ def test_a_list_of_companies_stays_whole():
     c = parse_awarder_cell("Adaniconnex Private Limited,Digital Edge DC (India) Pvt Ltd,Cochin Shipyard Limited")
     assert (c.name, c.unit) == ("Adaniconnex Private Limited, Digital Edge DC (India) Pvt Ltd, Cochin Shipyard Limited", "")
     assert entity_list("M/s. ABC Private Limited and M/s. XYZ Limited") == ["ABC Private Limited", "XYZ Limited"]
+    # the filing's own wording stays: "and" is not rewritten
+    assert parse_awarder_cell("Yokohama Private Limited and WSFX Global Pay Limited").name == \
+        "Yokohama Private Limited and WSFX Global Pay Limited"
     for one in ("Larsen & Toubro Limited", "Tata Projects Limited, Mumbai",
                 "Afcons Infrastructure Limited & Vijay Mishra Construction Pvt Ltd (JV)",
                 "Adani Infra (India) Limited, a subsidiary of Adani Enterprises Limited",

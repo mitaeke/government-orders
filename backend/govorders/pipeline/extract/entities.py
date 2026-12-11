@@ -642,9 +642,8 @@ def parse_awarder_cell(cell: str) -> AwarderCell:
             return f" ({inner})"
         out.appositives.append(inner)
         return " "
-    names = entity_list(main)
-    if names:  # several awarders in one field: keep them all, never one of them with the rest as its "unit"
-        out.name = ", ".join(names)
+    if entity_list(main):  # several awarders in one field: keep them all, never one with the rest as its "unit"
+        out.name = re.sub(r"\s*,\s*", ", ", re.sub(r"\s+", " ", main)).strip(" ,;")
         return out
     main = re.sub(r"\s*\(([^()]{1,160})\)", _paren, main)
     main = re.sub(r"\s+", " ", main).strip(" ,;-–")

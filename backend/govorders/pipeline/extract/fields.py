@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import calendar
 import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 
 from dateutil import parser as dateparser
 
@@ -153,18 +154,35 @@ BY_DATE_RE = re.compile(
 )
 
 
-def parse_date(text: str, *, dayfirst: bool = True) -> date | None:
+_EARLY = datetime(2000, 1, 1)
+_LATE = datetime(2000, 12, 28)
+
+
+def _parse_with(t: str, default: datetime, dayfirst: bool) -> datetime | None:
+    try:
+        return dateparser.parse(t, dayfirst=dayfirst, fuzzy=False, default=default)
+    except (ValueError, OverflowError, TypeError):
+        try:
+            return dateparser.parse(t, dayfirst=dayfirst, fuzzy=True, default=default)
+        except (ValueError, OverflowError, TypeError):
+            return None
+
+
+def parse_date(text: str, *, dayfirst: bool = True, end: bool = False) -> date | None:
+    """A date, never filled in from today: a missing day or month is the first of the month (January)
+    or, with ``end=True`` (a deadline such as "by September 2027"), the last day of the month (December)."""
     t = (text or "").strip().rstrip(".")
     if not t or len(t) > 40:
         return None
-    try:
-        d = dateparser.parse(t, dayfirst=dayfirst, fuzzy=False, default=None)
-    except (ValueError, OverflowError, TypeError):
-        try:
-            d = dateparser.parse(t, dayfirst=dayfirst, fuzzy=True)
-        except (ValueError, OverflowError, TypeError):
-            return None
-    if d is None or not (1990 <= d.year <= 2100):
+    early, late = _parse_with(t, _EARLY, dayfirst), _parse_with(t, _LATE, dayfirst)
+    if early is None or late is None:
+        return None
+    d = early
+    if early.month != late.month:  # no month given: the year's first or last day
+        d = early.replace(month=12, day=31) if end else early
+    elif early.day != late.day:  # no day given: the month's first or last day
+        d = early.replace(day=calendar.monthrange(early.year, early.month)[1]) if end else early
+    if not (1990 <= d.year <= 2100):
         return None
     return d.date()
 
@@ -188,12 +206,12 @@ def parse_period(text: str, ref_date: date | None = None) -> Period | None:
         return Period(months=round(months, 2), text=m.group(0))
     m = DATE_RANGE_RE.search(text)
     if m:
-        d1, d2 = parse_date(m.group("d1")), parse_date(m.group("d2"))
+        d1, d2 = parse_date(m.group("d1")), parse_date(m.group("d2"), end=True)
         if d1 and d2 and d2 > d1:
             return Period(months=round((d2 - d1).days / 30.44, 2), text=m.group(0), end_date=d2)
     m = BY_DATE_RE.search(text)
     if m:
-        d = parse_date(m.group("d"))
+        d = parse_date(m.group("d"), end=True)
         if d and ref_date and d > ref_date:
             return Period(months=round((d - ref_date).days / 30.44, 2), text=m.group(0), end_date=d)
         if d:

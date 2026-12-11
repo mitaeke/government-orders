@@ -306,3 +306,18 @@ def test_a_successful_bid_for_hotel_operations_is_still_an_order():
                           text="The Company has been declared the successful bidder for the operation, management and "
                                "maintenance of Wildflower Hall Hotel by the Government of Himachal Pradesh.")
     assert d.decision in ("order", "review")
+
+
+def test_dates_never_take_the_day_from_today():
+    # "by September, 2027" was the 10th on one run and the 11th the next: dateutil fills a missing day
+    # from today's date. A deadline is the month's last day, any other date its first.
+    from datetime import date
+
+    from govorders.pipeline.extract.fields import parse_date, parse_period
+
+    assert parse_date("September, 2027") == date(2027, 9, 1)
+    assert parse_date("September, 2027", end=True) == date(2027, 9, 30)
+    assert parse_date("2027", end=True) == date(2027, 12, 31)
+    assert parse_date("15/03/2027") == date(2027, 3, 15) and parse_date("15/03/2027", end=True) == date(2027, 3, 15)
+    p = parse_period("To be completed by September, 2027", date(2026, 11, 16))
+    assert p.end_date == date(2027, 9, 30) and p.months == round((date(2027, 9, 30) - date(2026, 11, 16)).days / 30.44, 2)
