@@ -57,6 +57,9 @@ entries:
 
   # coal, mining and metals
   - {key: cil, name: Coal India Limited, parent: mocoal, sector: Mining, verified: true, aliases: [CIL, Coal India]}
+  - {key: bcgcl, name: Bharat Coal Gasification and Chemicals Limited, kind: govt_jv, parent: cil, sector: Mining,
+     aliases: [BCGCL], notes: "Coal gasification joint venture of Coal India and BHEL",
+     holdings: [{holder: cil, pct: 51, source: "Coal India and BHEL joint venture, 51:49 (press reports, 2024)"}, {holder: bhel, pct: 49, source: "as above"}]}
   - {key: bccl, name: Bharat Coking Coal Limited, parent: cil, state: Jharkhand, sector: Mining, verified: true, aliases: [BCCL]}
   - {key: ccl, name: Central Coalfields Limited, parent: cil, state: Jharkhand, sector: Mining, verified: true, aliases: [CCL]}
   - {key: ecl, name: Eastern Coalfields Limited, parent: cil, state: West Bengal, sector: Mining, verified: true, aliases: [ECL]}
