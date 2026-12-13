@@ -26,6 +26,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
+    UV_NO_CACHE=1 \
     UV_PYTHON_DOWNLOADS=never
 # Tesseract (English + Hindi) reads scanned filings; poppler is not needed (pypdfium2 renders pages).
 # --build-arg WITH_OCR=false leaves it out (for a network without the Debian mirror): scanned

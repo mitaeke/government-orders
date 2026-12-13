@@ -189,6 +189,10 @@ Put any of these in a `.env` file next to `docker-compose.yml` (copy `.env.examp
   its next run. If it keeps failing, use another network.
 - **The disk is filling up.** Set `GOVORDERS_WORKER_TIERS=order,hint`. Filings already downloaded stay
   in the `corpus` volume.
+- **"failed to extract layer … input/output error" during the build.** Update to the current version
+  (`git pull`) and run `docker compose up -d --build` again. If it persists, check that the drive
+  holding Docker's data has free space (Docker Desktop → Settings → Resources → Advanced shows where it
+  is), then restart Docker Desktop.
 - **Port 8000 is taken.** Set `API_PORT=8080` (or any free port) and open `http://localhost:8080`.
 - **Starting over.** `docker compose down -v` deletes the database and the downloaded filings. Back up
   first if you have review decisions to keep.
@@ -204,6 +208,9 @@ On 11 Dec 2026 this exact setup ran end to end with Docker Compose, on a clean d
   (261 filings), downloaded 93 documents, and added 28 order items within two minutes.
 - **A restart** did not repeat the catch-up, because the last one had just succeeded. Catching up after
   a night with the machine off is covered by the test suite.
+- **A plain `docker compose up -d` with no image yet** (13 Dec) built the image once and started
+  everything. Before that fix, each of the three app services built the same image at once, and
+  Docker Desktop on Windows failed while unpacking it ("input/output error").
 - **BSE from inside Docker.** The image is based on Debian 13 because BSE's API refused Debian 12's
   older TLS library with a 403. The same request from a Debian 13 container was served.
 

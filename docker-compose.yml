@@ -16,9 +16,11 @@ x-logging: &logging
     max-size: "10m"
     max-file: "5"
 
+# One image for migrate, api and worker. Only migrate builds it (three builds of one image at once
+# made Docker Desktop fail while unpacking it); the others use it, and nobody pulls it from a registry.
 x-app: &app
-  build: .
   image: orderwatch-india:latest
+  pull_policy: never
   restart: unless-stopped
   logging: *logging
   environment:
@@ -53,6 +55,7 @@ services:
 
   migrate:
     <<: *app
+    build: .
     restart: "no"
     command: ["govorders", "db", "upgrade"]
     depends_on:
