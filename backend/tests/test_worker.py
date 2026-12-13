@@ -130,3 +130,26 @@ def test_a_machine_that_was_off_at_night_catches_up(worker, monkeypatch):
         row.value = {**row.value, "last_ok": (datetime.now(UTC) - timedelta(hours=30)).isoformat()}
         s.commit()
     assert w.catchup_due() is not None
+
+
+def test_the_catch_up_runs_without_bse_when_it_is_switched_off(worker, monkeypatch):
+    # a network whose BSE API answers 403: GOVORDERS_ENABLE_BSE=false keeps NSE, market data and the pipeline
+    from govorders.backfill import Backfill
+
+    w, _ = worker
+    seen = {}
+
+    class Report:
+        stopped = None
+
+        def summary(self):
+            return "ok"
+
+    def fake_run(self, opts):
+        seen["bse"], seen["nse"] = opts.bse, opts.nse
+        return Report()
+
+    monkeypatch.setattr(Backfill, "run", fake_run)
+    monkeypatch.setattr(w, "refresh_masters", lambda cap: "skipped")
+    assert w.run_job("nightly")
+    assert seen == {"bse": False, "nse": True}  # the fixture's capturer has no BSE source

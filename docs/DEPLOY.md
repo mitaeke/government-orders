@@ -184,9 +184,18 @@ Put any of these in a `.env` file next to `docker-compose.yml` (copy `.env.examp
 
 - **The dashboard doesn't open.** Run `docker compose ps`. If `api` isn't `healthy`, run
   `docker compose logs api` and look at the last lines.
-- **Data health shows BSE or NSE failures.** A `403` means the exchange's site protection refused this
-  network. This is common on cloud servers and rare on home or office broadband. The worker retries on
-  its next run. If it keeps failing, use another network.
+- **Data health shows BSE or NSE failures, or the dashboard stays empty.** Run the built-in check,
+  which tests every source the worker reads from this machine and says what is blocked:
+
+  ```bash
+  docker compose exec worker govorders doctor
+  ```
+
+  A `403` from BSE's data API means BSE's bot protection refuses this network or machine (its website
+  may still open in a browser). The worker retries on its next run. To keep going on NSE alone
+  meanwhile (its live feed carries the filings' documents), put `GOVORDERS_ENABLE_BSE=false` in `.env`
+  and run `docker compose up -d` again. Another network (an office line, a phone hotspot) may be
+  served; run the check there.
 - **The disk is filling up.** Set `GOVORDERS_WORKER_TIERS=order,hint`. Filings already downloaded stay
   in the `corpus` volume.
 - **"failed to extract layer … input/output error" during the build.** Update to the current version

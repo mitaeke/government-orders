@@ -202,7 +202,10 @@ class Worker:
             start, warning = catchup_start(job.cursor(), yesterday, self.cfg.max_catchup_days, self.cfg.history_days)
             if warning:
                 log.warning(warning)
-            rep = job.run(BackfillOptions(start=start, end=yesterday, tiers=self.cfg.tiers))
+            # with BSE switched off (GOVORDERS_ENABLE_BSE=false, e.g. a network BSE's API refuses) the
+            # catch-up still brings NSE's history files, market data, extraction and deduplication
+            rep = job.run(BackfillOptions(start=start, end=yesterday, tiers=self.cfg.tiers,
+                                          bse=getattr(cap, "bse", None) is not None))
         out = f"masters[{masters}] {start}..{yesterday}: {rep.summary()}"
         if warning:
             out += f" | {warning}"

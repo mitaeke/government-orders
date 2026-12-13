@@ -235,21 +235,27 @@ class CompanyResolver:
 BSE_SCRIPS_URL = "https://api.bseindia.com/BseIndiaAPI/api/ListofScripData/w"
 
 
-def fetch_masters(corpus, bse_source=None, nse_source=None) -> dict[str, int]:
-    """Download the scrip masters into ``corpus/raw/masters/`` (latest copy wins)."""
+def fetch_masters(corpus, bse_source=None, nse_source=None) -> dict[str, int | str]:
+    """Download the scrip masters into ``corpus/raw/masters/`` (latest copy wins).  One exchange refusing
+    does not stop the other: its last saved copy, if any, stays in use."""
     from govorders.sources.bse import API_HEADERS
+    from govorders.sources.http import FetchError
 
-    got: dict[str, int] = {}
+    got: dict[str, int | str] = {}
     if bse_source is not None:
-        bse_source.warm_up()
-        rows: list[dict] = []
-        for status in ("Active", "Suspended"):
-            resp = bse_source.client.get(BSE_SCRIPS_URL, headers=API_HEADERS, params={
-                "Group": "", "Scripcode": "", "industry": "", "segment": "Equity", "status": status})
-            data = resp.json()
-            rows.extend(data if isinstance(data, list) else [])
-        corpus.write_raw("masters/bse_scrips.json", json.dumps(rows, ensure_ascii=False))
-        got["bse"] = len(rows)
+        try:
+            bse_source.warm_up()
+            rows: list[dict] = []
+            for status in ("Active", "Suspended"):
+                resp = bse_source.client.get(BSE_SCRIPS_URL, headers=API_HEADERS, params={
+                    "Group": "", "Scripcode": "", "industry": "", "segment": "Equity", "status": status})
+                data = resp.json()
+                rows.extend(data if isinstance(data, list) else [])
+            corpus.write_raw("masters/bse_scrips.json", json.dumps(rows, ensure_ascii=False))
+            got["bse"] = len(rows)
+        except FetchError as exc:
+            log.warning("BSE scrip master not fetched: %s", exc)
+            got["bse"] = f"failed: HTTP {exc.status}" if exc.status else "failed"
     if nse_source is not None:
         from govorders.sources.nse import EQUITY_L_URL, SME_EQUITY_L_URL
 

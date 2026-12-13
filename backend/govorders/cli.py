@@ -345,6 +345,63 @@ def worker(
         typer.echo("worker stopped")
 
 
+@app.command()
+def doctor() -> None:
+    """Check, from this machine, every source the worker reads (a few polite requests, nothing saved)."""
+    import platform
+    import ssl
+    from datetime import timedelta
+
+    import requests
+
+    from govorders.ingest.companies import BSE_SCRIPS_URL
+    from govorders.sources.bse import ANN_PAGE, API_HEADERS, BseSource
+    from govorders.sources.http import FetchError, PoliteClient
+    from govorders.sources.nse import EQUITY_L_URL, NseSource
+    from govorders.worker import today_ist
+
+    st = get_settings()
+    typer.echo(f"Python {platform.python_version()}, {ssl.OPENSSL_VERSION}, requests {requests.__version__}")
+    day = today_ist() - timedelta(days=1)
+    while day.weekday() >= 5:  # the last weekday before today
+        day -= timedelta(days=1)
+    results: dict[str, bool] = {}
+
+    def check(name: str, fn) -> None:
+        try:
+            detail = fn()
+            results[name] = True
+            typer.echo(f"  OK      {name}: {detail}")
+        except FetchError as exc:
+            results[name] = False
+            typer.echo(f"  FAILED  {name}: HTTP {exc.status or '-'} ({exc})"[:220])
+        except Exception as exc:  # a report, not a pipeline step: show any failure
+            results[name] = False
+            typer.echo(f"  FAILED  {name}: {type(exc).__name__}: {exc}"[:220])
+
+    bse = BseSource(PoliteClient(st))
+    nse = NseSource(PoliteClient(st))
+    typer.echo(f"Checking BSE and NSE as the worker does (filings of {day:%d %b %Y}):")
+    check("BSE website", lambda: f"HTTP {bse.client.get(ANN_PAGE).status_code}")
+    check("BSE announcements API", lambda: f"{bse.announcements_page(day, day).total} filings that day")
+    scrips = {"Group": "", "Scripcode": "", "industry": "", "segment": "Equity", "status": "Active"}
+    check("BSE company list API",
+          lambda: f"{len(bse.client.get(BSE_SCRIPS_URL, headers=API_HEADERS, params=scrips).json())} companies")
+    check("NSE live feed", lambda: f"{nse.rss().count(b'<item>')} filings in the feed now")
+    check("NSE daily file", lambda: f"{len(nse.pr_bundle(day) or b'') // 1024} KB")
+    check("NSE company list", lambda: f"{nse.client.get(EQUITY_L_URL).content.count(b'\n')} lines")
+
+    if results.get("BSE website") and not results.get("BSE announcements API"):
+        typer.echo("\nBSE's website answers this machine, but its data API refuses it (BSE's bot protection).\n"
+                   "The worker cannot fetch BSE filings from this network. NSE is unaffected if it says OK above.\n"
+                   "To run on NSE alone meanwhile, set GOVORDERS_ENABLE_BSE=false in .env and run\n"
+                   "`docker compose up -d` again; try another network to bring BSE back.")
+    elif all(results.values()):
+        typer.echo("\nAll sources answer: the worker can run here.")
+    else:
+        typer.echo("\nSome sources failed: see the lines marked FAILED.")
+
+
 # ---------------------------------------------------------------------------------------------
 # Awarder registry and resolution
 # ---------------------------------------------------------------------------------------------

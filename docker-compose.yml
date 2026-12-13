@@ -31,6 +31,7 @@ x-app: &app
     GOVORDERS_WORKER_TIERS: ${GOVORDERS_WORKER_TIERS:-order,hint,generic}
     GOVORDERS_ENABLE_OCR: ${GOVORDERS_ENABLE_OCR:-true}
     GOVORDERS_ENABLE_NSE_API: ${GOVORDERS_ENABLE_NSE_API:-false}
+    GOVORDERS_ENABLE_BSE: ${GOVORDERS_ENABLE_BSE:-true}
   volumes:
     - corpus:/data/corpus
     - var:/data/var
