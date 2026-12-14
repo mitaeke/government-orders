@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
@@ -72,11 +73,24 @@ def plan_fresh(previous: dict | None, today: date, *, margin_days: int = MARGIN_
     return live_from - timedelta(days=margin_days), live_from, gaps
 
 
+_NSE_DOC = re.compile(r"nseindia\.(?:com|in)/corporate/(.+)$")
+
+
+def filing_id(url: str | None) -> str | None:
+    """What names one filing in a link, or None for a link that names none (a company's announcements page,
+    the link when no document is known).  BSE serves a document under AttachLive while it is new and under
+    AttachHis later, so a BSE filing is its file name; an NSE filing is its path, on either NSE host."""
+    if not url:
+        return None
+    if "/xml-data/corpfiling/" in url:
+        return "bse:" + url.rsplit("/", 1)[-1]
+    m = _NSE_DOC.search(url)
+    return "nse:" + m.group(1) if m else None
+
+
 def filing_urls(r: dict) -> set[str]:
-    """The links of an order that name one filing: a BSE or NSE document.  The company's announcements page
-    (the link when no document is known, e.g. an NSE filing seen only in the daily file) names none."""
-    return {u for u in (r.get("bse_url"), r.get("nse_url"))
-            if u and ("/xml-data/corpfiling/" in u or "nseindia.com/corporate/" in u)}
+    """The filings an order was made from, as :func:`filing_id` names them."""
+    return {f for f in (filing_id(r.get("bse_url")), filing_id(r.get("nse_url"))) if f}
 
 
 def merge_snapshot(previous: list[dict], fresh: list[dict], *, live_from: date, complete_through: date | None,
@@ -89,7 +103,7 @@ def merge_snapshot(previous: list[dict], fresh: list[dict], *, live_from: date, 
     * A published order from ``live_from`` on that this database does not have (by key or by filing) goes
       only when this database has read every filing it was made from and decided otherwise. One made from
       a filing this database never read stays: NSE's documents of past days cannot be fetched again, and a
-      database still catching up has not read them yet. ``seen(urls)`` says which filings it has read.
+      database still catching up has not read them yet. ``seen(ids)`` says which filings it has read.
     """
     lf = live_from.isoformat()
     archive = [r for r in previous if r["date"] < lf]
@@ -309,19 +323,22 @@ class CloudRun:
             w.run_job("poll")
         return self.publish(previous, runs)
 
-    def read_filings(self, urls: set[str]) -> set[str]:
-        """Which of these filing links this database has read successfully.  A filing whose last reading
-        failed (a damaged download, a crash) has not been judged, so an order made from it stays."""
+    def read_filings(self, ids: set[str]) -> set[str]:
+        """Which of these filings (:func:`filing_id`) this database has read successfully.  A filing whose
+        last reading failed (a damaged download, a crash) has not been judged, so an order made from it stays."""
         from sqlalchemy import select
 
         from govorders.db.models import Announcement
 
         out: set[str] = set()
-        todo = sorted(urls)
         with self.session() as s:
-            for i in range(0, len(todo), 500):
-                out.update(s.scalars(select(Announcement.attachment_url).where(
-                    Announcement.attachment_url.in_(todo[i:i + 500]), Announcement.status == "processed")))
+            for fid in sorted(ids):  # a handful: the published orders this database does not have
+                tail = fid.split(":", 1)[1]
+                tail = tail if fid.startswith("bse:") else f"/corporate/{tail}"
+                urls = s.scalars(select(Announcement.attachment_url).where(
+                    Announcement.attachment_url.endswith(tail, autoescape=True), Announcement.status == "processed"))
+                if any(filing_id(u) == fid for u in urls):
+                    out.add(fid)
         return out
 
     def publish(self, previous: dict, runs: list[str]) -> dict:
@@ -392,5 +409,5 @@ def summary_markdown(status: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-__all__ = ["COVERAGE_KEY", "CloudRun", "filing_urls", "merge_snapshot", "plan_fresh", "prune_corpus", "read_json",
-           "summary_markdown", "write_data"]
+__all__ = ["COVERAGE_KEY", "CloudRun", "filing_id", "filing_urls", "merge_snapshot", "plan_fresh", "prune_corpus",
+           "read_json", "summary_markdown", "write_data"]

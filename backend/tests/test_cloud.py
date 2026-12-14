@@ -17,6 +17,7 @@ from govorders.backfill import CURSOR_KEY
 from govorders.cloud import (
     COVERAGE_KEY,
     CloudRun,
+    filing_id,
     merge_snapshot,
     plan_fresh,
     prune_corpus,
@@ -76,7 +77,21 @@ CT = date(2026, 12, 13)
 
 
 def merge(prev, fresh, *, read=(), ct=CT):
-    return merge_snapshot(prev, fresh, live_from=LF, complete_through=ct, seen=lambda urls: set(read) & urls)
+    read_ids = {filing_id(u) for u in read}
+    return merge_snapshot(prev, fresh, live_from=LF, complete_through=ct, seen=lambda ids: read_ids & ids)
+
+
+def test_a_bse_document_moved_from_live_to_his_is_the_same_filing():
+    # BSE serves a new document under AttachLive and later under AttachHis: a database that fetched the day
+    # again sees the other address (Railtel's Navy order of 11 Dec came out twice before this)
+    live = "https://www.bseindia.com/xml-data/corpfiling/AttachLive/4a310a83-22c1-4f8a-851b-2378da081996.pdf"
+    his = live.replace("AttachLive", "AttachHis")
+    assert filing_id(live) == filing_id(his) == "bse:4a310a83-22c1-4f8a-851b-2378da081996.pdf"
+    assert filing_id("https://nsearchives.nseindia.in/corporate/X_1.pdf") == filing_id(N("X_1")) == "nse:X_1.pdf"
+    assert filing_id("https://www.nseindia.com/get-quotes/equity?symbol=RAILTEL") is None
+    prev = [row("seed-key", "2026-12-11", bse=live, nse=N("RAILTEL_11122026"))]
+    fresh = [row("db-key", "2026-12-11", bse=his, nse="https://www.nseindia.com/get-quotes/equity?symbol=RAILTEL")]
+    assert [r["key"] for r in merge(prev, fresh)] == ["db-key"]
 
 
 def test_orders_before_live_from_stay_as_published_and_later_ones_come_from_the_database():
@@ -284,13 +299,17 @@ def test_a_first_run_catches_up_polls_and_publishes_with_the_archive(cloud):
 def test_only_a_filing_read_successfully_counts_as_judged(cloud):
     make, _, eng = cloud
     run, _ = make(due=False, ok=True, through="2026-12-02")
-    url = "https://example.invalid/B1.pdf"
-    assert run.read_filings({url, "https://example.invalid/never.pdf"}) == {url}
+    with Session(eng) as s:  # give B1 a BSE document link, as it was fetched once BSE had moved it to AttachHis
+        a = s.scalar(select(Announcement).where(Announcement.exch_id == "B1"))
+        a.attachment_url = B("b1-doc").replace("AttachLive", "AttachHis")
+        s.commit()
+    fid = filing_id(B("b1-doc"))  # the published order's link still says AttachLive
+    assert run.read_filings({fid, filing_id(B("never"))}) == {fid}
     with Session(eng) as s:
         a = s.scalar(select(Announcement).where(Announcement.exch_id == "B1"))
         a.status = "error"  # its last reading failed: not judged
         s.commit()
-    assert run.read_filings({url}) == set()
+    assert run.read_filings({fid}) == set()
 
 
 def test_a_failed_poll_still_publishes_and_says_so(cloud):
