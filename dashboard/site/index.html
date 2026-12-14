@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="Orders won by Indian listed companies from governments, public sector bodies and others, read from their BSE and NSE disclosures and merged automatically.">
+<title>Orders won by Indian listed companies</title>
+<meta property="og:title" content="Orders won by Indian listed companies">
+<meta property="og:description" content="Government, private and international orders disclosed on BSE and NSE, updated several times a day.">
+<style>
+/* Light and dark palettes: inks, surfaces and the one series colour (validated pair: #257de0 / #338ced). */
+:root {
+  color-scheme: light;
+  --page: #f9f9f9; --panel: #ffffff; --fg: #191919; --fg-muted: #666666;
+  --line: rgba(11, 11, 11, 0.10); --axis: #c2c2c2; --series-1: #257de0; --muted-bar: #d0d0d0;
+  --warning: #fbb315; --critical: #dc3c3d; --good-text: #006c10; --bad-text: #b42324;
+  --shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  --radius: 8px; --gap-xs: 4px; --gap-sm: 8px; --gap-md: 12px; --gap-lg: 20px; --pad-md: 12px; --pad-lg: 16px;
+  --fs-caption: 13px; --fs-body: 14px; --fs-heading: 16px; --fs-title: 26px; --fw-medium: 600;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b; --panel: #191919; --fg: #efefef; --fg-muted: #9c9c9c;
+    --line: rgba(255, 255, 255, 0.10); --axis: #474747; --series-1: #338ced; --muted-bar: #3d3d3d;
+    --good-text: #53c556; --bad-text: #eb6263; --shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--page); color: var(--fg); font-family: var(--font); font-size: var(--fs-body); line-height: 1.45; }
+.ow { display: grid; gap: var(--gap-lg); max-width: 1200px; margin: 0 auto; padding: 24px 16px 48px; }
+.ow-title { font-weight: var(--fw-medium); font-size: var(--fs-title); line-height: 1.2; margin: 0; }
+.ow-lede { margin: var(--gap-xs) 0 0; max-width: 70ch; }
+.ow-lede b { font-weight: var(--fw-medium); }
+.ow-muted { color: var(--fg-muted); }
+.ow-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--pad-lg); min-width: 0; }
+.ow-h2 { font-size: var(--fs-heading); font-weight: var(--fw-medium); margin: 0; }
+.ow-sub { font-size: var(--fs-caption); color: var(--fg-muted); margin: 2px 0 var(--gap-sm); }
+.ow-updated { font-size: var(--fs-caption); color: var(--fg-muted); margin: 0; }
+.ow-src-ok { color: var(--good-text); }
+.ow-src-bad { color: var(--bad-text); font-weight: var(--fw-medium); }
+.ow-alert { display: flex; gap: var(--gap-sm); align-items: flex-start; background: var(--panel); border: 1px solid var(--line); border-left-width: 4px; border-radius: var(--radius); padding: var(--gap-sm) var(--pad-md); margin: var(--gap-sm) 0 0; font-size: var(--fs-caption); }
+.ow-alert-warning { border-left-color: var(--warning); }
+.ow-alert-critical { border-left-color: var(--critical); }
+.ow-alert-icon { flex: none; width: 18px; height: 18px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 11px; font-weight: 700; color: #0b0b0b; background: var(--warning); }
+.ow-alert-critical .ow-alert-icon { background: var(--critical); color: #ffffff; }
+.ow-alert a { color: inherit; }
+.ow-tabs { display: flex; flex-wrap: wrap; gap: var(--gap-xs); }
+.ow-tab, .ow-chip { font: inherit; font-size: var(--fs-body); color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; cursor: pointer; }
+.ow-chip { font-size: var(--fs-caption); padding: 3px 10px; }
+.ow-tab[aria-pressed="true"], .ow-chip[aria-pressed="true"] { border-color: var(--fg); box-shadow: inset 0 0 0 1px var(--fg); font-weight: var(--fw-medium); }
+.ow-n { color: var(--fg-muted); font-variant-numeric: tabular-nums; margin-left: 4px; }
+.ow-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap-sm) var(--gap-md); }
+.ow-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap-xs); }
+.ow-label { font-size: var(--fs-caption); color: var(--fg-muted); margin-right: 2px; }
+.ow-check { font-size: var(--fs-caption); display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.ow-search, .ow-select { font: inherit; font-size: var(--fs-body); color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 5px 10px; min-width: 0; }
+.ow-search { flex: 1 1 200px; max-width: 320px; }
+.ow-reset { font: inherit; font-size: var(--fs-caption); background: none; border: none; color: var(--fg-muted); text-decoration: underline; cursor: pointer; padding: 4px; }
+.ow-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: var(--gap-md); }
+.ow-tile-k { font-size: var(--fs-caption); color: var(--fg-muted); }
+.ow-tile-v { font-size: var(--fs-title); line-height: 1.2; margin: 4px 0; overflow-wrap: anywhere; }
+.ow-tile-s { font-size: var(--fs-caption); color: var(--fg-muted); }
+.ow-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--gap-md); }
+.ow-chart { position: relative; min-height: 220px; }
+.dash-skeleton { opacity: 0.45; }
+.ow-bars { display: grid; gap: 2px; }
+.ow-bar-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: baseline; width: 100%; text-align: left; font: inherit; color: var(--fg); background: none; border: 0; border-radius: var(--radius); padding: 5px 4px; cursor: pointer; }
+.ow-bar-row:hover, .ow-bar-row:focus-visible { background: var(--page); }
+.ow-bar-label { font-size: var(--fs-caption); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ow-bar-val { font-size: var(--fs-caption); color: var(--fg-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ow-bar-track { grid-column: 1 / -1; height: 10px; }
+.ow-bar { display: block; height: 10px; border-radius: 0 4px 4px 0; min-width: 2px; }
+.ow-cols { display: flex; align-items: flex-end; gap: 2px; height: 190px; padding-top: 18px; }
+.ow-col { flex: 1 1 0; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; font: inherit; color: var(--fg); background: none; border: 0; padding: 0; cursor: pointer; }
+.ow-col-n { font-size: var(--fs-caption); text-align: center; font-variant-numeric: tabular-nums; margin-bottom: 2px; }
+.ow-col-bar { border-radius: 4px 4px 0 0; min-height: 2px; }
+.ow-col-label { font-size: var(--fs-caption); color: var(--fg-muted); text-align: center; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ow-axis { border-top: 1px solid var(--axis); }
+.ow-tip { position: absolute; z-index: 2; pointer-events: none; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); border-radius: var(--radius); padding: 6px 8px; font-size: var(--fs-caption); max-width: 240px; }
+.ow-tip strong { display: block; font-weight: var(--fw-medium); }
+.ow-tip span { color: var(--fg-muted); }
+.ow-empty { font-size: var(--fs-caption); color: var(--fg-muted); padding: var(--pad-md) 0; }
+.ow-table-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--gap-sm); }
+.ow-scroll { overflow-x: auto; margin-top: var(--gap-sm); }
+.ow-table { width: 100%; border-collapse: collapse; font-size: var(--fs-caption); }
+.ow-table th { text-align: left; font-weight: var(--fw-medium); color: var(--fg-muted); padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.ow-table td { padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.ow-table tbody tr.ow-row { cursor: pointer; }
+.ow-table tbody tr.ow-row:hover, .ow-table tbody tr.ow-row:focus-visible { background: var(--page); }
+.ow-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ow-nowrap { white-space: nowrap; }
+.ow-co { min-width: 140px; font-weight: var(--fw-medium); }
+.ow-buyer { min-width: 160px; }
+.ow-tag { display: inline-block; font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--fg-muted); margin: 2px 4px 0 0; white-space: nowrap; }
+.ow-detail td { background: var(--page); }
+.ow-dl { display: grid; grid-template-columns: minmax(110px, max-content) 1fr; gap: 4px 12px; margin: 0; }
+.ow-dl dt { color: var(--fg-muted); }
+.ow-dl dd { margin: 0; overflow-wrap: anywhere; }
+.ow-dl a { color: inherit; }
+.ow-more { margin-top: var(--gap-sm); }
+.ow-more button { font: inherit; font-size: var(--fs-caption); color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 5px 12px; cursor: pointer; }
+.ow-about summary { cursor: pointer; font-weight: var(--fw-medium); }
+.ow-about p, .ow-about li { font-size: var(--fs-caption); max-width: 80ch; }
+.ow-about b { font-weight: var(--fw-medium); }
+.ow-foot { font-size: var(--fs-caption); color: var(--fg-muted); }
+:focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; }
+@media (max-width: 520px) { .ow-dl { grid-template-columns: 1fr; } .ow-dl dt { margin-top: 4px; } .ow-title { font-size: 22px; } }
+@media print { .ow-filters, .ow-more, .ow-reset { display: none; } .ow-scroll { overflow: visible; } .ow-about { break-before: page; } }
+</style>
+</head>
+<body>
+<main class="ow">
+  <header id="top">
+    <h1 class="ow-title">Orders won by Indian listed companies</h1>
+    <p class="ow-lede" id="lede">From <span data-draw="kpi" data-fmt="date" data-field="first_date">—</span> to <span data-draw="kpi" data-fmt="date" data-field="last_date">—</span>, <b data-draw="kpi" data-fmt="int" data-field="orders">—</b> orders in view were disclosed on BSE and NSE. Those that state an amount add up to <b data-draw="kpi" data-fmt="cr" data-field="disclosed_cr">—</b>, and government buyers gave <b data-draw="kpi" data-fmt="pct" data-field="govt_share_pct">—</b> of that value.</p>
+    <div data-draw="freshness"></div>
+    <p class="ow-alert ow-alert-critical" id="ow-load-error" hidden></p>
+  </header>
+
+  <nav class="ow-tabs" id="sections" aria-label="Who gave the order">
+    <button type="button" class="ow-tab" data-section="" aria-pressed="true">All<span class="ow-n" data-draw="seccount" data-sec="all">—</span></button>
+    <button type="button" class="ow-tab" data-section="government" aria-pressed="false">Government<span class="ow-n" data-draw="seccount" data-sec="government">—</span></button>
+    <button type="button" class="ow-tab" data-section="private" aria-pressed="false">Other private<span class="ow-n" data-draw="seccount" data-sec="private">—</span></button>
+    <button type="button" class="ow-tab" data-section="international" aria-pressed="false">International<span class="ow-n" data-draw="seccount" data-sec="international">—</span></button>
+    <button type="button" class="ow-tab" data-section="mixed" aria-pressed="false">Mixed / unclassified<span class="ow-n" data-draw="seccount" data-sec="mixed">—</span></button>
+  </nav>
+
+  <div class="ow-filters" id="filters">
+    <div class="ow-chips" role="group" aria-label="Order size">
+      <span class="ow-label">Order size</span>
+      <button type="button" class="ow-chip" data-band="" aria-pressed="true">Any</button>
+      <button type="button" class="ow-chip" data-band="lt10" aria-pressed="false">&lt; ₹10 Cr</button>
+      <button type="button" class="ow-chip" data-band="10-50" aria-pressed="false">₹10–50 Cr</button>
+      <button type="button" class="ow-chip" data-band="50-100" aria-pressed="false">₹50–100 Cr</button>
+      <button type="button" class="ow-chip" data-band="100-500" aria-pressed="false">₹100–500 Cr</button>
+      <button type="button" class="ow-chip" data-band="500-1k" aria-pressed="false">₹500–1,000 Cr</button>
+      <button type="button" class="ow-chip" data-band="1k-5k" aria-pressed="false">₹1,000–5,000 Cr</button>
+      <button type="button" class="ow-chip" data-band="gt5k" aria-pressed="false">&gt; ₹5,000 Cr</button>
+    </div>
+    <label class="ow-check"><input type="checkbox" id="ow-undisclosed" checked> Include orders that give no value</label>
+    <label class="ow-check"><input type="checkbox" id="ow-new"> New orders only (no L1 bids or frameworks)</label>
+    <input type="search" id="ow-q" class="ow-search" placeholder="Search company or buyer" aria-label="Search company or buyer">
+    <button type="button" class="ow-reset" id="ow-reset">Reset filters</button>
+  </div>
+
+  <section class="ow-tiles" id="totals" aria-label="Totals for the orders in view">
+    <div class="ow-card" id="tile-value">
+      <div class="ow-tile-k">Disclosed value</div>
+      <div class="ow-tile-v"><span class="dash-skeleton" data-draw="kpi" data-fmt="cr" data-field="disclosed_cr">—</span></div>
+      <div class="ow-tile-s">from <span data-draw="kpi" data-fmt="int" data-field="amount_orders">—</span> orders that state an amount</div>
+    </div>
+    <div class="ow-card" id="tile-banded">
+      <div class="ow-tile-k">Given only as a range</div>
+      <div class="ow-tile-v">₹<span class="dash-skeleton" data-draw="kpi" data-fmt="num" data-field="banded_low_cr">—</span>–<span data-draw="kpi" data-fmt="num" data-field="banded_high_cr">—</span> Cr</div>
+      <div class="ow-tile-s">from <span data-draw="kpi" data-fmt="int" data-field="banded_orders">—</span> orders, kept out of the total (L&amp;T discloses bands)</div>
+    </div>
+    <div class="ow-card" id="tile-undisclosed">
+      <div class="ow-tile-k">Value not disclosed</div>
+      <div class="ow-tile-v"><span class="dash-skeleton" data-draw="kpi" data-fmt="int" data-field="undisclosed_orders">—</span> orders</div>
+      <div class="ow-tile-s">counted, never guessed</div>
+    </div>
+    <div class="ow-card" id="tile-companies">
+      <div class="ow-tile-k">Companies</div>
+      <div class="ow-tile-v"><span class="dash-skeleton" data-draw="kpi" data-fmt="int" data-field="companies">—</span></div>
+      <div class="ow-tile-s">won the <span data-draw="kpi" data-fmt="int" data-field="orders">—</span> orders in view</div>
+    </div>
+  </section>
+
+  <section class="ow-charts" aria-label="Charts">
+    <div class="ow-card" id="card-sections">
+      <h2 class="ow-h2">Disclosed value by who gave the order</h2>
+      <p class="ow-sub">₹ crore and number of orders. Click a bar to show only that section.</p>
+      <div class="ow-chart dash-skeleton" data-draw="chart-sections"></div>
+    </div>
+    <div class="ow-card" id="card-sizes">
+      <h2 class="ow-h2">Orders by size</h2>
+      <p class="ow-sub">Number of orders in each band, ₹ crore. Click a bar to filter by size.</p>
+      <div class="ow-chart dash-skeleton" data-draw="chart-sizes"></div>
+    </div>
+    <div class="ow-card" id="card-buyers">
+      <h2 class="ow-h2">Largest buyers</h2>
+      <p class="ow-sub">Named buyers with the most disclosed value, ₹ crore. Click one to search for it.</p>
+      <div class="ow-chart dash-skeleton" data-draw="chart-buyers"></div>
+    </div>
+  </section>
+
+  <section class="ow-card" id="orders">
+    <div class="ow-table-head">
+      <div>
+        <h2 class="ow-h2">Orders</h2>
+        <p class="ow-sub">Showing <span data-draw="shown">—</span> of <span data-draw="kpi" data-fmt="int" data-field="orders">—</span>. Click an order to see its evidence and filings.</p>
+      </div>
+      <select class="ow-select" id="ow-sort" aria-label="Sort orders">
+        <option value="date">Newest first</option>
+        <option value="value">Largest first</option>
+      </select>
+    </div>
+    <div class="ow-scroll">
+      <table class="ow-table">
+        <thead>
+          <tr><th>Date</th><th>Company</th><th>Buyer</th><th class="ow-num">Value</th><th>Section</th><th>Stage</th><th>Filed on</th></tr>
+        </thead>
+        <tbody data-draw="rows"></tbody>
+      </table>
+    </div>
+    <div class="ow-more" data-draw="more"></div>
+  </section>
+
+  <details class="ow-card ow-about" id="about">
+    <summary>How these numbers are made</summary>
+    <p>The app reads every corporate announcement on BSE and NSE, finds the order disclosures, reads who gave each order and what it is worth, and merges the copies of one order (BSE, NSE and their XBRL versions) into one. It is deterministic: no AI reads the filings. Anything it cannot confirm waits for a person instead of being published.</p>
+    <p id="about-live" hidden>It runs on its own on GitHub's servers several times a day. Since <b data-draw="st" data-field="database_from" data-fmt="date">—</b> it captured <b data-draw="cov" data-where="metric=filings_captured">—</b> filings and read the <b data-draw="cov" data-where="metric=filings_read">—</b> whose subject could hold an order. It found <b data-draw="cov" data-where="metric=order_items">—</b> orders in them: <b data-draw="cov" data-where="metric=accepted_items">—</b> were accepted and <b data-draw="cov" data-where="metric=held_items">—</b> wait for a reviewer, because their value or buyer could not be confirmed. After merging copies, <b data-draw="cov" data-where="metric=published_orders">—</b> orders filed from <b data-draw="st" data-field="live_from" data-fmt="date">—</b> on are shown here.</p>
+    <p id="about-archive" hidden>Orders filed from <b data-draw="st" data-field="archive.from" data-fmt="date">—</b> to <b data-draw="st" data-field="archive.to" data-fmt="date">—</b> are shown as an earlier run of the app published them.</p>
+    <p id="about-eval" hidden>The rules were checked by hand on <b data-draw="st" data-field="hand_checked.labels" data-fmt="int">—</b> orders filed from <b data-draw="st" data-field="hand_checked.from" data-fmt="date">—</b> to <b data-draw="st" data-field="hand_checked.to" data-fmt="date">—</b>: <b data-draw="st" data-field="hand_checked.confirmed" data-fmt="int">—</b> were published exactly as checked. Later orders are read by the same rules but nobody has checked them by hand, and on new filings a few buyers were misread before being fixed, so expect the odd error.</p>
+    <ul>
+      <li><b>Government</b> means central and state governments, public sector companies, statutory bodies, and companies in which government bodies hold 24% or more (stakes held by LIC, banks and mutual funds are not counted). Such companies show their government share.</li>
+      <li><b>Other private</b> is domestic private companies; <b>International</b> is foreign governments and companies; <b>Mixed / unclassified</b> is orders from several buyers of different kinds, and buyers not identified yet. A class read only from a company's legal name is marked "inferred".</li>
+      <li><b>Values</b> are as the company states them. "≈" marks an approximate figure. Totals never blend in ranges or guesses: ranges are shown apart, and orders without a value are counted, not valued. Sizes use the middle of a range.</li>
+      <li><b>Coverage</b> is what companies choose or are required to disclose (material orders), so these are disclosed orders, not total order intake. NSE's documents (PDF and XBRL) are read from its live feed; an NSE filing the update did not see live is matched to its BSE copy by company, day and subject.</li>
+    </ul>
+    <p class="ow-muted">Data: BSE and NSE corporate announcements. The full app also has company and buyer pages, materiality and price reaction, a review queue and exports.</p>
+  </details>
+  <p class="ow-foot">Every order links to its filings on BSE and NSE. This page changes only when the scheduled update finds new filings.</p>
+</main>
+<!-- data -->
+<script src="runtime.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

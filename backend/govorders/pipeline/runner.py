@@ -68,11 +68,13 @@ class RunStats:
     items: int = 0
     decisions: Counter = field(default_factory=Counter)
     errors: int = 0
+    missing: int = 0  # read before, document file no longer on this machine: kept as it was
     seconds: float = 0.0
 
     def __str__(self) -> str:
         return (f"announcements={self.announcements} documents={self.documents} items={self.items} "
-                f"decisions={dict(self.decisions)} errors={self.errors} time={self.seconds:.0f}s")
+                f"decisions={dict(self.decisions)} errors={self.errors}"
+                + (f" kept_missing_file={self.missing}" if self.missing else "") + f" time={self.seconds:.0f}s")
 
 
 def jsonable(obj):
@@ -181,6 +183,13 @@ class ExtractStage:
 
     # -- one announcement -------------------------------------------------------------------------
     def process(self, a: Announcement, st: RunStats) -> None:
+        doc = a.document if a.document_id is not None else None
+        if doc is not None and a.status == "processed" and not (self.corpus_root / doc.path).exists():
+            # A machine that keeps only recent documents (the GitHub runs keep two days) cannot read this
+            # filing again: keep what the earlier read found instead of replacing it with nothing.
+            a.error = f"not re-read: the document file is not on this machine ({doc.path})"
+            st.missing += 1
+            return
         a.items.clear()
         self.session.flush()  # delete the old items before new ones with the same item_index are inserted
         a.error = None

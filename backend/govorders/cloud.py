@@ -1,0 +1,396 @@
+"""OrderWatch on GitHub Actions: the pipeline runs on GitHub's servers, so it needs no server, no laptop and
+no paid plan (``.github/workflows/orderwatch.yml``; docs/GITHUB.md explains it for people).
+
+Each run of the workflow:
+
+1. brings back the previous run's *state* (this SQLite database and the last two days of documents) from
+   the repository's ``pipeline-state`` release.  With none (the first run, or the release was deleted) the
+   database starts empty and :func:`plan_fresh` decides which days it fetches;
+2. ``govorders cloud-run`` (:class:`CloudRun`) polls both exchanges or runs the nightly catch-up, exactly as
+   the always-on worker does, then writes the published orders to ``dashboard/data`` (committed to the
+   repository: the durable record of what was published) with ``status.json``, which says how the run went;
+3. ``govorders site-build`` makes the web page from those files;
+4. the state goes back to the release, pruned to what the next runs need (:func:`prune_corpus`).
+
+The published snapshot and the database cover different spans: orders filed before ``live_from`` are kept
+as the snapshot already has them (a database that starts over cannot fetch NSE's documents of past days
+again), orders from ``live_from`` on come from this database (:func:`merge_snapshot`).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+
+from sqlalchemy.orm import Session
+
+from govorders.db.models import IngestState
+
+log = logging.getLogger(__name__)
+
+COVERAGE_KEY = "cloud:coverage"
+# A new database starts this many days before the first orders it publishes: an order's BSE and NSE copies
+# come within three days and its XBRL copies within a week, so every copy of those orders is in it.
+MARGIN_DAYS = 8
+MAX_HISTORY_DAYS = 30  # at most this many days are fetched again when the database starts over
+KEEP_HOURS = 48  # documents kept between runs: what the polls and the catch-up may read again
+KEEP_FAILED_DAYS = 7  # downloads that failed for good are not retried within this time
+
+
+def read_json(path: Path) -> dict | None:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def plan_fresh(previous: dict | None, today: date, *, margin_days: int = MARGIN_DAYS,
+               max_days: int = MAX_HISTORY_DAYS) -> tuple[date, date, list[dict]]:
+    """For a database that starts empty: (first day it fetches, first day it publishes, gaps).
+
+    It publishes from the day after the last day the snapshot holds whole (``complete_through`` in its
+    status), so nothing published is fetched again without need; at most ``max_days`` back.  Days between
+    that and an older snapshot's end cannot be filled by this run and are returned as a gap, which the
+    page shows."""
+    yesterday = today - timedelta(days=1)
+    floor = yesterday - timedelta(days=max_days - 1)
+    through = (previous or {}).get("complete_through")
+    gaps: list[dict] = []
+    if through:
+        live_from = date.fromisoformat(through) + timedelta(days=1)
+        if live_from < floor:
+            gaps.append({"from": live_from.isoformat(), "to": (floor - timedelta(days=1)).isoformat()})
+            live_from = floor
+        live_from = min(live_from, today)
+    else:
+        live_from = floor
+    return live_from - timedelta(days=margin_days), live_from, gaps
+
+
+def filing_urls(r: dict) -> set[str]:
+    """The links of an order that name one filing: a BSE or NSE document.  The company's announcements page
+    (the link when no document is known, e.g. an NSE filing seen only in the daily file) names none."""
+    return {u for u in (r.get("bse_url"), r.get("nse_url"))
+            if u and ("/xml-data/corpfiling/" in u or "nseindia.com/corporate/" in u)}
+
+
+def merge_snapshot(previous: list[dict], fresh: list[dict], *, live_from: date, complete_through: date | None,
+                   seen: Callable[[set[str]], set[str]]) -> list[dict]:
+    """The published orders after this run.
+
+    * Before ``live_from``: as the previous snapshot has them (this database does not hold those days).
+    * From ``live_from`` on: this database's orders, except one that shares a filing with an order kept from
+      before ``live_from`` (a late copy of an order published earlier: it is that order, not a new one).
+    * A published order from ``live_from`` on that this database does not have (by key or by filing) goes
+      only when this database has read every filing it was made from and decided otherwise. One made from
+      a filing this database never read stays: NSE's documents of past days cannot be fetched again, and a
+      database still catching up has not read them yet. ``seen(urls)`` says which filings it has read.
+    """
+    lf = live_from.isoformat()
+    archive = [r for r in previous if r["date"] < lf]
+    archived = {u for r in archive for u in filing_urls(r)}
+    live = [r for r in fresh if r["date"] >= lf and not (filing_urls(r) & archived)]
+    keys = {r["key"] for r in live}
+    urls = {u for r in live for u in filing_urls(r)}
+    candidates = [r for r in previous if r["date"] >= lf and r["key"] not in keys and not (filing_urls(r) & urls)]
+    read = seen({u for r in candidates for u in filing_urls(r)})
+    ct = complete_through.isoformat() if complete_through else ""
+
+    def stays(r: dict) -> bool:
+        own = filing_urls(r)
+        if own:
+            return bool(own - read)  # made from a filing this database has not read
+        return r["date"] > ct  # no filing link to check: kept until this database holds that day whole
+
+    carried = [r for r in candidates if stays(r)]
+    rows = archive + live + carried
+    rows.sort(key=lambda r: (r["date"], r["company"] or "", r["key"]), reverse=True)
+    return rows
+
+
+def prune_corpus(root: Path, *, keep_hours: float = KEEP_HOURS, keep_failed_days: float = KEEP_FAILED_DAYS,
+                 now: datetime | None = None) -> dict:
+    """Keep what the next runs need and drop the rest (their results are in the database):
+
+    * documents fetched in the last ``keep_hours`` (and their manifest lines); failed downloads of the last
+      ``keep_failed_days``, so they are not retried at once;
+    * raw day files (BSE listings, NSE bundles, market files) written in the last ``keep_hours``, the newest
+      NSE live-feed snapshot, and the company masters.
+
+    A filing whose document was dropped keeps what it was read as (``ExtractStage`` does not re-read it)."""
+    now = now or datetime.now(UTC)
+    cut = now - timedelta(hours=keep_hours)
+    cut_failed = now - timedelta(days=keep_failed_days)
+    root = Path(root)
+    out = {"manifest_kept": 0, "manifest_dropped": 0, "files_deleted": 0, "raw_deleted": 0, "bytes_freed": 0}
+    manifest = root / "manifest.jsonl"
+    keep_paths: set[str] = set()
+    if manifest.exists():
+        kept_lines = []
+        for line in manifest.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            rec = json.loads(line)
+            try:
+                when = datetime.fromisoformat(rec.get("fetched_at") or "")
+            except ValueError:
+                when = None
+            if when is not None and when.tzinfo is None:
+                when = when.replace(tzinfo=UTC)
+            limit = cut_failed if rec.get("kind") == "failed" else cut
+            if when is not None and when >= limit:
+                kept_lines.append(line)
+                if rec.get("path"):
+                    keep_paths.add(rec["path"])
+            else:
+                out["manifest_dropped"] += 1
+        out["manifest_kept"] = len(kept_lines)
+        tmp = manifest.with_suffix(".jsonl.tmp")
+        tmp.write_text("".join(f"{ln}\n" for ln in kept_lines), encoding="utf-8")
+        tmp.replace(manifest)
+    files = root / "files"
+    if files.exists():
+        for p in files.rglob("*"):
+            if p.is_file() and str(p.relative_to(root)) not in keep_paths:
+                out["bytes_freed"] += p.stat().st_size
+                p.unlink()
+                out["files_deleted"] += 1
+    raw = root / "raw"
+    if raw.exists():
+        snaps = sorted((raw / "nse" / "rss").glob("*.xml")) if (raw / "nse" / "rss").exists() else []
+        newest = snaps[-1] if snaps else None
+        for p in raw.rglob("*"):
+            if not p.is_file() or p == newest or p.relative_to(raw).parts[0] == "masters":
+                continue
+            if datetime.fromtimestamp(p.stat().st_mtime, UTC) < cut:
+                out["bytes_freed"] += p.stat().st_size
+                p.unlink()
+                out["raw_deleted"] += 1
+    for d in sorted((p for p in root.rglob("*") if p.is_dir()), key=lambda p: len(p.parts), reverse=True):
+        if not any(d.iterdir()):
+            d.rmdir()
+    return out
+
+
+def write_data(out: Path, rows: list[dict], coverage: list[dict], status: dict) -> None:
+    """The dashboard's data files, written so that a run changes only the lines that changed (one order per
+    line, keys in a fixed order): the repository's history then shows what each run published."""
+    out.mkdir(parents=True, exist_ok=True)
+
+    def rows_json(items: list[dict]) -> str:
+        body = ",\n".join(json.dumps(r, ensure_ascii=False, allow_nan=False) for r in items)
+        return '{"rows": [\n' + body + ("\n" if body else "") + "]}\n"
+
+    for name, text in (("orders.json", rows_json(rows)), ("coverage.json", rows_json(coverage)),
+                       ("status.json", json.dumps(status, ensure_ascii=False, indent=1, allow_nan=False) + "\n")):
+        tmp = out / f".{name}.tmp"
+        tmp.write_text(text, encoding="utf-8")
+        tmp.replace(out / name)
+
+
+def run_url() -> str | None:
+    server, repo, run = (os.environ.get(k) for k in ("GITHUB_SERVER_URL", "GITHUB_REPOSITORY", "GITHUB_RUN_ID"))
+    return f"{server}/{repo}/actions/runs/{run}" if server and repo and run else None
+
+
+class CloudRun:
+    """One scheduled run: the job, then the published files."""
+
+    def __init__(self, data_dir: Path, *, settings=None, session_factory: Callable[[], Session] | None = None,
+                 worker_factory: Callable[..., object] | None = None, today: date | None = None,
+                 margin_days: int = MARGIN_DAYS, max_history_days: int = MAX_HISTORY_DAYS) -> None:
+        from govorders.config import get_settings
+
+        self.data_dir = Path(data_dir)
+        self.margin_days, self.max_history_days = margin_days, max_history_days
+        self.settings = settings or get_settings()
+        self._session_factory = session_factory
+        self._worker_factory = worker_factory
+        self._today = today
+
+    @contextmanager
+    def session(self) -> Iterator[Session]:
+        if self._session_factory is not None:
+            s = self._session_factory()
+        else:
+            from govorders.db.base import session_factory
+
+            s = session_factory()()
+        try:
+            yield s
+        finally:
+            s.close()
+
+    def today(self) -> date:
+        from govorders.worker import today_ist
+
+        return self._today or today_ist()
+
+    # -- the database's span -------------------------------------------------------------------------
+    def coverage(self, previous: dict | None) -> tuple[dict, bool]:
+        """This database's span (kept in it); for an empty database, planned now from the snapshot."""
+        with self.session() as s:
+            row = s.get(IngestState, COVERAGE_KEY)
+            if row is not None and row.value:
+                return dict(row.value), False
+            history_from, live_from, gaps = plan_fresh(previous, self.today(), margin_days=self.margin_days,
+                                                       max_days=self.max_history_days)
+            value = {"database_from": history_from.isoformat(), "live_from": live_from.isoformat(),
+                     "gaps": gaps, "created": datetime.now(UTC).isoformat(timespec="seconds")}
+            s.add(IngestState(key=COVERAGE_KEY, value=value, updated_at=datetime.now(UTC)))
+            s.commit()
+            return value, True
+
+    def add_gap(self, gap: dict) -> None:
+        """Record days nothing can fetch any more (a gap that grows while the catch-up keeps failing is
+        widened, not repeated)."""
+        with self.session() as s:
+            row = s.get(IngestState, COVERAGE_KEY)
+            value = dict(row.value)
+            gaps = [g for g in value.get("gaps", []) if g["from"] != gap["from"]]
+            value["gaps"] = sorted([*gaps, gap], key=lambda g: g["from"])
+            row.value = value
+            s.commit()
+
+    def worker(self, cov: dict):
+        from govorders.worker import Worker, WorkerConfig
+
+        yesterday = self.today() - timedelta(days=1)
+        history_days = max(1, (yesterday - date.fromisoformat(cov["database_from"])).days + 1)
+        tiers = tuple(t.strip() for t in self.settings.worker_tiers.split(",") if t.strip())
+        cfg = WorkerConfig(history_days=history_days, max_catchup_days=self.max_history_days,
+                           tiers=tiers or ("order", "hint", "generic"))
+        if self._worker_factory is not None:
+            return self._worker_factory(cfg)
+        return Worker(cfg, settings=self.settings, session_factory=self._session_factory)
+
+    def catchup_gap(self) -> dict | None:
+        """Days the catch-up can no longer reach (the update was off for longer than it looks back)."""
+        from govorders.backfill import CURSOR_KEY
+
+        with self.session() as s:
+            row = s.get(IngestState, CURSOR_KEY)
+            through = (row.value or {}).get("through") if row is not None else None
+        if not through:
+            return None
+        floor = self.today() - timedelta(days=self.max_history_days)
+        nxt = date.fromisoformat(through) + timedelta(days=1)
+        if nxt < floor:
+            return {"from": nxt.isoformat(), "to": (floor - timedelta(days=1)).isoformat()}
+        return None
+
+    # -- the run ---------------------------------------------------------------------------------------
+    def run(self, job: str = "poll") -> dict:
+        """Run ``job`` ('poll': the catch-up first when it is due, then a poll; 'nightly': the catch-up),
+        then write the published files.  Returns the status written to ``status.json``."""
+        if job not in ("poll", "nightly"):
+            raise ValueError("job is 'poll' or 'nightly'")
+        previous = read_json(self.data_dir / "status.json") or {}
+        cov, fresh = self.coverage(previous)
+        if fresh:
+            log.info("new database: fetching from %s, publishing from %s", cov["database_from"], cov["live_from"])
+        w = self.worker(cov)
+        gap = self.catchup_gap()
+        if gap:
+            log.warning("the update was off too long: %s to %s cannot be fetched by the catch-up",
+                        gap["from"], gap["to"])
+            self.add_gap(gap)
+        runs: list[str] = []
+        if job == "nightly" or w.catchup_due():
+            runs.append("nightly")
+            w.run_job("nightly")
+        if job == "poll":
+            runs.append("poll")
+            w.run_job("poll")
+        return self.publish(previous, runs)
+
+    def read_filings(self, urls: set[str]) -> set[str]:
+        """Which of these filing links this database has read successfully.  A filing whose last reading
+        failed (a damaged download, a crash) has not been judged, so an order made from it stays."""
+        from sqlalchemy import select
+
+        from govorders.db.models import Announcement
+
+        out: set[str] = set()
+        todo = sorted(urls)
+        with self.session() as s:
+            for i in range(0, len(todo), 500):
+                out.update(s.scalars(select(Announcement.attachment_url).where(
+                    Announcement.attachment_url.in_(todo[i:i + 500]), Announcement.status == "processed")))
+        return out
+
+    def publish(self, previous: dict, runs: list[str]) -> dict:
+        from govorders.backfill import CURSOR_KEY
+        from govorders.export.dashboard import coverage_rows, order_rows
+        from govorders.pipeline.runner import PIPELINE_VERSION
+        from govorders.worker import JOB_KEY
+
+        with self.session() as s:
+            cov = dict(s.get(IngestState, COVERAGE_KEY).value)
+            fresh_rows = order_rows(s)
+            counts = coverage_rows(s, 0)
+            cursor = s.get(IngestState, CURSOR_KEY)
+            through = (cursor.value or {}).get("through") if cursor is not None else None
+            jobs = {}
+            for name in ("poll", "nightly"):
+                row = s.get(IngestState, JOB_KEY.format(name))
+                jobs[name] = dict(row.value) if row is not None and row.value else {}
+        prev_rows = (read_json(self.data_dir / "orders.json") or {}).get("rows", [])
+        live_from = date.fromisoformat(cov["live_from"])
+        complete = date.fromisoformat(through) if through else None
+        rows = merge_snapshot(prev_rows, fresh_rows, live_from=live_from, complete_through=complete,
+                              seen=self.read_filings)
+        for c in counts:
+            if c["metric"] == "published_orders":
+                c["value"] = sum(1 for r in rows if r["date"] >= cov["live_from"])
+        # the snapshot is whole through the later of: what this database has whole, what it had before
+        whole = max(d for d in (through, previous.get("complete_through")) if d) \
+            if (through or previous.get("complete_through")) else None
+        archive = [r["date"] for r in rows if r["date"] < cov["live_from"]]
+        this_run = [{"job": j, "ok": bool(jobs[j].get("ok")), "summary": jobs[j].get("summary", ""),
+                     "seconds": jobs[j].get("seconds")} for j in runs]
+        poll = jobs["poll"]
+        prev_keys = {r["key"] for r in prev_rows}
+        status = {
+            "updated_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "ok": all(r["ok"] for r in this_run),
+            "runs": this_run,
+            "sources": poll.get("sources") if "poll" in runs else previous.get("sources"),
+            "last_ok": {"poll": poll.get("last_ok"), "nightly": jobs["nightly"].get("last_ok")},
+            "complete_through": whole,
+            "database_from": cov["database_from"],
+            "live_from": cov["live_from"],
+            "archive": {"from": min(archive), "to": max(archive)} if archive else None,
+            "gaps": cov.get("gaps") or [],
+            "hand_checked": previous.get("hand_checked"),
+            "orders": len(rows),
+            "new_orders": sum(1 for r in rows if r["key"] not in prev_keys),
+            "pipeline": PIPELINE_VERSION,
+            "run_url": run_url(),
+        }
+        write_data(self.data_dir, rows, counts, status)
+        return status
+
+
+def summary_markdown(status: dict) -> str:
+    """The run's outcome for the workflow's summary page."""
+    lines = [f"## OrderWatch update: {'OK' if status['ok'] else 'FAILED'}", ""]
+    for r in status["runs"]:
+        lines.append(f"- **{r['job']}** {'ok' if r['ok'] else 'FAILED'}: {r['summary']}")
+    for name, src in (status.get("sources") or {}).items():
+        lines.append(f"- {name.upper()}: {'reached' if src.get('ok') else 'NOT reached'} ({src.get('detail', '')})")
+    lines += [f"- Orders on the dashboard: {status['orders']:,} ({status['new_orders']:,} new in this run)",
+              f"- Complete through: {status.get('complete_through') or '—'}; this database publishes from "
+              f"{status['live_from']} (it holds filings from {status['database_from']})"]
+    for g in status.get("gaps") or []:
+        lines.append(f"- **No data for {g['from']} to {g['to']}** (the update was off for too long)")
+    return "\n".join(lines) + "\n"
+
+
+__all__ = ["COVERAGE_KEY", "CloudRun", "filing_urls", "merge_snapshot", "plan_fresh", "prune_corpus", "read_json",
+           "summary_markdown", "write_data"]

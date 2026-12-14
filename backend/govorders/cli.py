@@ -376,6 +376,55 @@ def dashboard_export(
     typer.echo(json.dumps(write_snapshot(out, rows, coverage)))
 
 
+@app.command("cloud-run")
+def cloud_run(
+    job: str = typer.Option("poll", help="'poll' (the catch-up first when it is due) or 'nightly'."),
+    data: Path = typer.Option(..., help="The dashboard's data folder (dashboard/data): read, then rewritten."),
+    summary: Path | None = typer.Option(None, help="Append a Markdown report of the run to this file."),
+    margin_days: int = typer.Option(8, help="A new database starts this many days before what it publishes."),
+    max_history_days: int = typer.Option(30, help="A new database fetches at most this many days."),
+    verbose: bool = False,
+) -> None:
+    """One scheduled run on GitHub Actions: the job, then the dashboard's data files (see docs/GITHUB.md).
+    Exits 1 when a job failed; the files are written either way, and say so."""
+    _setup_logging(verbose)
+    import json
+
+    from govorders.cloud import CloudRun, summary_markdown
+    from govorders.db.base import init_db
+
+    init_db()
+    status = CloudRun(data, margin_days=margin_days, max_history_days=max_history_days).run(job)
+    typer.echo(json.dumps({k: status[k] for k in ("ok", "orders", "new_orders", "complete_through", "live_from")}))
+    if summary is not None:
+        with summary.open("a", encoding="utf-8") as fh:
+            fh.write(summary_markdown(status))
+    raise typer.Exit(0 if status["ok"] else 1)
+
+
+@app.command("cloud-prune")
+def cloud_prune(keep_hours: float = typer.Option(48, help="Keep documents fetched in this many hours.")) -> None:
+    """Drop the documents and day files the next runs do not need (before the state is saved)."""
+    import json
+
+    from govorders.cloud import prune_corpus
+
+    typer.echo(json.dumps(prune_corpus(get_settings().corpus_dir, keep_hours=keep_hours)))
+
+
+@app.command("site-build")
+def site_build(
+    data: Path = typer.Option(..., help="The dashboard's data folder (dashboard/data)."),
+    out: Path = typer.Option(..., help="Output folder: site/ for hosting, and the one-file page."),
+) -> None:
+    """Build the dashboard page that needs only a browser: a folder for hosting and one self-contained file."""
+    import json
+
+    from govorders.export.site import build_site
+
+    typer.echo(json.dumps(build_site(data, out)))
+
+
 @app.command()
 def doctor() -> None:
     """Check, from this machine, every source the worker reads (a few polite requests, nothing saved)."""

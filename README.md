@@ -92,6 +92,19 @@ The dashboard is then on http://127.0.0.1:8000. For frontend development, run `n
 in `frontend/`; it proxies `/api` to port 8000. To keep the data current, leave
 `uv run govorders worker` running (see [Keeping it current](#keeping-it-current)).
 
+## Free, on GitHub (no computer needed)
+
+GitHub can run the whole update on its own servers on a schedule: no laptop, no server, nothing to
+pay, and it keeps working without Claude. See **[docs/GITHUB.md](docs/GITHUB.md)**.
+
+- The workflow (`.github/workflows/orderwatch.yml`) polls both exchanges five times each weekday and
+  once late every evening, and runs the catch-up nightly.
+- The published orders are committed to `dashboard/data/`. The dashboard is a single file on the
+  **Dashboard (latest)** release, and a web page on GitHub Pages if the repository is public.
+- The database stays on a release between runs. A run that fails says so on the page, and GitHub
+  emails you.
+- It has no review queue. For that, run the full app below.
+
 ## Production (Docker Compose, Postgres)
 
 To run it on a machine that stays on, so it tracks both exchanges through the day, follow
@@ -203,6 +216,10 @@ All settings are environment variables prefixed `GOVORDERS_` (or a `.env` file i
 | `govorders db init\|upgrade\|copy` | Create the schema (development), migrate it (Alembic), or copy between databases |
 | `govorders eval` | Check against the audited labels (`backend/eval/labels/`) |
 | `govorders serve` | The API and the built dashboard |
+| `govorders doctor` | Check from this machine that BSE and NSE answer the way the worker needs |
+| `govorders cloud-run --job poll\|nightly --data DIR` | One scheduled run on GitHub Actions: the job, then the dashboard's data files (docs/GITHUB.md) |
+| `govorders site-build --data DIR --out DIR` | The dashboard as a static page: a folder for hosting and one self-contained file |
+| `govorders dashboard-export --out DIR` | The published orders as JSON files |
 
 ## Development
 

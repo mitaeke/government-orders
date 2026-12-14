@@ -16,3 +16,7 @@ frontend/dist/
 .hypothesis/
 frontend/test-results/
 frontend/playwright-report/
+
+# GitHub Actions run (docs/GITHUB.md): the restored state and the built page stay out of git
+/state/
+/build/

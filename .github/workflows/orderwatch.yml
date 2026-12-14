@@ -1,0 +1,131 @@
+# OrderWatch India, run by GitHub on its own servers: no laptop, no server, nothing to pay (docs/GITHUB.md).
+#
+# Each run brings back the previous run's database, polls BSE and NSE (or runs the nightly catch-up), and
+# publishes the orders: dashboard/data in this repository, the one-file page on the "dashboard-latest"
+# release, and the web page on GitHub Pages when Pages is switched on. A run that fails still publishes what
+# it has, marks the page with the failure, and shows as failed here (GitHub then emails the owner).
+#
+# Times are UTC (India is UTC+5:30). On a private repository GitHub's free plan includes 2,000 minutes a
+# month; this schedule uses roughly 600 to 900 of them.
+name: OrderWatch update
+
+on:
+  schedule:
+    - cron: "40 20 * * *"             # 02:10 IST every day: nightly catch-up (yesterday in full, NSE history, prices)
+    - cron: "20 4,7,10,13,16 * * 1-5" # 09:50, 12:50, 15:50, 18:50, 21:50 IST on weekdays: polls
+    - cron: "10 18 * * *"             # 23:40 IST every day: last poll (NSE's live feed holds only the current day)
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "poll (runs the catch-up first if it is due) or nightly"
+        type: choice
+        options: [poll, nightly]
+        default: poll
+  push:
+    branches: [claude/festive-brahmagupta-b8neiv]
+    paths: [.github/workflows/orderwatch.yml]
+
+concurrency:
+  group: orderwatch          # one run at a time; a run that comes due meanwhile waits
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    permissions:
+      contents: write        # commit the data, keep the state and the page on releases
+      pages: read            # see whether GitHub Pages is switched on
+    outputs:
+      pages: ${{ steps.pages.outputs.enabled }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GOVORDERS_VAR_DIR: ${{ github.workspace }}/state/var
+      GOVORDERS_CORPUS_DIR: ${{ github.workspace }}/state/corpus
+      EVENT: ${{ github.event_name }}
+      SCHEDULE: ${{ github.event.schedule }}
+      INPUT_JOB: ${{ inputs.job }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Choose the job
+        run: |
+          job=poll
+          if [ "$EVENT" = schedule ] && [ "$SCHEDULE" = "40 20 * * *" ]; then job=nightly; fi
+          if [ "$EVENT" = workflow_dispatch ] && [ -n "$INPUT_JOB" ]; then job="$INPUT_JOB"; fi
+          echo "JOB=$job" >> "$GITHUB_ENV"
+          echo "job: $job"
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Install OCR for scanned filings (Tesseract, English and Hindi)
+        run: |
+          for attempt in 1 2 3; do  # Ubuntu's mirrors fail now and then: try again before giving up
+            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends \
+              tesseract-ocr tesseract-ocr-eng tesseract-ocr-hin >/dev/null && break
+            sleep 20
+          done
+          command -v tesseract >/dev/null || { echo "::error::Tesseract could not be installed"; exit 1; }
+          tesseract --version 2>&1 | head -1
+
+      - name: Install the app
+        working-directory: backend
+        run: uv sync --frozen --no-dev
+
+      - name: Bring back the previous run's state
+        id: restore
+        run: .github/scripts/state.sh restore
+
+      - name: Run the update
+        id: run
+        working-directory: backend
+        timeout-minutes: 200
+        run: uv run --no-sync govorders cloud-run --job "$JOB" --data ../dashboard/data --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Save the state for the next run
+        if: always() && steps.restore.outcome == 'success'
+        run: .github/scripts/state.sh save
+
+      - name: Build the page
+        id: build
+        if: always() && steps.restore.outcome == 'success'
+        working-directory: backend
+        run: uv run --no-sync govorders site-build --data ../dashboard/data --out ../build
+
+      - name: Publish the data and the one-file page
+        if: always() && steps.build.outcome == 'success'
+        run: .github/scripts/publish.sh
+
+      - name: Is GitHub Pages switched on?
+        id: pages
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2>/dev/null)" = workflow ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "GitHub Pages is off (or not set to GitHub Actions): the page is on the dashboard-latest release only."
+          fi
+
+      - uses: actions/upload-pages-artifact@v3
+        if: always() && steps.pages.outputs.enabled == 'true'
+        with:
+          path: build/site
+
+  pages:
+    needs: update
+    if: always() && needs.update.outputs.pages == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

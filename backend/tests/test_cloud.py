@@ -1,0 +1,330 @@
+"""The GitHub Actions run: what a new database fetches, how its orders join the published snapshot, what the
+saved state keeps, what a run publishes (also when it fails), the one-file page, and the safety nets under
+them (a pruned document never erases what was read; one exchange failing never stops the other)."""
+
+from __future__ import annotations
+
+import json
+import os
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from govorders.backfill import CURSOR_KEY
+from govorders.cloud import (
+    COVERAGE_KEY,
+    CloudRun,
+    merge_snapshot,
+    plan_fresh,
+    prune_corpus,
+    summary_markdown,
+    write_data,
+)
+from govorders.config import Settings
+from govorders.db.base import get_engine, init_db
+from govorders.db.models import Announcement, IngestState
+from govorders.enrich.fx import FxConverter
+from govorders.export.site import SINGLE_FILE, build_site
+from govorders.pipeline.runner import ExtractStage, RunStats
+from govorders.review.service import ReviewService
+from govorders.worker import Worker, WorkerConfig, record
+from tests.test_review import _build, _event_of
+
+TODAY = date(2026, 12, 14)
+
+
+# -- which days a new database fetches -------------------------------------------------------------------
+def test_a_new_database_starts_after_the_snapshot_with_a_margin_for_late_copies():
+    history_from, live_from, gaps = plan_fresh({"complete_through": "2026-12-10"}, TODAY)
+    assert (history_from, live_from, gaps) == (date(2026, 12, 3), date(2026, 12, 11), [])
+
+
+def test_without_a_snapshot_it_fetches_thirty_days():
+    history_from, live_from, gaps = plan_fresh(None, TODAY)
+    assert live_from == date(2026, 11, 14) and history_from == date(2026, 11, 6) and gaps == []
+
+
+def test_a_snapshot_older_than_thirty_days_leaves_a_gap_that_is_shown():
+    _, live_from, gaps = plan_fresh({"complete_through": "2026-10-01"}, TODAY)
+    assert live_from == date(2026, 11, 14)
+    assert gaps == [{"from": "2026-10-02", "to": "2026-11-13"}]
+
+
+def test_a_snapshot_complete_through_today_publishes_from_today():
+    _, live_from, _ = plan_fresh({"complete_through": "2026-12-14"}, TODAY)
+    assert live_from == TODAY
+
+
+# -- joining the database's orders to the published ones -----------------------------------------------------
+def B(x: str) -> str:
+    return f"https://www.bseindia.com/xml-data/corpfiling/AttachLive/{x}.pdf"
+
+
+def N(x: str) -> str:
+    return f"https://nsearchives.nseindia.com/corporate/{x}.pdf"
+
+
+def row(key, day, bse="", nse="", company="Co"):
+    return {"key": key, "date": day, "company": company, "bse_url": bse, "nse_url": nse, "value_cr": 1.0}
+
+
+LF = date(2026, 12, 11)
+CT = date(2026, 12, 13)
+
+
+def merge(prev, fresh, *, read=(), ct=CT):
+    return merge_snapshot(prev, fresh, live_from=LF, complete_through=ct, seen=lambda urls: set(read) & urls)
+
+
+def test_orders_before_live_from_stay_as_published_and_later_ones_come_from_the_database():
+    prev = [row("a", "2026-12-09", bse=B("a")), row("old-b", "2026-12-12", bse=B("b"))]
+    fresh = [row("x", "2026-12-08", bse=B("x")), row("b", "2026-12-12", bse=B("b")), row("c", "2026-12-13", nse=N("c"))]
+    # x is the database's view of a day it does not publish; old-b is the same filing as b
+    assert [r["key"] for r in merge(prev, fresh, read=[B("b")])] == ["c", "b", "a"]
+
+
+def test_a_late_copy_of_an_order_published_earlier_is_not_a_new_order():
+    prev = [row("a", "2026-12-10", bse=B("a"))]  # published before live_from
+    fresh = [row("a-nse", "2026-12-11", bse=B("a"), nse=N("a"))]  # the database dated it by a later copy
+    assert [r["key"] for r in merge(prev, fresh)] == ["a"]
+
+
+def test_a_company_page_link_is_not_a_filing():
+    page = "https://www.nseindia.com/get-quotes/equity?symbol=DBL"
+    prev = [row("a", "2026-12-10", bse=B("a"), nse=page)]
+    fresh = [row("b", "2026-12-12", bse=B("b"), nse=page)]  # another order of the same company
+    assert [r["key"] for r in merge(prev, fresh)] == ["b", "a"]
+
+
+def test_an_order_made_from_a_filing_this_database_never_read_stays():
+    # NSE's documents of a past day cannot be fetched again: the database rebuilt that day from BSE alone
+    prev = [row("nse-only", "2026-12-11", nse=N("v")), row("both", "2026-12-11", bse=B("r"), nse=N("r")),
+            row("bse-read", "2026-12-11", bse=B("q"))]
+    out = merge(prev, [], read=[B("r"), B("q")])
+    # both: its NSE copy was never read here, so the database could not judge it; bse-read was read and
+    # is no longer published (held, or not an order under the current rules): it goes
+    assert sorted(r["key"] for r in out) == ["both", "nse-only"]
+
+
+def test_while_the_database_catches_up_published_orders_it_lacks_stay():
+    prev = [row("p1", "2026-12-12", bse=B("1")), row("p2", "2026-12-12", bse=B("2")),
+            row("p3", "2026-12-13", company="No link")]
+    fresh = [row("p2-new-key", "2026-12-12", bse=B("2"))]  # the same filing under the database's key
+    out = merge(prev, fresh, ct=date(2026, 12, 5))  # nothing of 12-13 Dec read yet
+    assert sorted(r["key"] for r in out) == ["p1", "p2-new-key", "p3"]
+    # once it has read them all and holds the days whole, the database decides alone
+    out = merge(prev, fresh, read=[B("1"), B("2")], ct=CT)
+    assert [r["key"] for r in out] == ["p2-new-key"]
+
+
+# -- the saved state keeps what the next runs need -----------------------------------------------------------
+def test_pruning_keeps_two_days_of_documents_the_newest_feed_snapshot_and_the_masters(tmp_path):
+    now = datetime(2026, 12, 14, 6, 0, tzinfo=UTC)
+    root = tmp_path / "corpus"
+
+    def blob(name: str, fetched: datetime, kind: str = "attachment") -> dict:
+        p = root / "files" / name[:2] / name
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"%PDF-1.4 " + name.encode())
+        return {"url": f"https://x/{name}", "sha256": name, "size": 10, "ext": "pdf",
+                "path": str(p.relative_to(root)), "source": "bse", "kind": kind, "fetched_at": fetched.isoformat()}
+
+    recs = [blob("aa1.pdf", now - timedelta(hours=3)), blob("bb2.pdf", now - timedelta(days=4)),
+            {"url": "https://x/gone", "sha256": "", "size": 0, "ext": "", "path": "", "source": "bse", "kind": "failed",
+             "ref": {"error": "404"}, "fetched_at": (now - timedelta(days=2)).isoformat()},
+            {"url": "https://x/old-fail", "sha256": "", "size": 0, "ext": "", "path": "", "source": "bse",
+             "kind": "failed", "ref": {"error": "404"}, "fetched_at": (now - timedelta(days=30)).isoformat()}]
+    (root / "manifest.jsonl").write_text("".join(json.dumps(r) + "\n" for r in recs))
+
+    def raw(rel: str, age: timedelta) -> Path:
+        p = root / "raw" / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("x")
+        t = (now - age).timestamp()
+        os.utime(p, (t, t))
+        return p
+
+    keep = [raw("bse/ann/2026-12-13.json", timedelta(hours=5)), raw("masters/bse_scrips.json", timedelta(days=9)),
+            raw("nse/rss/Online_announcements_20261210T000000Z.xml", timedelta(days=4))]  # the newest snapshot
+    drop = [raw("bse/ann/2026-12-01.json", timedelta(days=12)), raw("market/bse/BhavCopy_BSE_CM_20261201.csv",
+                                                                      timedelta(days=12)),
+            raw("nse/rss/Online_announcements_20261209T000000Z.xml", timedelta(days=5))]
+    out = prune_corpus(root, now=now)
+    assert all(p.exists() for p in keep) and not any(p.exists() for p in drop)
+    assert (root / "files/aa/aa1.pdf").exists() and not (root / "files/bb/bb2.pdf").exists()
+    lines = [json.loads(ln) for ln in (root / "manifest.jsonl").read_text().splitlines()]
+    assert [r["url"] for r in lines] == ["https://x/aa1.pdf", "https://x/gone"]  # a recent 404 is remembered
+    assert out["files_deleted"] == 1 and out["raw_deleted"] == 3 and out["manifest_dropped"] == 2
+    assert not (root / "files/bb").exists()  # empty folders go too
+
+
+def test_a_pruned_document_never_erases_what_the_filing_was_read_as(tmp_path):
+    url = _build(tmp_path / "corpus")
+    with Session(get_engine(url)) as s:
+        a = s.scalar(select(Announcement).where(Announcement.exch_id == "B2"))
+        assert a.status == "processed" and len(a.items) == 1
+        (tmp_path / "corpus" / a.document.path).unlink()
+        st = RunStats()
+        ExtractStage(s, tmp_path / "corpus", fx=FxConverter(s, offline=True), ocr=False).process(a, st)
+        assert st.missing == 1 and len(a.items) == 1 and a.status == "processed"
+        assert "not re-read" in a.error
+
+
+# -- one exchange failing does not stop the other ------------------------------------------------------------
+def test_a_poll_reaches_bse_even_when_nse_fails_and_still_counts_as_failed(tmp_path):
+    url = f"sqlite:///{tmp_path / 'w.db'}"
+    eng = get_engine(url)
+    init_db(eng)
+    calls = []
+
+    class Stats:
+        rows, downloads, failures, days = 5, 0, 0, 1
+
+    class Cap:
+        nse = object()
+        bse = object()
+
+        def capture_nse_rss(self):
+            raise ConnectionError("NSE down")
+
+        def capture_bse(self, a, b):
+            calls.append("bse")
+            return Stats()
+
+    settings = Settings(corpus_dir=tmp_path / "corpus", var_dir=tmp_path, db_url=url, enable_ocr=False)
+    w = Worker(WorkerConfig(), session_factory=lambda: Session(eng), capturer_factory=Cap, settings=settings)
+    assert w.run_job("poll") is False
+    assert calls == ["bse"]
+    with Session(eng) as s:
+        st = s.get(IngestState, "worker:poll").value
+    assert not st["ok"] and "NSE: the live feed could not be reached" in st["summary"]
+    assert "BSE: 5 filings today" in st["summary"]
+    assert st["sources"] == {"nse": {"ok": False, "detail": "NSE: the live feed could not be reached."},
+                             "bse": {"ok": True, "detail": "BSE: 5 filings today, 0 documents downloaded."}}
+
+
+def test_failure_reasons_are_short_and_plain():
+    from govorders.sources.http import FetchError
+    from govorders.worker import brief
+
+    assert brief(FetchError("https://x", "Forbidden", status=403)) == "was refused (HTTP 403)"
+    assert brief(TimeoutError("read timed out")) == "did not answer in time"
+    assert brief(ValueError("odd")) == "failed (ValueError: odd)"
+
+
+# -- a whole run, with the jobs replaced by stand-ins ---------------------------------------------------------
+class FakeWorker:
+    def __init__(self, eng, *, due: bool, ok: bool, through: str):
+        self.eng, self.due, self.ok, self.through, self.ran = eng, due, ok, through, []
+
+    def catchup_due(self):
+        return "no catch-up has succeeded yet" if self.due else None
+
+    def run_job(self, job):
+        self.ran.append(job)
+        with Session(self.eng) as s:
+            if job == "nightly":
+                s.merge(IngestState(key=CURSOR_KEY, value={"start": "2026-11-21", "through": self.through},
+                                    updated_at=datetime.now(UTC)))
+                s.commit()
+            src = {"bse": {"ok": True, "detail": "BSE ok"}, "nse": {"ok": self.ok, "detail": "NSE"}}
+            record(s, job, started=datetime.now(UTC), ok=self.ok or job == "nightly", summary=f"{job} summary",
+                   error=None, sources=src if job == "poll" else None)
+        return self.ok
+
+
+@pytest.fixture()
+def cloud(tmp_path):
+    url = _build(tmp_path / "corpus")  # two orders filed on 1 Dec 2026, one of them on BSE and NSE
+    eng = get_engine(url)
+    with Session(eng) as s:  # held for review (narrative evidence only) until someone accepts them
+        for exch_id in ("B1", "B2"):
+            ReviewService(s, actor="test", settings=Settings(db_url=url)).accept(_event_of(s, exch_id).key)
+    data = tmp_path / "data"
+    seed = [row("archived", "2026-11-20", bse=B("old"), company="Old Co"),
+            row("seed-partial", "2026-12-01", bse="https://example.invalid/B1.pdf", company="Seed Co")]
+    write_data(data, seed, [], {"complete_through": "2026-11-28", "hand_checked": {"labels": 286}})
+    settings = Settings(corpus_dir=tmp_path / "corpus", var_dir=tmp_path, db_url=url, enable_ocr=False)
+
+    def make(**kw):
+        fw = FakeWorker(eng, **kw)
+        run = CloudRun(data, settings=settings, session_factory=lambda: Session(eng),
+                       worker_factory=lambda cfg: fw, today=date(2026, 12, 3))
+        return run, fw
+
+    return make, data, eng
+
+
+def test_a_first_run_catches_up_polls_and_publishes_with_the_archive(cloud):
+    make, data, eng = cloud
+    run, fw = make(due=True, ok=True, through="2026-12-02")
+    status = run.run("poll")
+    assert fw.ran == ["nightly", "poll"]
+    with Session(eng) as s:
+        cov = s.get(IngestState, COVERAGE_KEY).value
+    assert cov["live_from"] == "2026-11-29" and cov["database_from"] == "2026-11-21"
+    rows = json.loads((data / "orders.json").read_text())["rows"]
+    days = [r["date"] for r in rows]
+    assert days == ["2026-12-01", "2026-12-01", "2026-11-20"]  # the two orders, then the archive
+    assert "seed-partial" not in {r["key"] for r in rows}  # replaced: the database holds 1 Dec whole
+    assert status["ok"] and status["complete_through"] == "2026-12-02" and status["orders"] == 3
+    assert status["archive"] == {"from": "2026-11-20", "to": "2026-11-20"}
+    assert status["hand_checked"] == {"labels": 286} and status["sources"]["bse"]["ok"]
+    assert status["new_orders"] == 2 and [r["job"] for r in status["runs"]] == ["nightly", "poll"]
+    cov_rows = {c["metric"]: c["value"] for c in json.loads((data / "coverage.json").read_text())["rows"]}
+    assert cov_rows["published_orders"] == 2
+    # one order per line, so a run's commit shows only what changed
+    assert (data / "orders.json").read_text().count("\n") == 5
+    assert "OK" in summary_markdown(status)
+
+
+def test_only_a_filing_read_successfully_counts_as_judged(cloud):
+    make, _, eng = cloud
+    run, _ = make(due=False, ok=True, through="2026-12-02")
+    url = "https://example.invalid/B1.pdf"
+    assert run.read_filings({url, "https://example.invalid/never.pdf"}) == {url}
+    with Session(eng) as s:
+        a = s.scalar(select(Announcement).where(Announcement.exch_id == "B1"))
+        a.status = "error"  # its last reading failed: not judged
+        s.commit()
+    assert run.read_filings({url}) == set()
+
+
+def test_a_failed_poll_still_publishes_and_says_so(cloud):
+    make, data, _ = cloud
+    run, fw = make(due=False, ok=False, through="2026-12-02")
+    status = run.run("poll")
+    assert fw.ran == ["poll"] and status["ok"] is False
+    assert status["sources"]["nse"]["ok"] is False
+    assert json.loads((data / "status.json").read_text())["ok"] is False
+    assert "FAILED" in summary_markdown(status)
+
+
+def test_while_catching_up_the_published_orders_of_later_days_stay(cloud):
+    make, data, _ = cloud
+    run, _ = make(due=True, ok=True, through="2026-11-25")  # the database has not reached 1 Dec yet
+    status = run.run("nightly")
+    keys = {r["key"] for r in json.loads((data / "orders.json").read_text())["rows"]}
+    assert "seed-partial" in keys and "archived" in keys
+    assert status["complete_through"] == "2026-11-28"  # the snapshot's own, until the database passes it
+
+
+# -- the page ---------------------------------------------------------------------------------------------------
+def test_the_page_builds_as_a_folder_and_as_one_file_that_carries_its_data(tmp_path):
+    data = tmp_path / "data"
+    rows = [dict(row("k1", "2026-12-12", bse=B("x")),
+                 headline="</script><script>alert(1)</script>")]
+    write_data(data, rows, [{"metric": "filings_captured", "label": "x", "value": 3}],
+               {"updated_at": "2026-12-14T06:00:00+00:00", "ok": True})
+    out = build_site(data, tmp_path / "build")
+    site = tmp_path / "build" / "site"
+    assert (site / "index.html").exists() and (site / "data" / "orders.json").exists() and (site / ".nojekyll").exists()
+    html = (tmp_path / "build" / SINGLE_FILE).read_text()
+    assert '<script src="' not in html and 'id="ow-data"' in html and "dash.calc(" in html
+    blob = html.split('id="ow-data">', 1)[1].split("</script>", 1)[0]
+    assert "<" not in blob  # nothing in the data can end the script element
+    assert json.loads(blob)["orders"]["rows"][0]["headline"].startswith("</script>")
+    assert out["orders"] == 1

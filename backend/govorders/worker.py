@@ -56,12 +56,28 @@ class WorkerConfig:
     tiers: tuple[str, ...] = ("order", "hint", "generic")
 
 
+def brief(exc: BaseException) -> str:
+    """A short reason for the page and the run summary (the log keeps the whole error)."""
+    status = getattr(exc, "status", None)
+    if status:
+        return f"was refused (HTTP {status})" if status in (401, 403) else f"answered with an error (HTTP {status})"
+    low = f"{type(exc).__name__}: {exc}".lower()
+    if "circuit" in low:
+        return "stopped answering"
+    if "timed out" in low or "timeout" in low:
+        return "did not answer in time"
+    if any(w in low for w in ("connection", "proxy", "name or service", "resolve", "unreachable", "reset", "ssl")):
+        return "could not be reached"
+    return f"failed ({type(exc).__name__}: {str(exc)[:120]})"
+
+
 def today_ist() -> date:
     return datetime.now(IST).date()
 
 
-def record(session: Session, job: str, *, started: datetime, ok: bool, summary: str, error: str | None) -> None:
-    """Keep the last outcome of a job, with run and failure counts."""
+def record(session: Session, job: str, *, started: datetime, ok: bool, summary: str, error: str | None,
+           sources: dict | None = None) -> None:
+    """Keep the last outcome of a job, with run and failure counts (and, for a poll, each exchange's)."""
     key = JOB_KEY.format(job)
     row = session.get(IngestState, key)
     if row is None:
@@ -77,6 +93,8 @@ def record(session: Session, job: str, *, started: datetime, ok: bool, summary: 
         "last_ok": finished.isoformat(timespec="seconds") if ok else prev.get("last_ok"),
         "last_error": (error or "")[:4000] if not ok else prev.get("last_error"),
     }
+    if sources is not None:
+        value["sources"] = sources
     row.value = value
     row.updated_at = finished
     session.commit()
@@ -109,6 +127,7 @@ class Worker:
         self.corpus_dir = Path(corpus_dir or self.settings.corpus_dir)
         self._session_factory = session_factory
         self._capturer_factory = capturer_factory
+        self.sources: dict | None = None  # the last poll's outcome per exchange
 
     # -- plumbing ---------------------------------------------------------------------------------------
     @contextlib.contextmanager
@@ -143,6 +162,7 @@ class Worker:
         """Run one job and record its outcome; never raises (the scheduler keeps going)."""
         started = datetime.now(UTC)
         fn = {"poll": self.poll, "nightly": self.nightly}[job]
+        self.sources = None
         try:
             summary, ok, error = fn(), True, None
         except Exception as exc:
@@ -150,7 +170,7 @@ class Worker:
             summary, ok, error = f"failed: {type(exc).__name__}: {exc}", False, traceback.format_exc()
         try:
             with self.session() as s:
-                record(s, job, started=started, ok=ok, summary=summary, error=error)
+                record(s, job, started=started, ok=ok, summary=summary, error=error, sources=self.sources)
         except Exception:  # bookkeeping must not take the worker down either
             log.exception("could not record the outcome of %s", job)
         log.info("worker %s: %s", job, summary)
@@ -166,14 +186,32 @@ class Worker:
         t = today_ist()
         cap = self.capturer()
         parts: list[str] = []
+        failed: list[str] = []
+        self.sources = {}  # per exchange: did this poll reach it (kept with the job's outcome)
+
+        def source(name: str, ok: bool, detail: str) -> None:
+            self.sources[name] = {"ok": ok, "detail": detail}
+            (parts if ok else failed).append(detail)
+
+        # each exchange on its own: one that does not answer must not stop the other
         if getattr(cap, "nse", None) is not None:
-            st = cap.capture_nse_rss()
-            parts.append(f"NSE: {st.rows:,} in the feed, {st.downloads:,} documents downloaded"
-                         + (f", {st.failures} failed" if st.failures else "") + ".")
+            try:
+                st = cap.capture_nse_rss()
+                source("nse", True, f"NSE: {st.rows:,} in the feed, {st.downloads:,} documents downloaded"
+                       + (f", {st.failures} failed" if st.failures else "") + ".")
+            except Exception as exc:
+                log.warning("NSE live feed failed: %s", exc)
+                source("nse", False, f"NSE: the live feed {brief(exc)}.")
         if getattr(cap, "bse", None) is not None:
-            st = cap.capture_bse(t, t)
-            parts.append("BSE: today's listing failed." if st.failures and not st.days else
-                         f"BSE: {st.rows:,} filings today, {st.downloads:,} documents downloaded.")
+            try:
+                st = cap.capture_bse(t, t)
+                if st.failures and not st.days:
+                    source("bse", False, "BSE: today's list of filings could not be fetched.")
+                else:
+                    source("bse", True, f"BSE: {st.rows:,} filings today, {st.downloads:,} documents downloaded.")
+            except Exception as exc:
+                log.warning("BSE listing failed: %s", exc)
+                source("bse", False, f"BSE: today's list of filings {brief(exc)}.")
         corpus = Corpus(self.corpus_dir)
         with self.session() as s:
             companies = CompanyResolver(s)
@@ -187,6 +225,8 @@ class Worker:
             items = self.extract(s, t - timedelta(days=1), t, parts)
             if items:
                 self.resolve_and_dedup(s, parts)
+        if failed:  # what did arrive is in; the job still counts as failed, so the failure shows
+            raise RuntimeError(" ".join(failed + parts))
         return " ".join(parts)
 
     def nightly(self) -> str:

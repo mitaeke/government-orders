@@ -1,5 +1,9 @@
 # Running OrderWatch India on your own machine
 
+> **No computer to keep on?** GitHub can run the update for free on its own servers, and that also
+> works when BSE refuses your home network. See [GITHUB.md](GITHUB.md). This guide is for the full
+> app, with the review queue, on a machine of your own.
+
 This sets up the full app (dashboard, database and the worker that keeps it current) on a computer
 or server that stays on. Once it runs:
 
