@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import time
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 import typer
 
@@ -343,6 +344,36 @@ def worker(
         raise typer.Exit(2) from exc
     except (KeyboardInterrupt, SystemExit):
         typer.echo("worker stopped")
+
+
+@app.command("dashboard-export")
+def dashboard_export(
+    out: Path = typer.Option(..., help="Folder for orders.json and coverage.json."),
+    eval_summary: str = typer.Option("", "--eval", help="The `govorders eval` summary line (hand-check numbers)."),
+    previous: Path | None = typer.Option(None, help="Folder with the previous snapshot, to merge this window into."),
+    since: str = typer.Option("", help="With --previous: first day this database covers (YYYY-MM-DD)."),
+) -> None:
+    """Write the shareable dashboard's data files from this database."""
+    import json
+    from datetime import date as _date
+
+    from govorders.db.base import session_scope
+    from govorders.export.dashboard import coverage_rows, merge_rows, order_rows, write_snapshot
+
+    with session_scope() as s:
+        rows = order_rows(s)
+        coverage = coverage_rows(s, len(rows), eval_summary or None)
+    if previous is not None:
+        if not since:
+            raise typer.BadParameter("--previous needs --since")
+        prev = json.loads((previous / "orders.json").read_text())["rows"]
+        rows = merge_rows(prev, rows, _date.fromisoformat(since))
+        # this database holds only the window: keep the previous whole-corpus counts, update the page's total
+        coverage = json.loads((previous / "coverage.json").read_text())["rows"]
+        for c in coverage:
+            if c["metric"] == "published_orders":
+                c["value"] = len(rows)
+    typer.echo(json.dumps(write_snapshot(out, rows, coverage)))
 
 
 @app.command()

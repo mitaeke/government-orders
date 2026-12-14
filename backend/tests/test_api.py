@@ -193,3 +193,15 @@ def test_csv_export(client):
 def test_dates(client):
     assert client.get("/api/orders", params={"date_from": "2026-12-02"}).json()["total"] == 0
     assert client.get("/api/orders", params={"date_to": str(date(2026, 12, 1))}).json()["total"] == 8
+
+
+def test_a_fresh_window_replaces_its_days_in_the_previous_dashboard_snapshot():
+    from datetime import date
+
+    from govorders.export.dashboard import merge_rows
+
+    prev = [{"key": "a", "date": "2026-12-09", "value_cr": 1.0}, {"key": "b", "date": "2026-12-11", "value_cr": 2.0},
+            {"key": "c", "date": "2026-12-12", "value_cr": 3.0}]
+    fresh = [{"key": "c", "date": "2026-12-12", "value_cr": 3.5}, {"key": "d", "date": "2026-12-13", "value_cr": 4.0}]
+    rows = merge_rows(prev, fresh, date(2026, 12, 11))
+    assert [(r["key"], r["value_cr"]) for r in rows] == [("d", 4.0), ("c", 3.5), ("a", 1.0)]  # b re-read: gone
