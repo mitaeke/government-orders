@@ -1,0 +1,21 @@
+date: Mon Dec 14 05:48:39 UTC 2026
+runner: Linux X64, colo=SEA loc=US 
+Downloading reportlab (1.9MiB)
+Downloading ruff (10.2MiB)
+Downloading hypothesis (1.1MiB)
+   Building docopt==0.6.2
+ Downloaded hypothesis
+ Downloaded reportlab
+ Downloaded ruff
+      Built docopt==0.6.2
+Installed 10 packages in 11ms
+Python 3.13.18, OpenSSL 3.5.10 1 Dec 2026, requests 2.34.2
+Checking BSE and NSE as the worker does (filings of 11 Dec 2026):
+  OK      BSE website: HTTP 200
+  OK      BSE announcements API: 683 filings that day
+  OK      BSE company list API: 5287 companies
+  OK      NSE live feed: 235 filings in the feed now
+  OK      NSE daily file: 639 KB
+  OK      NSE company list: 2662 lines
+
+All sources answer: the worker can run here.
