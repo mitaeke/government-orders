@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -18,7 +19,7 @@ from govorders.capture.corpus import Corpus
 from govorders.pipeline.classify.triage import Tier, triage_bse_row, triage_nse_item
 from govorders.sources.bse import BseSource
 from govorders.sources.http import CircuitOpen, FetchError
-from govorders.sources.nse import NseSource, parse_rss
+from govorders.sources.nse import RSS_URL, NseSource, parse_rss
 
 log = logging.getLogger(__name__)
 IST = ZoneInfo("Asia/Kolkata")
@@ -164,10 +165,11 @@ class Capturer:
         assert self.nse is not None
         st = CaptureStats()
         if raw is None:
-            raw = self.nse.rss()
+            raw, items = self._fetch_rss()
             stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-            self.corpus.write_raw(f"nse/rss/Online_announcements_{stamp}.xml", raw)
-        items = parse_rss(raw)
+            self.corpus.write_raw(f"nse/rss/Online_announcements_{stamp}.xml", raw)  # only a whole feed is kept
+        else:
+            items = parse_rss(raw)
         st.rows = len(items)
         for it in items:
             tri = triage_nse_item(it.subject, it.description)
@@ -193,6 +195,23 @@ class Capturer:
             st.downloads += 1
         self.progress(f"NSE RSS: {st.summary()}")
         return st
+
+    rss_pause_s = 5.0  # between fetches of a feed that came back cut off
+
+    def _fetch_rss(self, attempts: int = 3) -> tuple[bytes, list]:
+        """The live feed, whole.  NSE sometimes sends it cut off mid-item (seen 14 Dec 2026: the body ended at
+        the previous response's length); such a copy is fetched again, and never saved."""
+        last: Exception | None = None
+        for attempt in range(attempts):
+            raw = self.nse.rss()
+            try:
+                return raw, parse_rss(raw)
+            except Exception as exc:  # defusedxml/ElementTree parse errors
+                last = exc
+                self.progress(f"NSE RSS came back incomplete ({exc}); fetching it again")
+                if attempt + 1 < attempts:
+                    time.sleep(self.rss_pause_s * (attempt + 1))
+        raise FetchError(RSS_URL, f"the feed came back incomplete {attempts} times ({last})")
 
     def capture_nse_pr(self, start: date, end: date) -> CaptureStats:
         assert self.nse is not None

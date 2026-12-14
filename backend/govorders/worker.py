@@ -216,10 +216,16 @@ class Worker:
         with self.session() as s:
             companies = CompanyResolver(s)
             created = ia.ingest_bse_corpus(s, corpus, companies=companies, days=[t - timedelta(days=1), t]).created
-            snaps = sorted(corpus.raw_path("nse/rss").glob("*.xml"))
-            if snaps:  # the newest snapshot holds the whole current day
-                items = parse_rss(snaps[-1].read_bytes())
+            # the newest snapshot holds the whole current day; one that does not read (a copy saved before
+            # cut-off feeds were refused) gives way to the one before it
+            for snap in sorted(corpus.raw_path("nse/rss").glob("*.xml"), reverse=True)[:3]:
+                try:
+                    items = parse_rss(snap.read_bytes())
+                except Exception as exc:
+                    log.warning("NSE feed snapshot %s does not read (%s); trying the one before", snap.name, exc)
+                    continue
                 created += ia.ingest_nse_rss(s, items, companies=companies, docs=ia.DocumentIndex(s, corpus)).created
+                break
             s.commit()
             parts.append(f"{created:,} new filings.")
             items = self.extract(s, t - timedelta(days=1), t, parts)

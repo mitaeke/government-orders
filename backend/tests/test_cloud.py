@@ -140,14 +140,18 @@ def test_pruning_keeps_two_days_of_documents_the_newest_feed_snapshot_and_the_ma
     now = datetime(2026, 12, 14, 6, 0, tzinfo=UTC)
     root = tmp_path / "corpus"
 
-    def blob(name: str, fetched: datetime, kind: str = "attachment") -> dict:
+    def blob(name: str, fetched: datetime, kind: str = "attachment", ref: dict | None = None) -> dict:
         p = root / "files" / name[:2] / name
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(b"%PDF-1.4 " + name.encode())
-        return {"url": f"https://x/{name}", "sha256": name, "size": 10, "ext": "pdf",
+        return {"url": f"https://x/{name}", "sha256": name, "size": 10, "ext": "pdf", "ref": ref or {},
                 "path": str(p.relative_to(root)), "source": "bse", "kind": kind, "fetched_at": fetched.isoformat()}
 
-    recs = [blob("aa1.pdf", now - timedelta(hours=3)), blob("bb2.pdf", now - timedelta(days=4)),
+    recs = [blob("aa1.pdf", now - timedelta(hours=3), ref={"dt": "2026-12-13T23:35:10.927"}),  # yesterday's filing
+            blob("bb2.pdf", now - timedelta(days=4)),
+            # fetched an hour ago by a first run's history, but filed on 3 Dec: read once, not needed again
+            blob("cc3.pdf", now - timedelta(hours=1), ref={"dt": "2026-12-03T10:00:00"}),
+            blob("dd4.pdf", now - timedelta(hours=1), ref={"published": "2026-12-14T11:06:30+05:30"}),
             {"url": "https://x/gone", "sha256": "", "size": 0, "ext": "", "path": "", "source": "bse", "kind": "failed",
              "ref": {"error": "404"}, "fetched_at": (now - timedelta(days=2)).isoformat()},
             {"url": "https://x/old-fail", "sha256": "", "size": 0, "ext": "", "path": "", "source": "bse",
@@ -169,11 +173,13 @@ def test_pruning_keeps_two_days_of_documents_the_newest_feed_snapshot_and_the_ma
             raw("nse/rss/Online_announcements_20261209T000000Z.xml", timedelta(days=5))]
     out = prune_corpus(root, now=now)
     assert all(p.exists() for p in keep) and not any(p.exists() for p in drop)
-    assert (root / "files/aa/aa1.pdf").exists() and not (root / "files/bb/bb2.pdf").exists()
+    assert (root / "files/aa/aa1.pdf").exists() and (root / "files/dd/dd4.pdf").exists()
+    assert not (root / "files/bb/bb2.pdf").exists() and not (root / "files/cc/cc3.pdf").exists()
     lines = [json.loads(ln) for ln in (root / "manifest.jsonl").read_text().splitlines()]
-    assert [r["url"] for r in lines] == ["https://x/aa1.pdf", "https://x/gone"]  # a recent 404 is remembered
-    assert out["files_deleted"] == 1 and out["raw_deleted"] == 3 and out["manifest_dropped"] == 2
-    assert not (root / "files/bb").exists()  # empty folders go too
+    # a recent 404 is remembered
+    assert [r["url"] for r in lines] == ["https://x/aa1.pdf", "https://x/dd4.pdf", "https://x/gone"]
+    assert out["files_deleted"] == 2 and out["raw_deleted"] == 3 and out["manifest_dropped"] == 3
+    assert not (root / "files/bb").exists() and not (root / "files/cc").exists()  # empty folders go too
 
 
 def test_a_pruned_document_never_erases_what_the_filing_was_read_as(tmp_path):
@@ -347,3 +353,61 @@ def test_the_page_builds_as_a_folder_and_as_one_file_that_carries_its_data(tmp_p
     assert "<" not in blob  # nothing in the data can end the script element
     assert json.loads(blob)["orders"]["rows"][0]["headline"].startswith("</script>")
     assert out["orders"] == 1
+
+
+# -- NSE's live feed sometimes comes back cut off -------------------------------------------------------------
+FEED = (b'<rss version="2.0"><channel><title>NSE</title>'
+        b'<item><title>Alpha Ltd</title><link>https://nsearchives.nseindia.com/corporate/ALPHA_1.pdf</link>'
+        b'<description>Alpha has received an order. |SUBJECT: Bagging/Receiving of orders/contracts</description>'
+        b'<pubDate>14-Dec-2026 10:00:00</pubDate></item></channel></rss>')
+CUT = FEED[:150]  # as seen on 14 Dec 2026: the body ended mid-item
+
+
+def test_a_cut_off_feed_is_fetched_again_and_never_saved(tmp_path):
+    from govorders.capture.corpus import Corpus
+    from govorders.capture.runner import Capturer
+    from govorders.sources.http import FetchError
+
+    class Nse:
+        def __init__(self, answers):
+            self.answers = list(answers)
+
+        def rss(self):
+            return self.answers.pop(0)
+
+        def download(self, url):
+            return url, b"%PDF-1.4 x", "application/pdf"
+
+    corpus = Corpus(tmp_path / "corpus")
+    cap = Capturer(corpus, None, Nse([CUT, FEED]))
+    cap.rss_pause_s = 0
+    st = cap.capture_nse_rss()
+    snaps = list(corpus.raw_path("nse/rss").glob("*.xml"))
+    assert st.rows == 1 and len(snaps) == 1 and snaps[0].read_bytes() == FEED
+
+    cap = Capturer(Corpus(tmp_path / "other"), None, Nse([CUT, CUT, CUT]))
+    cap.rss_pause_s = 0
+    with pytest.raises(FetchError, match="incomplete 3 times"):
+        cap.capture_nse_rss()
+    assert not list(Corpus(tmp_path / "other").raw_path("nse/rss").glob("*.xml"))
+
+
+def test_a_poll_reads_the_newest_feed_snapshot_that_reads(tmp_path):
+    url = f"sqlite:///{tmp_path / 'w.db'}"
+    eng = get_engine(url)
+    init_db(eng)
+    rss = tmp_path / "corpus" / "raw" / "nse" / "rss"
+    rss.mkdir(parents=True)
+    (rss / "Online_announcements_20261214T065745Z.xml").write_bytes(FEED)
+    (rss / "Online_announcements_20261214T070139Z.xml").write_bytes(CUT)  # newest, but cut off
+
+    class NoSources:
+        bse = None
+        nse = None
+
+    settings = Settings(corpus_dir=tmp_path / "corpus", var_dir=tmp_path, db_url=url, enable_ocr=False)
+    w = Worker(WorkerConfig(), session_factory=lambda: Session(eng), capturer_factory=NoSources, settings=settings)
+    assert w.run_job("poll")
+    with Session(eng) as s:
+        assert s.scalar(select(Announcement.company_name).where(Announcement.source == "nse_rss")) is not None
+        assert "1 new filings" in s.get(IngestState, "worker:poll").value["summary"]

@@ -127,19 +127,34 @@ def merge_snapshot(previous: list[dict], fresh: list[dict], *, live_from: date, 
     return rows
 
 
+def _filed_on(rec: dict) -> str | None:
+    """The IST day a stored document's filing was disseminated (BSE's ``dt`` and NSE's ``published`` are
+    India time), or None when the manifest line does not say."""
+    ref = rec.get("ref") or {}
+    for k in ("dt", "published"):
+        v = ref.get(k)
+        if isinstance(v, str) and re.match(r"\d{4}-\d{2}-\d{2}", v):
+            return v[:10]
+    return None
+
+
 def prune_corpus(root: Path, *, keep_hours: float = KEEP_HOURS, keep_failed_days: float = KEEP_FAILED_DAYS,
                  now: datetime | None = None) -> dict:
     """Keep what the next runs need and drop the rest (their results are in the database):
 
-    * documents fetched in the last ``keep_hours`` (and their manifest lines); failed downloads of the last
-      ``keep_failed_days``, so they are not retried at once;
+    * documents fetched in the last ``keep_hours`` of filings from today or yesterday (India time), the
+      days a poll reads again (and their manifest lines); a first run's history is read once, in that run;
+    * failed downloads of the last ``keep_failed_days``, so they are not retried at once;
     * raw day files (BSE listings, NSE bundles, market files) written in the last ``keep_hours``, the newest
       NSE live-feed snapshot, and the company masters.
 
     A filing whose document was dropped keeps what it was read as (``ExtractStage`` does not re-read it)."""
+    from govorders.worker import IST
+
     now = now or datetime.now(UTC)
     cut = now - timedelta(hours=keep_hours)
     cut_failed = now - timedelta(days=keep_failed_days)
+    oldest_day = (now.astimezone(IST).date() - timedelta(days=1)).isoformat()
     root = Path(root)
     out = {"manifest_kept": 0, "manifest_dropped": 0, "files_deleted": 0, "raw_deleted": 0, "bytes_freed": 0}
     manifest = root / "manifest.jsonl"
@@ -156,8 +171,10 @@ def prune_corpus(root: Path, *, keep_hours: float = KEEP_HOURS, keep_failed_days
                 when = None
             if when is not None and when.tzinfo is None:
                 when = when.replace(tzinfo=UTC)
-            limit = cut_failed if rec.get("kind") == "failed" else cut
-            if when is not None and when >= limit:
+            failed = rec.get("kind") == "failed"
+            limit = cut_failed if failed else cut
+            filed = None if failed else _filed_on(rec)
+            if when is not None and when >= limit and (filed is None or filed >= oldest_day):
                 kept_lines.append(line)
                 if rec.get("path"):
                     keep_paths.add(rec["path"])
