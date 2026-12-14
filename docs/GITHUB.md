@@ -42,7 +42,8 @@ the Actions tab.
   catches up.
 - A poll takes about 2 to 4 minutes on GitHub, setup included, and a nightly catch-up about 5 to 10. A
   run that brings back the saved state reads only what is new.
-- The first run fetches 11 days (3 to 13 Dec 2026) at one request a second, so it takes about an hour.
+- The first run fetched 11 days (3 to 13 Dec 2026) at one request a second. It took 34 minutes on
+  14 Dec 2026: 1,031 documents, none failed.
 
 ## See the dashboard
 
