@@ -1,0 +1,36 @@
+# One-off check: can GitHub's servers reach BSE and NSE the way the worker does?
+# It runs `govorders doctor` on a GitHub-hosted runner and saves the report in .github/actions-check/.
+name: BSE and NSE access check
+on:
+  push:
+    branches: [claude/festive-brahmagupta-b8neiv]
+    paths: [.github/workflows/bse-check.yml]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  doctor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Check every source from GitHub's servers
+        working-directory: backend
+        run: |
+          uv sync --frozen --no-dev
+          uv run govorders doctor > ../doctor.txt 2>&1 || true
+          cat ../doctor.txt
+      - name: Save the report to the repository
+        run: |
+          mkdir -p .github/actions-check
+          {
+            echo "date: $(date -u)"
+            echo "runner: $RUNNER_OS $RUNNER_ARCH, $(curl -s https://www.cloudflare.com/cdn-cgi/trace | grep -E '^(loc|colo)=' | tr '\n' ' ')"
+            cat doctor.txt
+          } > .github/actions-check/doctor.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .github/actions-check/doctor.txt
+          git commit -m "Actions check: BSE and NSE from GitHub's servers" || exit 0
+          git push
