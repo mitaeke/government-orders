@@ -113,8 +113,9 @@ with the full app can fill them with `govorders backfill` (README).
   or the README's quick start). The GitHub version publishes only the orders the rules accept.
 - **Held orders.** An order whose value or buyer the rules could not confirm from the filing is held
   back. Held orders are counted on the page but not shown, and on GitHub nobody reviews them.
-  Typically more than half are held, many of them roll-ups, bids or unclear letters. The full app's
-  review queue is where a person confirms them.
+  Typically more than half are held. Most give no value, or name no buyer the rules can confirm, or
+  state them only in the letter's text rather than in the disclosure table. The full app's review
+  queue is where a person confirms them.
 - **Minutes.** On a private repository, each run is a few minutes of GitHub's free 2,000 a month.
   Running much more often would use them up; on a public repository there is no limit.
 
