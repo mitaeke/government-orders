@@ -1,13 +1,41 @@
 {
- "updated_at": "2026-12-11T08:29:28+00:00",
+ "updated_at": "2026-12-14T07:20:21+00:00",
  "ok": true,
- "runs": [],
- "sources": null,
- "last_ok": {},
- "complete_through": "2026-12-10",
- "database_from": "2026-11-08",
- "live_from": "2026-11-08",
- "archive": null,
+ "runs": [
+  {
+   "job": "nightly",
+   "ok": true,
+   "summary": "masters[fetched={'bse': 6407, 'nse_equity_l.csv': 2662, 'nse_sme_equity_l.csv': 588} loaded={'created': 6493, 'updated': 2550, 'bse_rows': 5795, 'nse_rows': 3248}] 2026-12-03..2026-12-13: chunks=2 skipped=0 bse_days=11 downloads=1031 failures=0 new_filings=12861 extracted=1909 through=2026-12-13 in 30.6 min",
+   "seconds": 1842.8
+  },
+  {
+   "job": "poll",
+   "ok": true,
+   "summary": "NSE: 475 in the feed, 24 documents downloaded. BSE: 81 filings today, 26 documents downloaded. 466 new filings. Read 50 filings: 22 order items. 231 order events after deduplication.",
+   "seconds": 68.1
+  }
+ ],
+ "sources": {
+  "nse": {
+   "ok": true,
+   "detail": "NSE: 475 in the feed, 24 documents downloaded."
+  },
+  "bse": {
+   "ok": true,
+   "detail": "BSE: 81 filings today, 26 documents downloaded."
+  }
+ },
+ "last_ok": {
+  "poll": "2026-12-14T07:20:21+00:00",
+  "nightly": "2026-12-14T07:19:13+00:00"
+ },
+ "complete_through": "2026-12-13",
+ "database_from": "2026-12-03",
+ "live_from": "2026-12-11",
+ "archive": {
+  "from": "2026-11-08",
+  "to": "2026-12-10"
+ },
  "gaps": [],
  "hand_checked": {
   "from": "2026-11-08",
@@ -16,9 +44,8 @@
   "confirmed": 286,
   "silent_errors": 0
  },
- "orders": 245,
- "new_orders": 245,
+ "orders": 259,
+ "new_orders": 14,
  "pipeline": "m1.11",
- "run_url": null,
- "note": "The development database's orders (BSE 8 Nov to 11 Dec 2026; 11 Dec only to 14:00 IST), the start of the published record. The scheduled update publishes from 11 Dec on."
+ "run_url": "https://github.com/mitaeke/government-orders/actions/runs/49229918812"
 }
