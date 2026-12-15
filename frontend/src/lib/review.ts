@@ -1,3 +1,4 @@
+import { STATIC, staticRequest } from "../static/client";
 // Client for the review API (govorders.api.review).  Reads are open; writes carry the admin token,
 // which is kept for this browser tab only (sessionStorage).
 
@@ -201,6 +202,15 @@ export class ApiError extends Error {
 }
 
 async function call<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  if (STATIC) {
+    // the published copy: read-only, answered here from the exported data
+    const res = await staticRequest(method, path);
+    if (res.status !== 200) {
+      const d = (res.body as { detail?: unknown }).detail;
+      throw new ApiError(res.status, typeof d === "string" ? d : JSON.stringify(d));
+    }
+    return res.body as T;
+  }
   const r = await fetch(path, { method, signal, headers: headers(body !== undefined), body: body === undefined ? undefined : JSON.stringify(body) });
   if (!r.ok) {
     let detail = r.statusText;

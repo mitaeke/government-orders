@@ -11,6 +11,7 @@ __pycache__/
 *.db-journal
 node_modules/
 frontend/dist/
+frontend/dist-static/
 .env
 *.egg-info/
 .hypothesis/
@@ -20,3 +21,5 @@ frontend/playwright-report/
 # GitHub Actions run (docs/GITHUB.md): the restored state and the built page stay out of git
 /state/
 /build/
+# the published app's page data is rebuilt by every run (the store beside it is committed)
+/dashboard/data/app/bundle.json

@@ -47,10 +47,25 @@ the Actions tab.
 
 ## See the dashboard
 
+The published dashboard is **the same app** as the one you run on your own machine, with the same
+pages and filters:
+
+- **Dashboard**: dates, stage, exchange, status, search, sector, scheme, materiality, order size
+  with the slider, the government-holding threshold and the LIC and sub-contract switches, the
+  section tabs, charts and the orders table with each order's evidence and filing links.
+- **Companies**, **Awarders**, **Materiality & reaction**, the **Review queue** (read-only) and
+  **Data health**.
+- **CSV and Excel downloads.**
+
+Because GitHub has no server for it, the page answers its own questions in the browser from the data
+each run exports. A test asks the full app and the published copy the same 600 questions over the same
+database and fails on any difference (`tests/test_static_parity.py`). A line under the title says when
+the data was last updated, whether BSE and NSE were reached, and what went wrong if anything did.
+
 **One file, works now.** On the repository's main page, click **Releases** and then **Dashboard
-(latest)**, and download `orderwatch-dashboard.html`. It opens in any browser on a phone or
-computer, without internet, because the orders are inside the file. It is replaced after every run;
-the date at the top says when the data is from.
+(latest)**, and download `orderwatch-dashboard.html` (about 7 MB). It opens in any browser on a
+phone or computer, without internet, because the app and the orders are inside the file. It is
+replaced after every run; the line at the top says when the data is from.
 
 **A web link to share** needs GitHub Pages. GitHub serves Pages free only for public
 repositories. If you are happy for the repository to be public:
@@ -110,13 +125,12 @@ with the full app can fill them with `govorders backfill` (README).
 
 ## What the GitHub version leaves out
 
-- **The review queue, company and buyer pages, and exports** are part of the full app (docs/DEPLOY.md
-  or the README's quick start). The GitHub version publishes only the orders the rules accept.
+- **Review decisions.** The Review queue shows what is held back and why, and **Status → All** in the
+  filters shows held orders too, but nobody can accept or fix them on GitHub. That takes the full app
+  on a machine of your own (docs/DEPLOY.md), with the admin token set.
 - **Held orders.** An order whose value or buyer the rules could not confirm from the filing is held
-  back. Held orders are counted on the page but not shown, and on GitHub nobody reviews them.
-  Typically more than half are held. Most give no value, or name no buyer the rules can confirm, or
-  state them only in the letter's text rather than in the disclosure table. The full app's review
-  queue is where a person confirms them.
+  back. Typically more than half are held. Most give no value, or name no buyer the rules can
+  confirm, or state them only in the letter's text rather than in the disclosure table.
 - **Minutes.** On a private repository, each run is a few minutes of GitHub's free 2,000 a month.
   Running much more often would use them up; on a public repository there is no limit.
 
@@ -128,7 +142,10 @@ with the full app can fill them with `govorders backfill` (README).
 | Saving and restoring the state | `.github/scripts/state.sh` |
 | Committing the data and uploading the page | `.github/scripts/publish.sh` |
 | One run: the job, then the published files | `backend/govorders/cloud.py`, command `govorders cloud-run` |
-| The page | `dashboard/site/` (plain HTML and JavaScript, no build tools), built by `govorders site-build` |
+| The app's data: the store (committed in `dashboard/data/app/`) and the page's bundle | `backend/govorders/export/appdata.py` |
+| The app in its static mode: the API answered in the browser | `frontend/src/static/` (`npm run build:static`) |
+| The page: a folder for hosting and one self-contained file | `backend/govorders/export/site.py`, command `govorders site-build` |
+| Do the full app and the published copy agree? | `backend/govorders/export/parity.py`, command `govorders static-parity` |
 
 The rules a run follows:
 
@@ -140,6 +157,10 @@ The rules a run follows:
 - The state keeps the database and the documents of the last 48 hours. A filing whose document was
   dropped keeps what it was read as and is not read again.
 - A poll reaches each exchange on its own: one exchange failing does not stop the other.
+- The app's store keeps every order event as a full record, with the same rule: events before
+  `live_from` from the previous store, later ones from this database, and published orders this
+  database never read (NSE documents of past days) carried over. A published order without a record
+  is counted in `status.json` (`app.missing_records`) rather than dropped silently.
 
 To try a run on your own machine, set `GOVORDERS_VAR_DIR` and `GOVORDERS_CORPUS_DIR` to an empty
 folder and run:
@@ -149,8 +170,18 @@ cd backend
 uv run govorders cloud-run --job poll --data ../dashboard/data
 ```
 
-Then build the page:
+Then build the app once and the page:
 
 ```bash
-uv run govorders site-build --data ../dashboard/data --out ../build
+cd ../frontend && npm ci && npm run build:static && cd ../backend
+```
+
+```bash
+uv run govorders site-build --bundle ../dashboard/data/app/bundle.json --out ../build
+```
+
+To check that the published copy answers exactly as the full app on your own database:
+
+```bash
+uv run govorders static-parity
 ```

@@ -407,8 +407,46 @@ class CloudRun:
             "pipeline": PIPELINE_VERSION,
             "run_url": run_url(),
         }
+        try:
+            store = self.app_store(rows, live_from)
+            status["app"] = {"events": len(store["events"]), "missing_records": store["missing"]}
+        except Exception as exc:  # the orders are still published; the page says the app's data failed
+            log.exception("the full app's data could not be exported")
+            store = None
+            status["ok"] = False
+            why = f"The dashboard app's data could not be exported ({type(exc).__name__}: {exc})"
+            status["runs"].append({"job": "app-data", "ok": False, "seconds": None, "summary": why[:400]})
         write_data(self.data_dir, rows, counts, status)
+        if store is not None:
+            self.app_bundle(store, status)
         return status
+
+    # -- the full dashboard app's data ------------------------------------------------------------------
+    def app_store(self, rows: list[dict], live_from: date) -> dict:
+        """The store of the app's data after this run (dashboard/data/app, committed with the orders): this
+        database's events from ``live_from`` on, the earlier ones and the carried ones from the previous store,
+        on the rule the published orders follow."""
+        from govorders.export.appdata import database_store, merge_store, read_store, write_store
+
+        app_dir = self.data_dir / "app"
+        previous = read_store(app_dir)
+        with self.session() as s:
+            live = database_store(s)
+        store, missing = merge_store(previous, live, live_from=live_from, published_keys={r["key"] for r in rows})
+        if missing:  # a published order without its full record: the page would not show it
+            log.warning("%d published orders have no record in the app's data: %s", len(missing), missing[:10])
+        write_store(app_dir, store)
+        return {**store, "missing": len(missing)}
+
+    def app_bundle(self, store: dict, status: dict) -> Path:
+        """Everything the page loads (dashboard/data/app/bundle.json, rebuilt each run, not committed)."""
+        from govorders.export.appdata import build_bundle, write_bundle
+
+        with self.session() as s:
+            bundle = build_bundle(s, store, remap=True, status=status)
+        path = self.data_dir / "app" / "bundle.json"
+        write_bundle(path, bundle)
+        return path
 
 
 def summary_markdown(status: dict) -> str:

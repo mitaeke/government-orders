@@ -2,8 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { count } from "../lib/format";
 import { review } from "../lib/review";
-import { navigate, PAGES, type Page } from "../lib/router";
+import { navigate, pageHref, PAGES, type Page } from "../lib/router";
 import { useTheme } from "../lib/theme";
+import { PublishedStatus } from "./PublishedStatus";
 
 function ThemeToggle() {
   const [theme, setTheme] = useTheme();
@@ -30,6 +31,7 @@ export function AppHeader({ page, subtitle, children }: { page: Page; subtitle?:
         <div className="min-w-0">
           <h1 className="text-lg font-semibold text-ink">OrderWatch India</h1>
           {subtitle && <p className="text-xs text-ink-2">{subtitle}</p>}
+          <PublishedStatus />
         </div>
         <div className="flex items-center gap-3">
           <nav aria-label="Pages" className="flex items-center gap-1">
@@ -38,7 +40,7 @@ export function AppHeader({ page, subtitle, children }: { page: Page; subtitle?:
               return (
                 <a
                   key={p.id}
-                  href={p.path}
+                  href={pageHref(p.id)}
                   aria-current={on ? "page" : undefined}
                   onClick={(e) => {
                     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;

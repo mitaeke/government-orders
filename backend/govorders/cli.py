@@ -414,15 +414,51 @@ def cloud_prune(keep_hours: float = typer.Option(48, help="Keep documents fetche
 
 @app.command("site-build")
 def site_build(
-    data: Path = typer.Option(..., help="The dashboard's data folder (dashboard/data)."),
+    bundle: Path = typer.Option(..., help="The app's data (dashboard/data/app/bundle.json, written by cloud-run)."),
     out: Path = typer.Option(..., help="Output folder: site/ for hosting, and the one-file page."),
 ) -> None:
-    """Build the dashboard page that needs only a browser: a folder for hosting and one self-contained file."""
+    """Build the published copy of the dashboard app (frontend/dist-static with its data): a folder for hosting
+    and one self-contained file."""
     import json
 
     from govorders.export.site import build_site
 
-    typer.echo(json.dumps(build_site(data, out)))
+    typer.echo(json.dumps(build_site(bundle, out)))
+
+
+@app.command("app-data")
+def app_data(
+    out: Path = typer.Option(..., help="Folder for the store (events, details, filings) and bundle.json."),
+    bundle: bool = typer.Option(True, help="Also write bundle.json (the page's data) from this database."),
+) -> None:
+    """Export this whole database as the dashboard app's data (the store a published copy starts from)."""
+    import json
+
+    from govorders.db.base import session_scope
+    from govorders.export.appdata import build_bundle, database_store, write_bundle, write_store
+
+    with session_scope() as s:
+        store = database_store(s)
+        write_store(out, store)
+        size = write_bundle(out / "bundle.json", build_bundle(s, store, remap=False)) if bundle else 0
+    typer.echo(json.dumps({"events": len(store["events"]), "filings": len(store["filings"]), "bundle_bytes": size}))
+
+
+@app.command("static-parity")
+def static_parity(
+    work: Path = typer.Option(Path("var/parity"), help="Folder for the export and the bundled in-browser API."),
+    seed: int = typer.Option(7, help="Seed for the random filter combinations."),
+) -> None:
+    """Ask the API and the published copy's in-browser API the same ~600 questions over this database and
+    report every difference (needs frontend/node_modules: npm ci in frontend/)."""
+    from govorders.config import get_settings
+    from govorders.export.parity import run_parity
+
+    n, problems = run_parity(get_settings().database_url, work=work, seed=seed)
+    for p in problems:
+        typer.echo(p)
+    typer.echo(f"{n} questions, {len(problems)} with differences")
+    raise typer.Exit(1 if problems else 0)
 
 
 @app.command()

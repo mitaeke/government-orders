@@ -835,7 +835,8 @@ class Api {
       for (const e of held) {
         for (const d of e.possible_duplicates || []) {
           const k = [e.key, d.event].sort().join("\u0000");
-          if (!pairs.has(k)) pairs.set(k, { rule: d.rule, features: d.features, keys: [e.key, d.event].sort() });
+          // d.get("rule"), d.get("features"): a missing key is None (null), never absent
+          if (!pairs.has(k)) pairs.set(k, { rule: d.rule ?? null, features: d.features ?? null, keys: [e.key, d.event].sort() });
         }
       }
       const out: Rec[] = [];

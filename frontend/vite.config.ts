@@ -4,7 +4,20 @@ import { defineConfig } from "vite";
 
 // The FastAPI app (`govorders serve`) serves the built dashboard from dist/; in development
 // Vite proxies /api to it.
-export default defineConfig({
+// `vite build --mode static` makes the published copy (VITE_STATIC=1 from .env.static): relative paths, so it
+// works under any folder (GitHub Pages) and from a file, and one script and one stylesheet, which
+// govorders site-build also inlines into a single self-contained page.
+export default defineConfig(({ mode }) => mode === "static" ? {
+  plugins: [react(), tailwindcss()],
+  base: "./",
+  build: {
+    outDir: "dist-static",
+    sourcemap: false,
+    chunkSizeWarningLimit: 4000,
+    cssCodeSplit: false,
+    rollupOptions: { output: { inlineDynamicImports: true } },
+  },
+} : {
   plugins: [react(), tailwindcss()],
   server: {
     port: 5173,

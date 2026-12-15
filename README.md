@@ -99,11 +99,14 @@ pay, and it keeps working without Claude. See **[docs/GITHUB.md](docs/GITHUB.md)
 
 - The workflow (`.github/workflows/orderwatch.yml`) polls both exchanges five times each weekday and
   once late every evening, and runs the catch-up nightly.
-- The published orders are committed to `dashboard/data/`. The dashboard is a single file on the
-  **Dashboard (latest)** release, and a web page on GitHub Pages if the repository is public.
+- The dashboard it publishes is **the same app** as the full one below, with every page and filter.
+  It answers its own questions in the browser from the exported data, and a test checks it gives
+  the same answers as the full app.
+- It is a single file on the **Dashboard (latest)** release, and a web page on GitHub Pages if the
+  repository is public. The published orders are committed to `dashboard/data/`.
 - The database stays on a release between runs. A run that fails says so on the page, and GitHub
   emails you.
-- It has no review queue. For that, run the full app below.
+- The review queue is read-only there. To accept or fix held orders, run the full app below.
 
 ## Production (Docker Compose, Postgres)
 
@@ -218,7 +221,9 @@ All settings are environment variables prefixed `GOVORDERS_` (or a `.env` file i
 | `govorders serve` | The API and the built dashboard |
 | `govorders doctor` | Check from this machine that BSE and NSE answer the way the worker needs |
 | `govorders cloud-run --job poll\|nightly --data DIR` | One scheduled run on GitHub Actions: the job, then the dashboard's data files (docs/GITHUB.md) |
-| `govorders site-build --data DIR --out DIR` | The dashboard as a static page: a folder for hosting and one self-contained file |
+| `govorders site-build --bundle FILE --out DIR` | The published copy of the dashboard app: a folder for hosting and one self-contained file |
+| `govorders app-data --out DIR` | This database as the dashboard app's data (its store and the page's bundle) |
+| `govorders static-parity` | Ask the API and the published copy the same ~600 questions; report any difference |
 | `govorders dashboard-export --out DIR` | The published orders as JSON files |
 
 ## Development

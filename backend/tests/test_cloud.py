@@ -300,6 +300,13 @@ def test_a_first_run_catches_up_polls_and_publishes_with_the_archive(cloud):
     # one order per line, so a run's commit shows only what changed
     assert (data / "orders.json").read_text().count("\n") == 5
     assert "OK" in summary_markdown(status)
+    # the dashboard app's data: the store (committed) and the page's bundle (rebuilt each run)
+    app_events = json.loads((data / "app" / "events.json").read_text())["rows"]
+    assert {e["key"] for e in app_events} >= {r["key"] for r in rows if r["date"] >= "2026-11-29"}
+    bundle = json.loads((data / "app" / "bundle.json").read_text())
+    assert bundle["status"]["orders"] == 3 and len(bundle["events"]) == len(app_events)
+    # the archived order has no full record (this test's previous store is empty): counted, not hidden
+    assert status["app"] == {"events": len(app_events), "missing_records": 1}
 
 
 def test_only_a_filing_read_successfully_counts_as_judged(cloud):
@@ -339,19 +346,27 @@ def test_while_catching_up_the_published_orders_of_later_days_stay(cloud):
 
 # -- the page ---------------------------------------------------------------------------------------------------
 def test_the_page_builds_as_a_folder_and_as_one_file_that_carries_its_data(tmp_path):
-    data = tmp_path / "data"
-    rows = [dict(row("k1", "2026-12-12", bse=B("x")),
-                 headline="</script><script>alert(1)</script>")]
-    write_data(data, rows, [{"metric": "filings_captured", "label": "x", "value": 3}],
-               {"updated_at": "2026-12-14T06:00:00+00:00", "ok": True})
-    out = build_site(data, tmp_path / "build")
+    app = tmp_path / "dist-static"
+    (app / "assets").mkdir(parents=True)
+    (app / "index.html").write_text(
+        '<!doctype html><html><head><script type="module" crossorigin src="./assets/index-1.js"></script>'
+        '<link rel="stylesheet" crossorigin href="./assets/style-1.css"></head><body><div id="root"></div></body></html>')
+    (app / "assets" / "index-1.js").write_text('const s = "</script>"; document.title = "<!--x";')
+    (app / "assets" / "style-1.css").write_text("body{color:red}")
+    bundle = tmp_path / "bundle.json"
+    bundle.write_text(json.dumps({"events": [{"key": "k1", "headline": "</script><script>alert(1)</script>"}]}))
+    out = build_site(bundle, tmp_path / "build", app_dir=app)
     site = tmp_path / "build" / "site"
-    assert (site / "index.html").exists() and (site / "data" / "orders.json").exists() and (site / ".nojekyll").exists()
+    assert (site / "index.html").exists() and (site / "data" / "bundle.json").exists() and (site / ".nojekyll").exists()
+    assert (site / "assets" / "index-1.js").exists()
     html = (tmp_path / "build" / SINGLE_FILE).read_text()
-    assert '<script src="' not in html and 'id="ow-data"' in html and "dash.calc(" in html
-    blob = html.split('id="ow-data">', 1)[1].split("</script>", 1)[0]
+    assert 'src="./assets' not in html and 'href="./assets' not in html and "body{color:red}" in html
+    blob = html.split('id="ow-bundle">', 1)[1].split("</script>", 1)[0]
     assert "<" not in blob  # nothing in the data can end the script element
-    assert json.loads(blob)["orders"]["rows"][0]["headline"].startswith("</script>")
+    assert json.loads(blob)["events"][0]["headline"].startswith("</script>")
+    script = html.split('<script type="module">', 1)[1].rsplit("</script>", 1)[0]
+    assert "</script" not in script and "<!--" not in script and "<\\/script>" in script
+    assert html.index('id="ow-bundle"') < html.index('<script type="module">')  # the data before the app
     assert out["orders"] == 1
 
 

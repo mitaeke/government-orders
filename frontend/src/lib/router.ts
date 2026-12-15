@@ -1,5 +1,6 @@
 // A small path router: each page has a path; query strings hold the page's own state.
 import { useCallback, useEffect, useState } from "react";
+import { STATIC } from "../static/client";
 import { DEFAULTS } from "./filters";
 
 export type Page = "dashboard" | "companies" | "awarders" | "reaction" | "review" | "health";
@@ -24,10 +25,34 @@ export function pageOf(pathname: string): Page {
   return PAGES.find((x) => x.path === p)?.id ?? "dashboard";
 }
 
+/** The page shown now. The published copy has no server to answer /companies and the like, so there the page
+ *  lives in the query string (?view=companies) and the path stays that of the page file. */
+export function currentPage(): Page {
+  if (STATIC) {
+    const v = new URLSearchParams(window.location.search).get("view");
+    return PAGES.find((x) => x.id === v)?.id ?? "dashboard";
+  }
+  return pageOf(window.location.pathname);
+}
+
+/** The address of a page, with a query string (with or without its "?"). */
+export function pageHref(page: Page, search = ""): string {
+  const qs = search.startsWith("?") ? search.slice(1) : search;
+  if (STATIC) {
+    const p = new URLSearchParams(qs);
+    if (page === "dashboard") p.delete("view");
+    else p.set("view", page);
+    const out = p.toString();
+    return `${window.location.pathname}${out ? `?${out}` : ""}`;
+  }
+  const path = PAGES.find((x) => x.id === page)?.path ?? "/";
+  return `${path}${qs ? `?${qs}` : ""}`;
+}
+
 export function usePage(): Page {
-  const [page, setPage] = useState<Page>(() => pageOf(window.location.pathname));
+  const [page, setPage] = useState<Page>(currentPage);
   useEffect(() => {
-    const on = () => setPage(pageOf(window.location.pathname));
+    const on = () => setPage(currentPage());
     window.addEventListener("popstate", on);
     window.addEventListener(NAV_EVENT, on);
     return () => {
@@ -40,7 +65,7 @@ export function usePage(): Page {
 
 /** Go to a page.  Each page gets back the query string it had when it was left (its filters). */
 export function navigate(page: Page, search?: string) {
-  const here = pageOf(window.location.pathname);
+  const here = currentPage();
   try {
     sessionStorage.setItem(LAST_SEARCH + here, window.location.search);
   } catch {
@@ -65,8 +90,7 @@ export function navigate(page: Page, search?: string) {
       qs = target.toString();
     }
   }
-  const path = PAGES.find((x) => x.id === page)?.path ?? "/";
-  window.history.pushState(null, "", `${path}${qs && !qs.startsWith("?") ? `?${qs}` : qs}`);
+  window.history.pushState(null, "", pageHref(page, qs));
   window.dispatchEvent(new Event(NAV_EVENT));
   window.scrollTo(0, 0);
 }

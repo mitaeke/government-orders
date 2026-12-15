@@ -96,6 +96,14 @@ function AccessBar({ access }: { access: ReturnType<typeof useAccess> }) {
   const [tried, setTried] = useState(false);
   const s = access.status;
   if (!s) return null;
+  if (!s.enabled && (s as { published_copy?: boolean }).published_copy) {
+    return (
+      <Notice>
+        This is the published copy, updated automatically: you can browse what is held back and why, but decisions are made in the full app
+        (running it yourself is described in docs/DEPLOY.md).
+      </Notice>
+    );
+  }
   if (!s.enabled) {
     return (
       <Notice>

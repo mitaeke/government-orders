@@ -1,4 +1,5 @@
 // Typed client for the FastAPI backend (govorders.api.app).
+import { downloadHref, STATIC, staticRequest } from "../static/client";
 
 export type SectionId = "government" | "private" | "international" | "mixed";
 
@@ -392,6 +393,12 @@ export interface WorkerJob {
 }
 
 async function getJSON<T>(path: string, signal?: AbortSignal): Promise<T> {
+  if (STATIC) {
+    // the published copy: the same API, answered here from the exported data
+    const { status, body } = await staticRequest("GET", path);
+    if (status !== 200) throw new Error(`${status} ${JSON.stringify((body as { detail?: unknown }).detail ?? "")}`.trim());
+    return body as T;
+  }
   const r = await fetch(path, { signal, headers: { Accept: "application/json" } });
   if (!r.ok) {
     let detail = "";
@@ -427,12 +434,12 @@ export const api = {
   csvUrl: (qs: string, sort: string) => {
     const p = new URLSearchParams(qs);
     p.set("sort", sort);
-    return `/api/orders.csv?${p.toString()}`;
+    return STATIC ? downloadHref("csv", p.toString()) : `/api/orders.csv?${p.toString()}`;
   },
   xlsxUrl: (qs: string, sort: string) => {
     const p = new URLSearchParams(qs);
     p.set("sort", sort);
-    return `/api/orders.xlsx?${p.toString()}`;
+    return STATIC ? downloadHref("xlsx", p.toString()) : `/api/orders.xlsx?${p.toString()}`;
   },
   companies: (qs: string, sort: string, limit: number, offset: number, signal?: AbortSignal) => {
     const p = new URLSearchParams(qs);
