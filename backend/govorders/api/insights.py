@@ -94,6 +94,76 @@ def _state_info(key: str, value: dict) -> dict:
         return {"entries": value.get("entries")}
     return {}
 
+def company_facts(s: Session, c: Company) -> dict:
+    """A company's identity and latest market value (its page's header)."""
+    mcap = s.execute(select(MarketCap.day, MarketCap.mcap_inr).where(MarketCap.company_id == c.id)
+                     .order_by(MarketCap.day.desc()).limit(1)).first()
+    return {"id": c.id, "name": c.name, "nse_symbol": c.nse_symbol, "bse_scrip": c.bse_scrip,
+            "isin": c.isin, "is_sme": bool(c.is_sme),
+            "mcap_cr": _cr(mcap[1]) if mcap else c.mcap_cr,
+            "mcap_as_of": mcap[0] if mcap else c.mcap_as_of,
+            "mcap_source": "NSE market-cap file" if mcap else "BSE scrip master"}
+
+
+def company_prices(s: Session, company_id: int) -> dict:
+    """Daily closes and volumes (NSE when there are any, else BSE) for the company page's chart."""
+    ex = "NSE" if s.scalar(select(func.count()).select_from(PriceDaily).where(
+        PriceDaily.company_id == company_id, PriceDaily.exchange == "NSE")) else "BSE"
+    prices = [[d, close, vol] for d, close, vol in s.execute(
+        select(PriceDaily.day, PriceDaily.close, PriceDaily.volume)
+        .where(PriceDaily.company_id == company_id, PriceDaily.exchange == ex).order_by(PriceDaily.day))]
+    return {"exchange": ex if prices else None, "rows": prices}
+
+
+def company_list_facts(s: Session, ids: list[int]) -> dict[int, dict]:
+    """What the companies list shows beside each company's orders: symbols and the latest market value."""
+    info = {c.id: c for c in s.scalars(select(Company).where(Company.id.in_(ids)))}
+    last = (select(MarketCap.company_id, func.max(MarketCap.day).label("day"))
+            .where(MarketCap.company_id.in_(ids)).group_by(MarketCap.company_id).subquery())
+    latest = {cid: v for cid, v in s.execute(
+        select(MarketCap.company_id, MarketCap.mcap_inr)
+        .join(last, and_(last.c.company_id == MarketCap.company_id, last.c.day == MarketCap.day)))}
+    out = {}
+    for cid in ids:
+        c = info.get(cid)
+        out[cid] = {"nse_symbol": c.nse_symbol if c else None, "bse_scrip": c.bse_scrip if c else None,
+                    "is_sme": bool(c.is_sme) if c else False,
+                    "mcap_cr": _cr(latest[cid]) if latest.get(cid) else (c.mcap_cr if c else None)}
+    return out
+
+
+def awarder_facts(s: Session, key: str) -> dict | None:
+    """A registry awarder's page header: kind, hierarchy, aliases and its government share today."""
+    from govorders.pipeline.resolve.ownership import govt_share
+    from govorders.pipeline.resolve.registry import default_registry
+
+    reg = default_registry()
+    e = reg.get(key)
+    row = s.scalar(select(Awarder).where(Awarder.key == key))
+    if e is None or row is None:
+        return None
+    try:
+        share = govt_share(reg, key, date.today())
+    except (KeyError, RecursionError, ValueError):  # informative only: never fail the page on it
+        share = None
+    children = sorted((c.name, c.key) for c in reg.entries.values() if c.parent == key)
+    return {
+        "id": row.id, "key": e.key, "name": e.name, "short_name": row.short_name, "kind": e.kind,
+        "ownership": row.ownership, "subclass": row.subclass, "domicile": row.domicile, "state": e.state,
+        "country": e.country, "cin": row.cin, "sector": row.sector, "verified": e.verified,
+        "source": e.source, "notes": row.notes,
+        "aliases": sorted({a.alias for a in row.aliases})[:40],
+        "parents": [{"key": k, "name": reg.entries[k].name} for k in reg.ancestors(e.key)[1:]],
+        "children": [{"key": k, "name": n} for n, k in children][:100],
+        "govt_pct_today": share.pct if share else None, "govt_pct_fi_today": share.pct_fi if share else None,
+        "foreign_govt_pct_today": share.foreign_pct if share else None,
+        "govt_pct_basis": share.basis if share else None, "govt_pct_path": share.path if share else [],
+        "holdings": [{"holder": h.holder_name or h.holder_key, "holder_key": h.holder_key, "kind": h.kind,
+                      "pct": h.pct, "start": h.start, "end": h.end, "source": h.source,
+                      "verified": h.verified} for h in e.holdings],
+    }
+
+
 def insights_router(db) -> APIRouter:
     r = APIRouter()
     E = OrderEvent
@@ -114,20 +184,10 @@ def insights_router(db) -> APIRouter:
         total = s.scalar(select(func.count()).select_from(base.group_by(E.company_id).subquery())) or 0
         rows = [dict(x._mapping) for x in s.execute(base.group_by(E.company_id).order_by(order, E.company_id)
                                                      .limit(limit).offset(offset))]
-        ids = [x["company_id"] for x in rows]
-        info = {c.id: c for c in s.scalars(select(Company).where(Company.id.in_(ids)))}
-        last = (select(MarketCap.company_id, func.max(MarketCap.day).label("day"))
-                .where(MarketCap.company_id.in_(ids)).group_by(MarketCap.company_id).subquery())
-        latest = {cid: v for cid, v in s.execute(
-            select(MarketCap.company_id, MarketCap.mcap_inr)
-            .join(last, and_(last.c.company_id == MarketCap.company_id, last.c.day == MarketCap.day)))}
+        facts = company_list_facts(s, [x["company_id"] for x in rows])
         for x in rows:
-            c = info.get(x["company_id"])
             x["disclosed_cr"] = _cr(int(x.pop("disclosed_inr") or 0))
-            x["nse_symbol"] = c.nse_symbol if c else None
-            x["bse_scrip"] = c.bse_scrip if c else None
-            x["is_sme"] = bool(c.is_sme) if c else False
-            x["mcap_cr"] = _cr(latest[x["company_id"]]) if latest.get(x["company_id"]) else (c.mcap_cr if c else None)
+            x.update(facts[x["company_id"]])
             x["mean_car_0_5"] = None if x["mean_car_0_5"] is None else round(float(x["mean_car_0_5"]), 5)
         return {"total": total, "items": _with_sections(s, f, rows, "company_id")}
 
@@ -147,22 +207,7 @@ def insights_router(db) -> APIRouter:
             if o["market"]:
                 o["market"].pop("path", None)
             events.append(o)
-        ex = "NSE" if s.scalar(select(func.count()).select_from(PriceDaily).where(
-            PriceDaily.company_id == company_id, PriceDaily.exchange == "NSE")) else "BSE"
-        prices = [[d, close, vol] for d, close, vol in s.execute(
-            select(PriceDaily.day, PriceDaily.close, PriceDaily.volume)
-            .where(PriceDaily.company_id == company_id, PriceDaily.exchange == ex).order_by(PriceDaily.day))]
-        mcap = s.execute(select(MarketCap.day, MarketCap.mcap_inr).where(MarketCap.company_id == company_id)
-                         .order_by(MarketCap.day.desc()).limit(1)).first()
-        return {
-            "company": {"id": c.id, "name": c.name, "nse_symbol": c.nse_symbol, "bse_scrip": c.bse_scrip,
-                        "isin": c.isin, "is_sme": bool(c.is_sme),
-                        "mcap_cr": _cr(mcap[1]) if mcap else c.mcap_cr,
-                        "mcap_as_of": mcap[0] if mcap else c.mcap_as_of,
-                        "mcap_source": "NSE market-cap file" if mcap else "BSE scrip master"},
-            "events": events,
-            "prices": {"exchange": ex if prices else None, "rows": prices},
-        }
+        return {"company": company_facts(s, c), "events": events, "prices": company_prices(s, company_id)}
 
     # -- awarders ----------------------------------------------------------------------------------
     @r.get("/api/awarders")
@@ -198,39 +243,12 @@ def insights_router(db) -> APIRouter:
 
     @r.get("/api/awarders/{key}")
     def awarder_detail(key: str, f: OrderFilters = Depends(filters_dep), s: Session = Depends(db)) -> dict:
-        from govorders.pipeline.resolve.ownership import govt_share
-        from govorders.pipeline.resolve.registry import default_registry
-
-        reg = default_registry()
-        e = reg.get(key)
-        row = s.scalar(select(Awarder).where(Awarder.key == key))
-        if e is None or row is None:
+        facts = awarder_facts(s, key)
+        if facts is None:
             raise HTTPException(404, "no such awarder")
-        try:
-            share = govt_share(reg, key, date.today())
-        except (KeyError, RecursionError, ValueError):  # informative only: never fail the page on it
-            share = None
-        f.awarder_id = row.id
+        f.awarder_id = facts["id"]
         rows = s.execute(events_query(f).order_by(E.first_disseminated_at.desc(), E.id.desc()).limit(500)).all()
-        children = sorted((c.name, c.key) for c in reg.entries.values() if c.parent == key)
-        return {
-            "awarder": {
-                "id": row.id, "key": e.key, "name": e.name, "short_name": row.short_name, "kind": e.kind,
-                "ownership": row.ownership, "subclass": row.subclass, "domicile": row.domicile, "state": e.state,
-                "country": e.country, "cin": row.cin, "sector": row.sector, "verified": e.verified,
-                "source": e.source, "notes": row.notes,
-                "aliases": sorted({a.alias for a in row.aliases})[:40],
-                "parents": [{"key": k, "name": reg.entries[k].name} for k in reg.ancestors(e.key)[1:]],
-                "children": [{"key": k, "name": n} for n, k in children][:100],
-                "govt_pct_today": share.pct if share else None, "govt_pct_fi_today": share.pct_fi if share else None,
-                "foreign_govt_pct_today": share.foreign_pct if share else None,
-                "govt_pct_basis": share.basis if share else None, "govt_pct_path": share.path if share else [],
-                "holdings": [{"holder": h.holder_name or h.holder_key, "holder_key": h.holder_key, "kind": h.kind,
-                              "pct": h.pct, "start": h.start, "end": h.end, "source": h.source,
-                              "verified": h.verified} for h in e.holdings],
-            },
-            "events": [order_out(ev, sec, f) for ev, sec in rows],
-        }
+        return {"awarder": facts, "events": [order_out(ev, sec, f) for ev, sec in rows]}
 
     # -- materiality and price reaction ------------------------------------------------------------
     @r.get("/api/stats/reaction")
@@ -292,117 +310,131 @@ def insights_router(db) -> APIRouter:
     # -- data health ---------------------------------------------------------------------------------
     @r.get("/api/health/data")
     def data_health(days: int = Query(45, ge=1, le=800), s: Session = Depends(db)) -> dict:
-        from govorders.review.queue import review_stats
-
-        A = Announcement
-        last = s.scalar(select(func.max(A.ist_date)))
-        coverage: dict[Any, dict] = {}
-        if last is not None:
-            lo = date.fromordinal(last.toordinal() - days + 1)
-            q = (select(A.ist_date, A.exchange, A.source, func.count(),
-                        func.sum(case((A.tier == "order", 1), else_=0)),
-                        func.sum(case((A.decision == "order", 1), else_=0)),
-                        func.sum(case((A.status == "error", 1), else_=0)))
-                 .where(A.ist_date >= lo).group_by(A.ist_date, A.exchange, A.source))
-            for d, ex, src, n, n_order_tier, n_orders, n_err in s.execute(q):
-                row = coverage.setdefault(d, {"day": d, "bse": 0, "nse_rss": 0, "nse_pr": 0, "order_tier": 0,
-                                              "orders": 0, "errors": 0})
-                key = "bse" if ex == "BSE" else ("nse_rss" if src in ("nse_rss", "nse_api") else "nse_pr")
-                row[key] += n
-                row["order_tier"] += int(n_order_tier or 0)
-                row["orders"] += int(n_orders or 0)
-                row["errors"] += int(n_err or 0)
-            for d, n in s.execute(select(E.ist_date, func.count()).where(E.ist_date >= lo).group_by(E.ist_date)):
-                coverage.setdefault(d, {"day": d, "bse": 0, "nse_rss": 0, "nse_pr": 0, "order_tier": 0,
-                                        "orders": 0, "errors": 0})["events"] = n
-        status = [{"tier": t, "status": st, "n": n} for t, st, n in s.execute(
-            select(A.tier, A.status, func.count()).group_by(A.tier, A.status).order_by(A.tier, A.status))]
-        decisions = {d or "none": n for d, n in s.execute(select(A.decision, func.count()).group_by(A.decision))}
-        versions = {v or "none": n for v, n in s.execute(
-            select(A.pipeline_version, func.count()).where(A.status == "processed").group_by(A.pipeline_version))}
-        n_events = s.scalar(select(func.count()).select_from(E)) or 0
-        both = s.scalar(select(func.count()).select_from(E).where(E.on_bse.is_(True), E.on_nse.is_(True))) or 0
-        xbrl = s.scalar(select(func.count()).select_from(E).where(E.has_xbrl.is_(True))) or 0
-        lags = sorted(x for (x,) in s.execute(select(E.exchange_lag_s).where(E.exchange_lag_s.is_not(None))))
-        mdays = s.execute(select(func.count(distinct(IndexDaily.day)), func.min(IndexDaily.day),
-                                 func.max(IndexDaily.day))).one()
-        docs = s.execute(select(func.count(), func.sum(case((Document.error.is_not(None), 1), else_=0)),
-                                func.sum(case((Document.ocr_pages.is_not(None), 1), else_=0)))).one()
-        reacted = s.execute(select(func.count(), func.sum(case((EventMarket.complete.is_(True), 1), else_=0)),
-                                   func.sum(case((EventMarket.mcap_inr.is_not(None), 1), else_=0)))).one()
-        from govorders.market.load import MISSING_KEY
-
-        missing = s.get(IngestState, MISSING_KEY)
-        per_exchange = [set(v) for v in (missing.value or {}).values()] if missing is not None else []
-        holidays = sorted(set.intersection(*per_exchange)) if per_exchange else []  # no market files anywhere
-        states, jobs = [], []
-        for st in s.scalars(select(IngestState).order_by(IngestState.key)):
-            if st.key.startswith("worker:"):  # the jobs card shows these
-                if isinstance(st.value, dict):
-                    jobs.append({k: st.value.get(k) for k in ("job", "ok", "started", "finished", "seconds",
-                                                              "summary", "runs", "failures", "last_ok")})
-                continue
-            states.append({"key": st.key, "updated_at": st.updated_at,
-                           "info": _state_info(st.key, st.value if isinstance(st.value, dict) else {})})
-        return {
-            "coverage": sorted(coverage.values(), key=lambda x: x["day"]),
-            "pipeline": {"status": status, "decisions": decisions, "versions": versions},
-            "review": review_stats(s),
-            "dedup": {"events": n_events, "both_exchanges": both, "with_xbrl": xbrl,
-                      "median_lag_s": lags[len(lags) // 2] if lags else None, "lag_n": len(lags),
-                      "items": s.scalar(select(func.count()).select_from(OrderItem)) or 0},
-            "documents": {"total": docs[0] or 0, "errors": int(docs[1] or 0), "with_ocr": int(docs[2] or 0)},
-            "market": {"days": mdays[0] or 0, "first_day": mdays[1], "last_day": mdays[2],
-                       "events_with_mcap": int(reacted[2] or 0), "events_with_market_row": reacted[0] or 0,
-                       "complete_reaction": int(reacted[1] or 0)},
-            "sources": states,
-            "jobs": jobs,
-            "holidays": holidays,
-            "settings": {"govt_threshold_pct": get_settings().govt_threshold_pct,
-                         "ocr": get_settings().enable_ocr, "nse_api": get_settings().enable_nse_api},
-        }
+        return data_health_dict(s, days)
 
     # -- XLSX export -------------------------------------------------------------------------------
     @r.get("/api/orders.xlsx")
     def orders_xlsx(f: OrderFilters = Depends(filters_dep), s: Session = Depends(db)) -> StreamingResponse:
-        from openpyxl import Workbook
-        from openpyxl.styles import Font
-
-        M = EventMarket
-        rows = s.execute(events_query(f).add_columns(M.car_0_5, M.ar_t0, M.mcap_inr)
-                         .outerjoin(M, M.event_id == E.id)
-                         .order_by(E.ist_date.desc(), E.id.desc()).limit(50_000)).all()
-        tagger = default_tagger()
-        wb = Workbook()
-        ws = wb.active
-        ws.title = "Orders"
-        head = ["Date (IST)", "Company", "Section", "Awarder", "Awarder (undisclosed)", "Ownership", "Subclass",
-                "Govt %", "Stage", "Counts as inflow", "Value basis", "Currency", "Amount (stated)",
-                "Value ₹ Cr (min)", "Value ₹ Cr (max)", "GST", "Sector", "Materiality % of mcap",
-                "AR T0", "CAR T0..T+5", "On BSE", "On NSE", "XBRL", "Headline", "Event key"]
-        ws.append(head)
-        for cell in ws[1]:
-            cell.font = Font(bold=True)
-        for ev, sec, car, ar0, _mcap in rows:
-            ws.append([ev.ist_date, ev.company_name, sec, ev.awarder_name, ev.awarder_descriptor, ev.ownership,
-                       ev.subclass, ev.govt_pct, ev.stage, bool(ev.counts_as_inflow), ev.value_basis, ev.currency,
-                       ev.amount, _cr(ev.value_inr_min), _cr(ev.value_inr_max), ev.gst,
-                       tagger.sector_labels.get(ev.sector or "", None), ev.materiality_pct, ar0, car,
-                       bool(ev.on_bse), bool(ev.on_nse), bool(ev.has_xbrl), ev.headline, ev.key])
-        for col, width in zip("ABCDEFGHIJKLMNOPQRSTUVWXY", (11, 34, 13, 34, 24, 13, 16, 8, 12, 9, 11, 8, 16, 12,
-                                                             12, 7, 22, 11, 8, 10, 7, 7, 7, 60, 18), strict=True):
-            ws.column_dimensions[col].width = width
-        ws.freeze_panes = "A2"
-        notes = wb.create_sheet("About")
-        notes.append(["Disclosed orders filed on BSE and NSE, deduplicated into one row per order."])
-        notes.append(["Values are as filed. Banded/range values give min and max; undisclosed values are blank."])
-        notes.append(["Filters: " + str({k: v for k, v in f.__dict__.items() if v not in (None, [], False)})])
-        buf = io.BytesIO()
-        wb.save(buf)
-        buf.seek(0)
-        return StreamingResponse(
-            iter([buf.getvalue()]),
-            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            headers={"Content-Disposition": "attachment; filename=orders.xlsx"})
+        return orders_workbook(s, f)
 
     return r
+
+
+def data_health_dict(s: Session, days: int) -> dict:
+    """The Data health page: daily coverage of the last ``days`` days, pipeline state, jobs, market data."""
+    from govorders.review.queue import review_stats
+
+    E = OrderEvent
+
+    A = Announcement
+    last = s.scalar(select(func.max(A.ist_date)))
+    coverage: dict[Any, dict] = {}
+    if last is not None:
+        lo = date.fromordinal(last.toordinal() - days + 1)
+        q = (select(A.ist_date, A.exchange, A.source, func.count(),
+                    func.sum(case((A.tier == "order", 1), else_=0)),
+                    func.sum(case((A.decision == "order", 1), else_=0)),
+                    func.sum(case((A.status == "error", 1), else_=0)))
+             .where(A.ist_date >= lo).group_by(A.ist_date, A.exchange, A.source))
+        for d, ex, src, n, n_order_tier, n_orders, n_err in s.execute(q):
+            row = coverage.setdefault(d, {"day": d, "bse": 0, "nse_rss": 0, "nse_pr": 0, "order_tier": 0,
+                                          "orders": 0, "errors": 0})
+            key = "bse" if ex == "BSE" else ("nse_rss" if src in ("nse_rss", "nse_api") else "nse_pr")
+            row[key] += n
+            row["order_tier"] += int(n_order_tier or 0)
+            row["orders"] += int(n_orders or 0)
+            row["errors"] += int(n_err or 0)
+        for d, n in s.execute(select(E.ist_date, func.count()).where(E.ist_date >= lo).group_by(E.ist_date)):
+            coverage.setdefault(d, {"day": d, "bse": 0, "nse_rss": 0, "nse_pr": 0, "order_tier": 0,
+                                    "orders": 0, "errors": 0})["events"] = n
+    status = [{"tier": t, "status": st, "n": n} for t, st, n in s.execute(
+        select(A.tier, A.status, func.count()).group_by(A.tier, A.status).order_by(A.tier, A.status))]
+    decisions = {d or "none": n for d, n in s.execute(select(A.decision, func.count()).group_by(A.decision))}
+    versions = {v or "none": n for v, n in s.execute(
+        select(A.pipeline_version, func.count()).where(A.status == "processed").group_by(A.pipeline_version))}
+    n_events = s.scalar(select(func.count()).select_from(E)) or 0
+    both = s.scalar(select(func.count()).select_from(E).where(E.on_bse.is_(True), E.on_nse.is_(True))) or 0
+    xbrl = s.scalar(select(func.count()).select_from(E).where(E.has_xbrl.is_(True))) or 0
+    lags = sorted(x for (x,) in s.execute(select(E.exchange_lag_s).where(E.exchange_lag_s.is_not(None))))
+    mdays = s.execute(select(func.count(distinct(IndexDaily.day)), func.min(IndexDaily.day),
+                             func.max(IndexDaily.day))).one()
+    docs = s.execute(select(func.count(), func.sum(case((Document.error.is_not(None), 1), else_=0)),
+                            func.sum(case((Document.ocr_pages.is_not(None), 1), else_=0)))).one()
+    reacted = s.execute(select(func.count(), func.sum(case((EventMarket.complete.is_(True), 1), else_=0)),
+                               func.sum(case((EventMarket.mcap_inr.is_not(None), 1), else_=0)))).one()
+    from govorders.market.load import MISSING_KEY
+
+    missing = s.get(IngestState, MISSING_KEY)
+    per_exchange = [set(v) for v in (missing.value or {}).values()] if missing is not None else []
+    holidays = sorted(set.intersection(*per_exchange)) if per_exchange else []  # no market files anywhere
+    states, jobs = [], []
+    for st in s.scalars(select(IngestState).order_by(IngestState.key)):
+        if st.key.startswith("worker:"):  # the jobs card shows these
+            if isinstance(st.value, dict):
+                jobs.append({k: st.value.get(k) for k in ("job", "ok", "started", "finished", "seconds",
+                                                          "summary", "runs", "failures", "last_ok")})
+            continue
+        states.append({"key": st.key, "updated_at": st.updated_at,
+                       "info": _state_info(st.key, st.value if isinstance(st.value, dict) else {})})
+    return {
+        "coverage": sorted(coverage.values(), key=lambda x: x["day"]),
+        "pipeline": {"status": status, "decisions": decisions, "versions": versions},
+        "review": review_stats(s),
+        "dedup": {"events": n_events, "both_exchanges": both, "with_xbrl": xbrl,
+                  "median_lag_s": lags[len(lags) // 2] if lags else None, "lag_n": len(lags),
+                  "items": s.scalar(select(func.count()).select_from(OrderItem)) or 0},
+        "documents": {"total": docs[0] or 0, "errors": int(docs[1] or 0), "with_ocr": int(docs[2] or 0)},
+        "market": {"days": mdays[0] or 0, "first_day": mdays[1], "last_day": mdays[2],
+                   "events_with_mcap": int(reacted[2] or 0), "events_with_market_row": reacted[0] or 0,
+                   "complete_reaction": int(reacted[1] or 0)},
+        "sources": states,
+        "jobs": jobs,
+        "holidays": holidays,
+        "settings": {"govt_threshold_pct": get_settings().govt_threshold_pct,
+                     "ocr": get_settings().enable_ocr, "nse_api": get_settings().enable_nse_api},
+    }
+
+
+
+def orders_workbook(s: Session, f: OrderFilters) -> StreamingResponse:
+    """The orders under these filters as an Excel workbook (an Orders sheet and an About sheet)."""
+    E = OrderEvent
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+
+    M = EventMarket
+    rows = s.execute(events_query(f).add_columns(M.car_0_5, M.ar_t0, M.mcap_inr)
+                     .outerjoin(M, M.event_id == E.id)
+                     .order_by(E.ist_date.desc(), E.id.desc()).limit(50_000)).all()
+    tagger = default_tagger()
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Orders"
+    head = ["Date (IST)", "Company", "Section", "Awarder", "Awarder (undisclosed)", "Ownership", "Subclass",
+            "Govt %", "Stage", "Counts as inflow", "Value basis", "Currency", "Amount (stated)",
+            "Value ₹ Cr (min)", "Value ₹ Cr (max)", "GST", "Sector", "Materiality % of mcap",
+            "AR T0", "CAR T0..T+5", "On BSE", "On NSE", "XBRL", "Headline", "Event key"]
+    ws.append(head)
+    for cell in ws[1]:
+        cell.font = Font(bold=True)
+    for ev, sec, car, ar0, _mcap in rows:
+        ws.append([ev.ist_date, ev.company_name, sec, ev.awarder_name, ev.awarder_descriptor, ev.ownership,
+                   ev.subclass, ev.govt_pct, ev.stage, bool(ev.counts_as_inflow), ev.value_basis, ev.currency,
+                   ev.amount, _cr(ev.value_inr_min), _cr(ev.value_inr_max), ev.gst,
+                   tagger.sector_labels.get(ev.sector or "", None), ev.materiality_pct, ar0, car,
+                   bool(ev.on_bse), bool(ev.on_nse), bool(ev.has_xbrl), ev.headline, ev.key])
+    for col, width in zip("ABCDEFGHIJKLMNOPQRSTUVWXY", (11, 34, 13, 34, 24, 13, 16, 8, 12, 9, 11, 8, 16, 12,
+                                                         12, 7, 22, 11, 8, 10, 7, 7, 7, 60, 18), strict=True):
+        ws.column_dimensions[col].width = width
+    ws.freeze_panes = "A2"
+    notes = wb.create_sheet("About")
+    notes.append(["Disclosed orders filed on BSE and NSE, deduplicated into one row per order."])
+    notes.append(["Values are as filed. Banded/range values give min and max; undisclosed values are blank."])
+    notes.append(["Filters: " + str({k: v for k, v in f.__dict__.items() if v not in (None, [], False)})])
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": "attachment; filename=orders.xlsx"})

@@ -193,8 +193,6 @@ def create_app(db_url: str | None = None, *, static_dir: str | Path | None = Non
         finally:
             s.close()
 
-    from govorders.api.insights import event_extras
-
     @app.get("/api/health")
     def health(s: Session = Depends(db)) -> dict:
         n_events = s.scalar(select(func.count()).select_from(OrderEvent)) or 0
@@ -295,36 +293,7 @@ def create_app(db_url: str | None = None, *, static_dir: str | Path | None = Non
                          include_fi=include_fi)
         section = s.scalar(select(f.section_col()).where(OrderEvent.id == ev.id))
         out = order_out(ev, section, f)
-        members = s.execute(
-            select(OrderEventMember, OrderItem, Announcement)
-            .join(OrderItem, OrderItem.id == OrderEventMember.item_id)
-            .join(Announcement, Announcement.id == OrderItem.announcement_id)
-            .where(OrderEventMember.event_id == ev.id)
-            .order_by(Announcement.disseminated_at)).all()
-        out["filings"] = [{
-            "role": m.role, "rule": m.rule, "why": m.features, "exchange": a.exchange, "source": a.source,
-            "exch_id": a.exch_id, "disseminated_at": a.disseminated_at, "subject": a.subject, "headline": a.headline,
-            "url": ann_url(a), "is_xbrl": it.is_xbrl, "item_index": it.item_index, "stage": it.stage,
-            "value": {"basis": it.value_basis, "currency": it.currency, "amount": it.amount,
-                      "cr": _cr(it.value_inr_sort), "level": it.value_level},
-            "awarder": it.awarder_name or it.awarder_descriptor, "needs_review": it.needs_review,
-            "review_reasons": it.review_reasons or [], "announcement_id": a.id,
-            "reviewed": ((it.evidence or {}).get("_review") or {}).get("groups") or [],
-        } for m, it, a in members]
-        primary = s.get(OrderItem, ev.primary_item_id) if ev.primary_item_id else None
-        out["evidence"] = primary.evidence if primary else None
-        out["recipient"] = primary.recipient if primary else None  # the subsidiary, JV or unit named as receiving it
-        out["awarder_match"] = primary.awarder_match if primary else None
-        prov = ev.provenance or {}
-        listing = prov.get("nse_listing")
-        if listing:
-            anns = s.scalars(select(Announcement).where(Announcement.id.in_(listing.get("announcements", [])))).all()
-            out["nse_listing"] = {"match": listing.get("match"), "rows": [
-                {"subject": a.subject, "description": a.headline, "ist_date": a.ist_date, "is_xbrl": row_is_xbrl(a),
-                 "url": ann_url(a)} for a in anns]}
-        out["possible_duplicates"] = prov.get("possible_duplicates", [])
-        out["awarder"] = _awarder_info(primary.awarder_match if primary else None)
-        out.update(event_extras(s, ev.id))
+        out.update(order_detail_extras(s, ev))
         return out
 
     from govorders.api.insights import insights_router
@@ -342,6 +311,46 @@ def create_app(db_url: str | None = None, *, static_dir: str | Path | None = Non
     if static_dir is not None and Path(static_dir).is_dir():
         _serve_spa(app, Path(static_dir))
     return app
+
+
+def order_detail_extras(s: Session, ev: OrderEvent) -> dict:
+    """What one order's page shows beyond its row, whatever the filters: its filings and why they were merged,
+    the evidence, the matched awarder with its registry facts, market context and tags.  The API and the
+    published app's data export (govorders.export.appdata) both use this."""
+    from govorders.api.insights import event_extras
+
+    out: dict[str, Any] = {}
+    members = s.execute(
+        select(OrderEventMember, OrderItem, Announcement)
+        .join(OrderItem, OrderItem.id == OrderEventMember.item_id)
+        .join(Announcement, Announcement.id == OrderItem.announcement_id)
+        .where(OrderEventMember.event_id == ev.id)
+        .order_by(Announcement.disseminated_at)).all()
+    out["filings"] = [{
+        "role": m.role, "rule": m.rule, "why": m.features, "exchange": a.exchange, "source": a.source,
+        "exch_id": a.exch_id, "disseminated_at": a.disseminated_at, "subject": a.subject, "headline": a.headline,
+        "url": ann_url(a), "is_xbrl": it.is_xbrl, "item_index": it.item_index, "stage": it.stage,
+        "value": {"basis": it.value_basis, "currency": it.currency, "amount": it.amount,
+                  "cr": _cr(it.value_inr_sort), "level": it.value_level},
+        "awarder": it.awarder_name or it.awarder_descriptor, "needs_review": it.needs_review,
+        "review_reasons": it.review_reasons or [], "announcement_id": a.id,
+        "reviewed": ((it.evidence or {}).get("_review") or {}).get("groups") or [],
+    } for m, it, a in members]
+    primary = s.get(OrderItem, ev.primary_item_id) if ev.primary_item_id else None
+    out["evidence"] = primary.evidence if primary else None
+    out["recipient"] = primary.recipient if primary else None  # the subsidiary, JV or unit named as receiving it
+    out["awarder_match"] = primary.awarder_match if primary else None
+    prov = ev.provenance or {}
+    listing = prov.get("nse_listing")
+    if listing:
+        anns = s.scalars(select(Announcement).where(Announcement.id.in_(listing.get("announcements", [])))).all()
+        out["nse_listing"] = {"match": listing.get("match"), "rows": [
+            {"subject": a.subject, "description": a.headline, "ist_date": a.ist_date, "is_xbrl": row_is_xbrl(a),
+             "url": ann_url(a)} for a in anns]}
+    out["possible_duplicates"] = prov.get("possible_duplicates", [])
+    out["awarder"] = _awarder_info(primary.awarder_match if primary else None)
+    out.update(event_extras(s, ev.id))
+    return out
 
 
 def _serve_spa(app: FastAPI, static_dir: Path) -> None:

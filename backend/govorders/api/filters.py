@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from sqlalchemy import ColumnElement, and_, case, exists, func, literal, or_, select
+from sqlalchemy.orm import aliased
 from sqlalchemy.sql import Select
 
 from govorders.db.models import EventTag, OrderEvent
@@ -159,8 +160,10 @@ class OrderFilters:
                 parts.append(E.sector.is_(None))
             conds.append(or_(*parts))
         if self.schemes:
-            conds.append(exists().where(EventTag.event_id == E.id, EventTag.kind == "scheme",
-                                        EventTag.value.in_(self.schemes)))
+            # an alias of its own: the summary's by-scheme query joins EventTag itself, and an unaliased
+            # EXISTS would correlate to that join and lose its FROM clause (a 500 before this)
+            T = aliased(EventTag)
+            conds.append(exists().where(T.event_id == E.id, T.kind == "scheme", T.value.in_(self.schemes)))
         if self.materiality_min is not None:
             conds.append(E.materiality_pct >= self.materiality_min)
         if self.materiality_max is not None:
