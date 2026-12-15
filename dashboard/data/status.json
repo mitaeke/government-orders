@@ -1,29 +1,29 @@
 {
- "updated_at": "2026-12-14T08:11:17+00:00",
+ "updated_at": "2026-12-15T15:06:50+00:00",
  "ok": true,
  "runs": [
   {
-   "job": "poll",
+   "job": "nightly",
    "ok": true,
-   "summary": "NSE: 526 in the feed, 9 documents downloaded. BSE: 104 filings today, 10 documents downloaded. 63 new filings. Read 19 filings: 3 order items. 233 order events after deduplication.",
-   "seconds": 26.2
+   "summary": "masters[fetched={'bse': 6410, 'nse_equity_l.csv': 2652, 'nse_sme_equity_l.csv': 587} loaded={'created': 0, 'updated': 9035, 'bse_rows': 5798, 'nse_rows': 3237}] 2026-12-14..2026-12-14: chunks=0 skipped=1 bse_days=0 downloads=0 failures=0 new_filings=0 extracted=0 through=2026-12-14 in 0.0 min",
+   "seconds": 7.4
   }
  ],
  "sources": {
   "nse": {
    "ok": true,
-   "detail": "NSE: 526 in the feed, 9 documents downloaded."
+   "detail": "NSE: 1,152 in the feed, 111 documents downloaded."
   },
   "bse": {
    "ok": true,
-   "detail": "BSE: 104 filings today, 10 documents downloaded."
+   "detail": "BSE: 614 filings today, 119 documents downloaded."
   }
  },
  "last_ok": {
-  "poll": "2026-12-14T08:11:16+00:00",
-  "nightly": "2026-12-14T07:19:13+00:00"
+  "poll": "2026-12-15T13:59:12+00:00",
+  "nightly": "2026-12-15T15:06:50+00:00"
  },
- "complete_through": "2026-12-13",
+ "complete_through": "2026-12-14",
  "database_from": "2026-12-03",
  "live_from": "2026-12-11",
  "archive": {
@@ -38,8 +38,8 @@
   "confirmed": 286,
   "silent_errors": 0
  },
- "orders": 259,
- "new_orders": 1,
+ "orders": 284,
+ "new_orders": 0,
  "pipeline": "m1.11",
- "run_url": "https://github.com/mitaeke/government-orders/actions/runs/49241564516"
+ "run_url": "https://github.com/mitaeke/government-orders/actions/runs/49571375905"
 }
