@@ -13,17 +13,17 @@ Each basic need has a free home on GitHub:
 
 | What it needs | Where it lives | Cost |
 |---|---|---|
-| A computer that runs on a schedule | GitHub Actions: the **Actions** tab, workflow **OrderWatch update** | Free. A private repository gets 2,000 minutes a month; this uses roughly 600 to 900 |
+| A computer that runs on a schedule | GitHub Actions: the **Actions** tab, workflow **OrderWatch update**, once a week | Free: Actions minutes cost nothing for a public repository |
 | Memory between runs (database and recent documents) | The release **Pipeline state** | Free, not counted against any quota |
 | The published orders | `dashboard/data/` in this repository. Each change is a commit, so the history of what was published is kept | Free |
-| The dashboard page | The release **Dashboard (latest)** as one file, and a web link if GitHub Pages is switched on | Free |
+| The dashboard page | **https://mitaeke.github.io/government-orders/** (GitHub Pages), and one file on the release **Dashboard (latest)** | Free |
 | Knowing when something breaks | GitHub emails you when a run fails, and the page shows when it was last updated and any failure | Free |
 
 The workflow is [.github/workflows/orderwatch.yml](../.github/workflows/orderwatch.yml). Its steps
 are:
 
 1. Bring back the previous run's state.
-2. Poll both exchanges, or run the nightly catch-up.
+2. Catch up on the days since the last run, then read today's live feeds.
 3. Publish.
 4. Save the state for the next run.
 
@@ -32,16 +32,27 @@ the Actions tab.
 
 ## When it runs (India time)
 
-| When | What |
-|---|---|
-| 09:50, 12:50, 15:50, 18:50 and 21:50, Monday to Friday | **Poll**: today's BSE filings and NSE's live feed, downloads, reading, merging |
-| 23:40 every day | **Last poll** of the day (NSE's live feed holds only the current day) |
-| 02:10 every day | **Nightly catch-up**: yesterday's BSE filings in full, NSE's history file, prices and market values |
+**Once a week, on Saturday at 08:50 IST.** The run catches up on the week:
 
-- GitHub may start a scheduled run a few minutes late. At busy times it can skip one; the next run
-  catches up.
-- A poll takes about 2 to 4 minutes on GitHub, setup included, and a nightly catch-up about 5 to 10. A
-  run that brings back the saved state reads only what is new.
+- every BSE filing of each day since the last run;
+- NSE's daily files, plus NSE's live feed for the day of the run;
+- prices and market values.
+
+It then reads, merges and publishes the orders. Monday to Friday are complete in it, and the weekend
+so far.
+
+- **Sunday at 08:50 IST** is a fallback. GitHub sometimes starts a scheduled run late or skips it; if
+  Saturday's update did not happen, Sunday's does it. Otherwise the Sunday run stops at once.
+- A weekly run takes about 20 to 40 minutes: a week of BSE documents at one request a second, then
+  reading them.
+- **What weekly runs miss.** NSE's live feed holds only the current day, and that feed is where
+  NSE's documents come from. So the orders of companies listed only on NSE are seen through NSE's
+  daily file alone, which carries no documents, and mostly cannot be read.
+  - In the orders published up to 16 Dec 2026, these were 24 of 295 orders (8%), 9 of 153
+    government orders, and 2% of the stated value.
+  - Companies listed on BSE, alone or on both exchanges, are fully covered.
+  - A daily one-minute capture of NSE's feed would bring them back. Add a daily `cron` line to the
+    workflow to have that.
 - The first run fetched 11 days (3 to 13 Dec 2026) at one request a second. It took 34 minutes on
   14 Dec 2026: 1,031 documents, none failed.
 
@@ -67,8 +78,9 @@ the data was last updated, whether BSE and NSE were reached, and what went wrong
 phone or computer, without internet, because the app and the orders are inside the file. It is
 replaced after every run; the line at the top says when the data is from.
 
-**A web link to share** needs GitHub Pages. GitHub serves Pages free only for public
-repositories. If you are happy for the repository to be public:
+**The web link: https://mitaeke.github.io/government-orders/**. It is live, it updates after every
+run, and anyone with the link can open it. It needs the repository to be public, because GitHub serves
+Pages free only for public repositories. To set it up again elsewhere:
 
 1. Make the repository public: **Settings → General → Danger Zone → Change visibility → Public**.
    - Everything in it becomes visible: the code, the published orders and the run history.
@@ -77,16 +89,15 @@ repositories. If you are happy for the repository to be public:
 2. Switch Pages on: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
 3. Run it once: **Actions → OrderWatch update → Run workflow**.
 
-The page will be at `https://<your-github-name>.github.io/government-orders/`. That is
-https://mitaeke.github.io/government-orders/ for this repository. It updates after every run.
+The page is at `https://<your-github-name>.github.io/<repository>/`.
 
 If you would rather keep the repository private, the one file above is the way to share the
 dashboard. Send the file itself to the people you want to share it with.
 
 ## Everyday use
 
-- **Run it now:** Actions → OrderWatch update → Run workflow. Choose `poll` (the usual run) or
-  `nightly` (the catch-up).
+- **Run it now:** Actions → OrderWatch update → Run workflow, and leave it on `poll`. It catches
+  up on the days since the last run, then reads today's feeds.
 - **See what a run did:** open the run in the Actions tab. Its summary lists what it fetched, how many
   orders the dashboard has, and how many are new.
 - **What was published, and when:** the history of `dashboard/data/orders.json` (**History** button

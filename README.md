@@ -97,13 +97,14 @@ in `frontend/`; it proxies `/api` to port 8000. To keep the data current, leave
 GitHub can run the whole update on its own servers on a schedule: no laptop, no server, nothing to
 pay, and it keeps working without Claude. See **[docs/GITHUB.md](docs/GITHUB.md)**.
 
-- The workflow (`.github/workflows/orderwatch.yml`) polls both exchanges five times each weekday and
-  once late every evening, and runs the catch-up nightly.
+- The workflow (`.github/workflows/orderwatch.yml`) runs once a week, on Saturday morning, with a Sunday
+  fallback. It catches up on the week's filings, then publishes.
+- The dashboard is at **https://mitaeke.github.io/government-orders/**.
 - The dashboard it publishes is **the same app** as the full one below, with every page and filter.
   It answers its own questions in the browser from the exported data, and a test checks it gives
   the same answers as the full app.
-- It is a single file on the **Dashboard (latest)** release, and a web page on GitHub Pages if the
-  repository is public. The published orders are committed to `dashboard/data/`.
+- It is also a single file on the **Dashboard (latest)** release. The published orders are committed to
+  `dashboard/data/`.
 - The database stays on a release between runs. A run that fails says so on the page, and GitHub
   emails you.
 - The review queue is read-only there. To accept or fix held orders, run the full app below.

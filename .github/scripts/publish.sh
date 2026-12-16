@@ -3,8 +3,8 @@
 # published, with its history) and put the one-file page on the "dashboard-latest" release, where anyone
 # who can see the repository can download it.  Used by .github/workflows/orderwatch.yml.
 #
-# The data is committed when the published orders changed, and once a day by the nightly run otherwise
-# (the status alone changes every run; committing that each time would only fill the history).
+# The data is committed when the published orders changed, by the nightly run, and by every run when
+# ALWAYS_COMMIT=1 (a weekly schedule: each run's status is worth keeping).
 #
 # Needs: GH_TOKEN, GITHUB_REPOSITORY, GITHUB_REF_NAME, JOB (poll|nightly); run from the repository's root.
 set -euo pipefail
@@ -19,7 +19,8 @@ print(f\"{s['orders']:,} orders ({s['new_orders']:,} new), complete through {s.g
 
 git config user.name "github-actions[bot]"
 git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-if [ -n "$(git status --porcelain -- "$DATA/orders.json")" ] || [ "${JOB:-poll}" = nightly ]; then
+if [ -n "$(git status --porcelain -- "$DATA/orders.json")" ] || [ "${JOB:-poll}" = nightly ] \
+    || [ "${ALWAYS_COMMIT:-0}" = 1 ]; then
   git add -- "$DATA"
   if git diff --cached --quiet; then
     echo "nothing to commit"

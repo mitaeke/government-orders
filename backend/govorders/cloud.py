@@ -406,6 +406,9 @@ class CloudRun:
             "new_orders": sum(1 for r in rows if r["key"] not in prev_keys),
             "pipeline": PIPELINE_VERSION,
             "run_url": run_url(),
+            # how often the schedule runs (the page warns when an update is overdue, not merely old)
+            "every_hours": int(os.environ["GOVORDERS_UPDATE_EVERY_HOURS"])
+            if os.environ.get("GOVORDERS_UPDATE_EVERY_HOURS", "").isdigit() else None,
         }
         try:
             store = self.app_store(rows, live_from)

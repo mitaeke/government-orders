@@ -1,19 +1,16 @@
 # OrderWatch India, run by GitHub on its own servers: no laptop, no server, nothing to pay (docs/GITHUB.md).
 #
-# Each run brings back the previous run's database, polls BSE and NSE (or runs the nightly catch-up), and
-# publishes the orders: dashboard/data in this repository, the one-file page on the "dashboard-latest"
-# release, and the web page on GitHub Pages when Pages is switched on. A run that fails still publishes what
-# it has, marks the page with the failure, and shows as failed here (GitHub then emails the owner).
-#
-# Times are UTC (India is UTC+5:30). On a private repository GitHub's free plan includes 2,000 minutes a
-# month; this schedule uses roughly 600 to 900 of them.
+# Once a week it brings back the previous run's database, catches up on the days since (every BSE filing,
+# NSE's daily files, prices), reads today's live feeds, and publishes: dashboard/data in this repository,
+# the one-file page on the "dashboard-latest" release, and the web page on GitHub Pages. A run that fails
+# still publishes what it has, marks the page with the failure, and shows as failed here (GitHub then emails
+# the owner). Times are UTC (India is UTC+5:30). Actions minutes are free for public repositories.
 name: OrderWatch update
 
 on:
   schedule:
-    - cron: "40 20 * * *"             # 02:10 IST every day: nightly catch-up (yesterday in full, NSE history, prices)
-    - cron: "20 4,7,10,13,16 * * 1-5" # 09:50, 12:50, 15:50, 18:50, 21:50 IST on weekdays: polls
-    - cron: "10 18 * * *"             # 23:40 IST every day: last poll (NSE's live feed holds only the current day)
+    - cron: "20 3 * * 6"   # Saturday 08:50 IST: the weekly update (Monday to Friday whole, and the weekend so far)
+    - cron: "20 3 * * 0"   # Sunday 08:50 IST: only if Saturday's did not happen (GitHub sometimes skips a run)
   workflow_dispatch:
     inputs:
       job:
@@ -30,7 +27,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  due:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.due.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Is an update due?
+        id: due
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          run=true
+          if [ "$SCHEDULE" = "20 3 * * 0" ]; then  # the Sunday fallback
+            age=$(python3 -c "import json, datetime as d; s = json.load(open('dashboard/data/status.json')); print(int((d.datetime.now(d.UTC) - d.datetime.fromisoformat(s['updated_at'])).total_seconds() // 3600))" || echo 999)
+            if [ "$age" -lt 36 ]; then run=false; echo "Saturday's update ran ${age} hours ago: nothing to do."; fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   update:
+    needs: due
+    if: needs.due.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 240
     permissions:
@@ -43,15 +61,15 @@ jobs:
       GOVORDERS_VAR_DIR: ${{ github.workspace }}/state/var
       GOVORDERS_CORPUS_DIR: ${{ github.workspace }}/state/corpus
       EVENT: ${{ github.event_name }}
-      SCHEDULE: ${{ github.event.schedule }}
       INPUT_JOB: ${{ inputs.job }}
+      GOVORDERS_UPDATE_EVERY_HOURS: "168"  # weekly: the page warns only when an update is overdue
+      ALWAYS_COMMIT: "1"                   # one run a week: keep each run's status in the repository
     steps:
       - uses: actions/checkout@v4
 
       - name: Choose the job
         run: |
-          job=poll
-          if [ "$EVENT" = schedule ] && [ "$SCHEDULE" = "40 20 * * *" ]; then job=nightly; fi
+          job=poll  # a poll runs the catch-up first when it is due, which it always is after a week
           if [ "$EVENT" = workflow_dispatch ] && [ -n "$INPUT_JOB" ]; then job="$INPUT_JOB"; fi
           echo "JOB=$job" >> "$GITHUB_ENV"
           echo "job: $job"

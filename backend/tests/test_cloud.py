@@ -325,6 +325,15 @@ def test_only_a_filing_read_successfully_counts_as_judged(cloud):
     assert run.read_filings({fid}) == set()
 
 
+def test_the_status_says_how_often_the_schedule_runs(cloud, monkeypatch):
+    make, data, _ = cloud
+    run, _ = make(due=False, ok=True, through="2026-12-02")
+    assert run.run("poll")["every_hours"] is None
+    monkeypatch.setenv("GOVORDERS_UPDATE_EVERY_HOURS", "168")  # weekly: the page warns only when overdue
+    assert run.run("poll")["every_hours"] == 168
+    assert json.loads((data / "status.json").read_text())["every_hours"] == 168
+
+
 def test_a_failed_poll_still_publishes_and_says_so(cloud):
     make, data, _ = cloud
     run, fw = make(due=False, ok=False, through="2026-12-02")

@@ -11,9 +11,12 @@ interface Status {
   sources?: Record<string, { ok: boolean; detail: string }> | null;
   gaps?: { from: string; to: string }[];
   run_url?: string | null;
+  /** how often the schedule runs (168 for weekly) */
+  every_hours?: number | null;
 }
 
-const STALE_HOURS = 30;
+/** An update is overdue two days after the next one was due (GitHub can start a run late or skip one). */
+const staleAfter = (st: Status) => (st.every_hours ?? 24) + 48;
 const ist = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
 const day = new Intl.DateTimeFormat("en-IN", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });
 const fmtDay = (iso: string) => day.format(new Date(`${iso}T00:00:00Z`));
@@ -47,7 +50,7 @@ export function PublishedStatus() {
           </span>
         ))}
       </p>
-      {!EMBEDDED && hours > STALE_HOURS && (
+      {!EMBEDDED && hours > staleAfter(st) && (
         <Alert kind="warning">
           Not updated for {hours >= 48 ? `${Math.floor(hours / 24)} days` : `${Math.floor(hours)} hours`}: the scheduled update may have stopped.
           {runs && <> <a className="underline" href={runs} target="_blank" rel="noopener noreferrer">See the update runs</a></>}
