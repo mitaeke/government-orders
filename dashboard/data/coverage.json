@@ -1,10 +1,10 @@
 {"rows": [
-{"metric": "filings_captured", "label": "Filings captured from BSE and NSE", "value": 16715},
-{"metric": "filings_read", "label": "Filings read (subject could hold an order)", "value": 2486},
-{"metric": "order_items", "label": "Orders found in them", "value": 369},
-{"metric": "held_items", "label": "Held for a reviewer (value or buyer not confirmed)", "value": 227},
-{"metric": "accepted_items", "label": "Accepted and published", "value": 142},
-{"metric": "events", "label": "Orders after merging copies (all)", "value": 314},
-{"metric": "merged_events", "label": "Orders filed more than once and merged", "value": 43},
-{"metric": "published_orders", "label": "Orders on this page", "value": 48}
+{"metric": "filings_captured", "label": "Filings captured from BSE and NSE", "value": 17630},
+{"metric": "filings_read", "label": "Filings read (subject could hold an order)", "value": 2577},
+{"metric": "order_items", "label": "Orders found in them", "value": 398},
+{"metric": "held_items", "label": "Held for a reviewer (value or buyer not confirmed)", "value": 237},
+{"metric": "accepted_items", "label": "Accepted and published", "value": 161},
+{"metric": "events", "label": "Orders after merging copies (all)", "value": 333},
+{"metric": "merged_events", "label": "Orders filed more than once and merged", "value": 48},
+{"metric": "published_orders", "label": "Orders on this page", "value": 59}
 ]}
