@@ -5,7 +5,7 @@ import { Pill } from "../components/ui";
 import { api, type Meta, type SchemeRow } from "../lib/api";
 import { apiQuery, type Filters } from "../lib/filters";
 import { awarderText, count, cr, day, plural, valueText, withRupee } from "../lib/format";
-import { historyNote } from "../static/client";
+import { historyNote, STATIC } from "../static/client";
 
 /** How far back the historical orders go, and how they are read (BSE's archive, a little more each day). */
 export function HistoryCoverage({ meta }: { meta?: Meta }) {
@@ -22,6 +22,12 @@ export function HistoryCoverage({ meta }: { meta?: Meta }) {
             ? " (complete, back to the floor of the walk)."
             : `: a scheduled run reads about four more hours of it each day, newest days first, back to ${day(h.floor)}.`}{" "}
           Orders filed only on NSE are not in history (NSE does not keep past documents), and general updates are not read.
+        </p>
+      ) : STATIC ? (
+        <p>
+          <span className="font-semibold text-ink">BSE's archive has not been read yet.</span> A scheduled run reads about four hours of it each day
+          (16:10 India time), newest days first, back to April 2015. Until it reaches days before the fresh window, only orders from the live
+          tracking that are older than the fresh window show here.
         </p>
       ) : (
         <p>
