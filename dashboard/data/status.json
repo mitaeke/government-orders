@@ -1,26 +1,26 @@
 {
- "updated_at": "2026-12-16T10:53:03+00:00",
+ "updated_at": "2026-12-17T05:45:39+00:00",
  "ok": true,
  "runs": [
   {
    "job": "poll",
    "ok": true,
-   "summary": "NSE: 859 in the feed, 26 documents downloaded. BSE: 374 filings today, 26 documents downloaded. 274 new filings. Read 52 filings: 9 order items. 339 order events after deduplication.",
-   "seconds": 75.7
+   "summary": "NSE: 421 in the feed, 16 documents downloaded. BSE: 74 filings today, 14 documents downloaded. 495 new filings. Read 173 filings: 41 order items. 341 order events after deduplication.",
+   "seconds": 80.5
   }
  ],
  "sources": {
   "nse": {
    "ok": true,
-   "detail": "NSE: 859 in the feed, 26 documents downloaded."
+   "detail": "NSE: 421 in the feed, 16 documents downloaded."
   },
   "bse": {
    "ok": true,
-   "detail": "BSE: 374 filings today, 26 documents downloaded."
+   "detail": "BSE: 74 filings today, 14 documents downloaded."
   }
  },
  "last_ok": {
-  "poll": "2026-12-16T10:53:02+00:00",
+  "poll": "2026-12-17T05:45:38+00:00",
   "nightly": "2026-12-16T09:21:55+00:00"
  },
  "complete_through": "2026-12-15",
@@ -38,13 +38,14 @@
   "confirmed": 286,
   "silent_errors": 0
  },
- "orders": 295,
+ "orders": 296,
  "new_orders": 1,
- "pipeline": "m1.11",
- "run_url": "https://github.com/mitaeke/government-orders/actions/runs/49779296521",
+ "pipeline": "m1.12",
+ "run_url": "https://github.com/mitaeke/government-orders/actions/runs/49985949486",
  "every_hours": 168,
+ "history": null,
  "app": {
-  "events": 792,
+  "events": 794,
   "missing_records": 0
  }
 }
