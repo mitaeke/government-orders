@@ -59,8 +59,9 @@ def test_fy():
 
 def test_stage_builds_events_links_nse_history_and_keeps_keys(tmp_path):
     s = _db(tmp_path)
-    co = Company(name="Oswal Pumps Limited", mcap_cr=7000.0)
-    other = Company(name="Texmaco Rail & Engineering Limited", mcap_cr=6000.0)
+    # the scrip master's market cap, as on the day the masters were fetched (an undated one is not used)
+    co = Company(name="Oswal Pumps Limited", mcap_cr=7000.0, mcap_as_of=date(2026, 12, 10))
+    other = Company(name="Texmaco Rail & Engineering Limited", mcap_cr=6000.0, mcap_as_of=date(2026, 12, 10))
     s.add_all([co, other])
     s.flush()
     doc = Document(sha256="a" * 64, ext="pdf", size=1, path="x.pdf", text_hash="h1", body_text="w " * 50)

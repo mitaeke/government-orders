@@ -1,18 +1,36 @@
 import { useEffect, useState } from "react";
 import type { Meta, Summary } from "../lib/api";
 import { STAGES, subclassLabel, tagLabel } from "../lib/format";
-import { DEFAULTS, presetRange, type DatePreset, type Filters } from "../lib/filters";
+import { DEFAULTS, periodRange, type DatePreset, type Filters, type Period } from "../lib/filters";
 import { SizeFilter } from "./SizeFilter";
 import { Segmented, Toggle } from "./ui";
 
-const PRESETS: { id: DatePreset; label: string; title?: string }[] = [
+// inside the fresh window (90 days up to the newest order): "All" is the whole window
+const FRESH_PRESETS: { id: DatePreset; label: string; title?: string }[] = [
   { id: "7d", label: "7D" },
   { id: "30d", label: "30D" },
-  { id: "90d", label: "90D" },
-  { id: "fytd", label: "FYTD", title: "Financial year to date (from 1 April)" },
-  { id: "all", label: "All" },
+  { id: "all", label: "All 90 days", title: "The whole fresh window" },
   { id: "custom", label: "Custom" },
 ];
+// historical orders: relative dates mean nothing; a financial year or your own dates narrow them
+const HISTORY_PRESETS: { id: DatePreset; label: string }[] = [
+  { id: "all", label: "All years" },
+  { id: "custom", label: "Custom dates" },
+];
+const PERIOD_OPTIONS: { id: Period; label: string; title: string }[] = [
+  { id: "fresh", label: "Fresh · 90 days", title: "Orders of the 90 days up to the newest one" },
+  { id: "history", label: "Historical", title: "Orders before the fresh window, back to the oldest day read" },
+  { id: "all", label: "All time", title: "Fresh and historical orders together" },
+];
+const REVIEW_OPTIONS = [
+  { id: "accepted", label: "Verified" },
+  { id: "text", label: "Verified + read from text" },
+  { id: "all", label: "All, with held for review" },
+  { id: "review", label: "Held for review only" },
+];
+
+/** Which date controls the bar shows: the fresh tab's window, the historical tab's years, or a period choice. */
+export type PeriodMode = "fresh" | "history" | "choose";
 
 function Select(props: { label: string; value: string; onChange: (v: string) => void; options: { id: string; label: string }[]; title?: string }) {
   return (
@@ -29,9 +47,27 @@ function Select(props: { label: string; value: string; onChange: (v: string) => 
   );
 }
 
+/** The last day of a financial year ("FY27" ends on 31 March 2027). */
+function fyEnd(fy: string): string {
+  const n = Number(fy.replace(/\D/g, ""));
+  return Number.isFinite(n) ? `20${String(n).padStart(2, "0")}-03-31` : "9999-12-31";
+}
+
 /** One filter block above everything it scopes: every chart, tile and the table re-render
  * against the same slice. */
-export function FilterBar({ filters, update, meta, summary }: { filters: Filters; update: (p: Partial<Filters>) => void; meta?: Meta; summary?: Summary }) {
+export function FilterBar({
+  filters,
+  update,
+  meta,
+  summary,
+  mode = "choose",
+}: {
+  filters: Filters;
+  update: (p: Partial<Filters>) => void;
+  meta?: Meta;
+  summary?: Summary;
+  mode?: PeriodMode;
+}) {
   const [q, setQ] = useState(filters.q);
   useEffect(() => setQ(filters.q), [filters.q]);
   useEffect(() => {
@@ -43,7 +79,13 @@ export function FilterBar({ filters, update, meta, summary }: { filters: Filters
   }, [q]);
 
   const stageValue = filters.stages.length === 1 ? filters.stages[0] : filters.inflow_only ? "__inflow" : "__all";
-  const range = filters.preset === "custom" ? { from: filters.date_from, to: filters.date_to } : presetRange(filters.preset);
+  const period: Period = mode === "fresh" ? "fresh" : mode === "history" ? "history" : filters.period;
+  const freshFrom = meta?.fresh?.from ?? null;
+  const range = periodRange(filters, period, freshFrom);
+  const presets = period === "fresh" ? FRESH_PRESETS : HISTORY_PRESETS;
+  const presetValue = presets.some((x) => x.id === filters.preset) ? filters.preset : "all";
+  const reviewKey = mode === "history" ? "hreview" : "review";
+  const fys = (meta?.fys ?? []).filter((fy) => period !== "fresh" || !freshFrom || fyEnd(fy) >= freshFrom);
 
   const facets: { key: string; label: string; clear: Partial<Filters> }[] = [];
   if (filters.company_id !== null) facets.push({ key: "co", label: `Company: ${filters.company_name ?? filters.company_id}`, clear: { company_id: null, company_name: null } });
@@ -77,6 +119,8 @@ export function FilterBar({ filters, update, meta, summary }: { filters: Filters
     filters.exchange !== null ||
     filters.q !== "" ||
     filters.review !== DEFAULTS.review ||
+    filters.hreview !== DEFAULTS.hreview ||
+    filters.fy !== null ||
     filters.sectors.length > 0 ||
     filters.schemes.length > 0 ||
     filters.materiality_min !== null ||
@@ -89,12 +133,24 @@ export function FilterBar({ filters, update, meta, summary }: { filters: Filters
   return (
     <div className="space-y-3 rounded-xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        {mode === "choose" && (
+          <Segmented label="Period" value={filters.period} options={PERIOD_OPTIONS} onChange={(p) => update({ period: p as Period, preset: "all", date_from: null, date_to: null })} />
+        )}
         <Segmented
           label="Date range"
-          value={filters.preset}
-          options={PRESETS}
+          value={presetValue}
+          options={presets}
           onChange={(p) => update(p === "custom" ? { preset: p, date_from: range.from, date_to: range.to } : { preset: p, date_from: null, date_to: null })}
         />
+        {period !== "fresh" && fys.length > 0 && (
+          <Select
+            label="Financial year"
+            value={filters.fy ?? ""}
+            title="April to March: FY27 is April 2026 to March 2027"
+            onChange={(v) => update({ fy: v || null })}
+            options={[{ id: "", label: "Any" }, ...[...fys].reverse().map((fy) => ({ id: fy, label: fy }))]}
+          />
+        )}
         {filters.preset === "custom" && (
           <span className="inline-flex items-center gap-1 text-xs text-ink-2">
             <input
@@ -142,14 +198,10 @@ export function FilterBar({ filters, update, meta, summary }: { filters: Filters
         />
         <Select
           label="Status"
-          value={filters.review}
-          title="Accepted orders passed every evidence check. Orders needing review are shown only when asked for and are marked."
-          onChange={(v) => update({ review: v as Filters["review"] })}
-          options={[
-            { id: "accepted", label: "Accepted" },
-            { id: "all", label: "Accepted + needs review" },
-            { id: "review", label: "Needs review only" },
-          ]}
+          value={filters[reviewKey]}
+          title="Verified orders passed every evidence check. Orders read from text (value or buyer only from the filing's sentences) and orders held for review are shown only when asked for, and are marked."
+          onChange={(v) => update({ [reviewKey]: v as Filters["review"] })}
+          options={REVIEW_OPTIONS}
         />
         <label className="ml-auto inline-flex min-w-[200px] flex-1 items-center sm:flex-none">
           <span className="sr-only">Search company, awarder or headline</span>

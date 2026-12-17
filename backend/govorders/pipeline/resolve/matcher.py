@@ -238,6 +238,12 @@ class Matcher:
             key = self._acronym(raw)
             if key:
                 return Hit(key, "acronym", raw)
+        else:  # an acronym and a legal suffix: "ONGC Ltd", "GAIL (India) Ltd", "BHEL Limited"
+            words = raw.split()
+            if len(words) > 1 and _only_legal_after(words[1:]):
+                key = self._acronym(words[0])
+                if key:
+                    return Hit(key, "acronym", words[0].strip(_EDGE_PUNCT))
         return None
 
     def segments(self, text: str) -> list[tuple[str, bool]]:

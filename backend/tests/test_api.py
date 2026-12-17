@@ -205,3 +205,31 @@ def test_a_fresh_window_replaces_its_days_in_the_previous_dashboard_snapshot():
     fresh = [{"key": "c", "date": "2026-12-12", "value_cr": 3.5}, {"key": "d", "date": "2026-12-13", "value_cr": 4.0}]
     rows = merge_rows(prev, fresh, date(2026, 12, 11))
     assert [(r["key"], r["value_cr"]) for r in rows] == [("d", 4.0), ("c", 3.5), ("a", 1.0)]  # b re-read: gone
+
+
+def test_the_fresh_window_and_history_in_meta(client):
+    m = client.get("/api/meta").json()
+    # the 90 days up to the newest order's day (1 Dec 2026 here), whatever today is
+    assert m["fresh"] == {"days": 90, "from": "2026-09-03", "through": "2026-12-01"}
+    assert m["history"] is None  # this database has no history walk
+    assert {"id": "semicon_india", "label": "India Semiconductor Mission", "launched": 2021} in m["schemes"]
+
+
+def test_schemes_since_inception_list_every_scheme_with_its_latest_order(client):
+    r = client.get("/api/schemes").json()
+    assert r["fresh"]["from"] == "2026-09-03"
+    by = {x["scheme"]: x for x in r["items"]}
+    assert set(by) >= {"kavach", "jjm", "semicon_india", "pli"}  # every scheme, also the empty ones
+    assert all(x["events"] == 0 and x["last"] is None for x in r["items"])  # nothing here names a scheme
+    assert [x["label"] for x in r["items"]] == sorted(x["label"] for x in r["items"])  # empty ones: by name
+
+
+def test_read_from_text_is_its_own_status(client):
+    ok = client.get("/api/orders?limit=500").json()["total"]
+    everything = client.get("/api/orders?limit=500&review=all").json()["total"]
+    text = client.get("/api/orders?limit=500&review=text").json()
+    # the two held orders here have no awarder or are plainly held: not shown as read from text
+    assert text["total"] == ok < everything
+    assert all(not o["needs_review"] or o["text_only"] for o in text["items"])
+    s = client.get("/api/stats/summary?review=text").json()
+    assert s["kpi"]["review_events"] == everything - ok  # held for something else: both still held

@@ -3,19 +3,21 @@ import { useCallback, useEffect, useState } from "react";
 import { STATIC } from "../static/client";
 import { DEFAULTS } from "./filters";
 
-export type Page = "dashboard" | "companies" | "awarders" | "reaction" | "review" | "health";
+export type Page = "dashboard" | "history" | "companies" | "awarders" | "reaction" | "review" | "health" | "guide";
 
 export const PAGES: { id: Page; path: string; label: string }[] = [
-  { id: "dashboard", path: "/", label: "Dashboard" },
+  { id: "dashboard", path: "/", label: "Fresh orders" },
+  { id: "history", path: "/history", label: "Historical orders" },
   { id: "companies", path: "/companies", label: "Companies" },
   { id: "awarders", path: "/awarders", label: "Awarders" },
   { id: "reaction", path: "/reaction", label: "Materiality & reaction" },
   { id: "review", path: "/review", label: "Review queue" },
   { id: "health", path: "/health", label: "Data health" },
+  { id: "guide", path: "/guide", label: "Guide" },
 ];
 
 /** Pages scoped by the same order filters (dates, size, section…). */
-const SHARED: Page[] = ["dashboard", "companies", "awarders", "reaction"];
+const SHARED: Page[] = ["dashboard", "history", "companies", "awarders", "reaction"];
 
 const NAV_EVENT = "ow:navigate";
 const LAST_SEARCH = "ow-last-search:";

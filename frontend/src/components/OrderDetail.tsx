@@ -134,8 +134,11 @@ export function MarketReaction({ m, materiality }: { m: Market; materiality: num
         {m.mcap_cr !== null && (
           <>
             {" "}
-            Market cap ₹{cr(m.mcap_cr)} Cr at the close of {day(m.ref_day)} ({MCAP_SOURCES[m.mcap_source ?? ""] ?? m.mcap_source})
+            Market cap ₹{cr(m.mcap_cr)} Cr{m.mcap_as_of ? ` as on ${day(m.mcap_as_of)}` : ""} ({MCAP_SOURCES[m.mcap_source ?? ""] ?? m.mcap_source})
             {materiality !== null ? `, so the order is ${pct(materiality)} of it.` : "."}
+            {m.mcap_as_of && m.ref_day && m.mcap_as_of > m.ref_day
+              ? ` That figure is from after the news: none from before it (the close of ${day(m.ref_day)}) was loaded.`
+              : ""}
           </>
         )}
       </p>
@@ -283,7 +286,9 @@ export function OrderDetailBody({ o, reasons }: { o: OrderDetail; reasons?: (r: 
               <svg aria-hidden width="12" height="12" viewBox="0 0 10 10">
                 <path d="M5 1 9.5 9h-9z" fill="var(--status-warning)" />
               </svg>
-              Needs review: not counted in accepted totals
+              {o.text_only
+                ? "Read from text, not verified: its value or buyer comes only from the filing's sentences"
+                : "Needs review: not counted in accepted totals"}
             </div>
             <ul className="list-disc pl-5 text-ink-2">
               {o.review_reasons.map((r) => (

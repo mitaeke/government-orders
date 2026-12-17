@@ -321,6 +321,8 @@ class OrderEvent(ValueColumns, ClassColumns, TimestampMixin, Base):
     dedup_rule: Mapped[str | None] = mapped_column(String(60))
     materiality_pct: Mapped[float | None] = mapped_column(Float)  # value / market cap
     sector: Mapped[str | None] = mapped_column(String(60))
+    # held only because its value or awarder was read from the filing's prose (govorders.review.queue.text_only)
+    text_only: Mapped[bool | None] = mapped_column(Boolean)
     # where the shown fields came from, NSE history listings, possible-duplicate flags
     provenance: Mapped[dict | None] = mapped_column(JsonValue)
 
@@ -502,6 +504,7 @@ class EventMarket(Base):
     ref_day: Mapped[date | None] = mapped_column(Date)  # last close before the news could be priced
     mcap_inr: Mapped[int | None] = mapped_column(BigInteger)
     mcap_source: Mapped[str | None] = mapped_column(String(24))  # nse_mcap | bse_derived | scrip_master
+    mcap_day: Mapped[date | None] = mapped_column(Date)  # the day that market cap is as of
     t0: Mapped[date | None] = mapped_column(Date)  # first trading session after the news
     ret_t0: Mapped[float | None] = mapped_column(Float)
     ar_t0: Mapped[float | None] = mapped_column(Float)  # abnormal return vs the benchmark (fraction)

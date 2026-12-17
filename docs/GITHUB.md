@@ -1,8 +1,9 @@
 # OrderWatch on GitHub: runs by itself, free, no computer needed
 
-GitHub runs the update on its own servers several times a day. Nothing runs on your laptop, it does
-not need Claude, and it costs nothing. Every run fetches the new filings from BSE and NSE, reads them,
-merges the copies of each order, and publishes the dashboard.
+GitHub runs the update on its own servers: once a week for new orders, and once a day for history until
+BSE's archive has been read back to 2015. Nothing runs on your laptop, it does not need Claude, and it costs
+nothing. Every run fetches filings from BSE and NSE, reads them, merges the copies of each order, and
+publishes the dashboard. What each tab shows and how each figure is worked out: [docs/GUIDE.md](GUIDE.md).
 
 GitHub's servers can reach both exchanges. This was tested on 14 Dec 2026, when BSE refused a home
 laptop: [.github/actions-check/doctor.txt](../.github/actions-check/doctor.txt).
@@ -13,7 +14,7 @@ Each basic need has a free home on GitHub:
 
 | What it needs | Where it lives | Cost |
 |---|---|---|
-| A computer that runs on a schedule | GitHub Actions: the **Actions** tab, workflow **OrderWatch update**, once a week | Free: Actions minutes cost nothing for a public repository |
+| A computer that runs on a schedule | GitHub Actions: the **Actions** tab, workflow **OrderWatch update**, once a week, and daily for history until it is complete | Free: Actions minutes cost nothing for a public repository |
 | Memory between runs (database and recent documents) | The release **Pipeline state** | Free, not counted against any quota |
 | The published orders | `dashboard/data/` in this repository. Each change is a commit, so the history of what was published is kept | Free |
 | The dashboard page | **https://mitaeke.github.io/government-orders/** (GitHub Pages), and one file on the release **Dashboard (latest)** | Free |
@@ -56,16 +57,38 @@ so far.
 - The first run fetched 11 days (3 to 13 Dec 2026) at one request a second. It took 34 minutes on
   14 Dec 2026: 1,031 documents, none failed.
 
+**Every day at 16:10 IST, until it is done: the history walk.** It reads BSE's archive for the **Historical
+orders** tab, newest days first, from the day before the first published day (7 Nov 2026) back to
+**1 April 2015**:
+
+- each run reads for about four hours (about 600–800 days of the archive), then publishes, so the most recent
+  history fills first and the whole walk takes about 8–10 daily runs (a results-season week of 2026 takes
+  about 7 minutes, an older week about 2);
+- it lists every BSE announcement of each day and reads the filings whose subject or headline names an order
+  (about 2–10 a day), and loads NSE's daily price files around them for the price reaction;
+- when the walk reaches 2015 it says so in `dashboard/data/status.json` (`"history": {"complete": true}`) and
+  the daily schedule does nothing from then on (a run that finds nothing to do stops in seconds);
+- it never runs at the weekly update's time, and the two never run together (one waits for the other). The
+  Sunday fallback looks at when the last *weekly* update succeeded, so a history run does not stand in for it;
+- to run it by hand: **Actions** → **OrderWatch update** → **Run workflow** → job `history`.
+
+History is BSE only (NSE keeps the text of past announcements but not their documents) and reads order
+filings, not every general update. Before 2023 most filings describe an order in a sentence instead of the
+standard form; those orders are shown as **read from text**, never as verified. See docs/GUIDE.md.
+
 ## See the dashboard
 
 The published dashboard is **the same app** as the one you run on your own machine, with the same
 pages and filters:
 
-- **Dashboard**: dates, stage, exchange, status, search, sector, scheme, materiality, order size
-  with the slider, the government-holding threshold and the LIC and sub-contract switches, the
-  section tabs, charts and the orders table with each order's evidence and filing links.
-- **Companies**, **Awarders**, **Materiality & reaction**, the **Review queue** (read-only) and
-  **Data health**.
+- **Fresh orders**: the 90 days up to the newest order, with dates, stage, exchange, status, search,
+  sector, scheme, materiality, order size with the slider, the government-holding threshold and the LIC
+  and sub-contract switches, the section tabs, charts and the orders table with each order's evidence and
+  filing links.
+- **Historical orders**: everything older, with every scheme's orders since it began and its most recent
+  order.
+- **Companies**, **Awarders**, **Materiality & reaction** (each with a Fresh / Historical / All time switch),
+  the **Review queue** (read-only), **Data health** and the **Guide**.
 - **CSV and Excel downloads.**
 
 Because GitHub has no server for it, the page answers its own questions in the browser from the data
@@ -73,10 +96,15 @@ each run exports. A test asks the full app and the published copy the same 600 q
 database and fails on any difference (`tests/test_static_parity.py`). A line under the title says when
 the data was last updated, whether BSE and NSE were reached, and what went wrong if anything did.
 
+The page loads the fresh orders first (`data/bundle.json`); the older orders (`data/history.json`) load only
+when a page asks for older days, and an older order's details (`data/history-details-<year>.json`) only when
+it is opened.
+
 **One file, works now.** On the repository's main page, click **Releases** and then **Dashboard
 (latest)**, and download `orderwatch-dashboard.html` (about 7 MB). It opens in any browser on a
-phone or computer, without internet, because the app and the orders are inside the file. It is
-replaced after every run; the line at the top says when the data is from.
+phone or computer, without internet, because the app and the fresh orders are inside the file (the
+historical orders are on the website only). It is replaced after every run; the line at the top says when
+the data is from.
 
 **The web link: https://mitaeke.github.io/government-orders/**. It is live, it updates after every
 run, and anyone with the link can open it. It needs the repository to be public, because GitHub serves
@@ -130,6 +158,8 @@ from the published orders:
 
 - It fetches again the days after the last complete day the page has, up to 30 days.
 - The orders before that stay as they were published.
+- The history walk starts again from the beginning: historical orders live in the database, not in the
+  repository (BSE's archive can give them again), so the Historical orders tab fills up again over the next 8–10 daily runs.
 
 **The update was off for more than 30 days.** The page lists the days it could not fetch. Someone
 with the full app can fill them with `govorders backfill` (README).
@@ -155,6 +185,7 @@ with the full app can fill them with `govorders backfill` (README).
 | One run: the job, then the published files | `backend/govorders/cloud.py`, command `govorders cloud-run` |
 | The app's data: the store (committed in `dashboard/data/app/`) and the page's bundle | `backend/govorders/export/appdata.py` |
 | The app in its static mode: the API answered in the browser | `frontend/src/static/` (`npm run build:static`) |
+| The history walk (BSE's archive, newest first, time-boxed) | `backend/govorders/history.py`, command `govorders cloud-run --job history` |
 | The page: a folder for hosting and one self-contained file | `backend/govorders/export/site.py`, command `govorders site-build` |
 | Do the full app and the published copy agree? | `backend/govorders/export/parity.py`, command `govorders static-parity` |
 
@@ -172,6 +203,11 @@ The rules a run follows:
   `live_from` from the previous store, later ones from this database, and published orders this
   database never read (NSE documents of past days) carried over. A published order without a record
   is counted in `status.json` (`app.missing_records`) rather than dropped silently.
+- The history walk's orders (the days from the walk's `from` to its `to`, before the published archive)
+  come from the database each run and are added to the page's data; they are not committed. Its progress
+  is in `status.json` (`history`: the days read, the floor, and the orders verified, read from text and held).
+- The saved state drops raw day files (BSE listings, NSE bundles) of days older than 90 days, so the history
+  walk's files do not travel from run to run; the documents of old filings are dropped as before.
 
 To try a run on your own machine, set `GOVORDERS_VAR_DIR` and `GOVORDERS_CORPUS_DIR` to an empty
 folder and run:

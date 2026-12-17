@@ -51,7 +51,8 @@ def requests_for(bundle: dict, *, seed: int = 7, n_random: int = 40) -> list[tup
     words = [w for w in {(e["company_name"] or "").split(" ")[0].lower() for e in ev} if len(w) > 3][:3]
     mid = dates[len(dates) // 2] if dates else "2026-01-01"
     filters: list[dict] = [
-        {}, {"review": "all"}, {"review": "review"}, {"inflow_only": "true"}, {"include_undisclosed": "false"},
+        {}, {"review": "all"}, {"review": "review"}, {"review": "text"}, {"inflow_only": "true"},
+        {"include_undisclosed": "false"},
         {"threshold": "10"}, {"threshold": "50"}, {"include_fi": "true"}, {"end_client": "true"},
         {"bands": "lt10"}, {"bands": "10-50,100-500"}, {"bands": "gt5k"}, {"bands": "50-100", "band_mode": "midpoint"},
         {"value_min_cr": "5", "value_max_cr": "250"}, {"value_min_cr": "1000"},
@@ -85,6 +86,8 @@ def requests_for(bundle: dict, *, seed: int = 7, n_random: int = 40) -> list[tup
         out += [("GET", f"/api/companies?{qs}&limit=500"), ("GET", f"/api/companies?{qs}&sort=events&limit=500"),
                 ("GET", f"/api/companies?{qs}&sort=date&limit=7&offset=3"), ("GET", f"/api/awarders?{qs}&limit=500"),
                 ("GET", f"/api/awarders?{qs}&resolved=false&limit=500")]
+    for f in filters[:16] + [{"review": "text", "section": "government"}, {"review": "all", "bands": "100-500"}]:
+        out.append(("GET", f"/api/schemes?{urlencode(f)}"))
     for bucket in ("day", "week", "month"):
         out.append(("GET", f"/api/stats/summary?bucket={bucket}"))
     out += [("WALK", "/api/orders?limit=7"), ("WALK", "/api/orders?sort=value&limit=9&review=all"),
@@ -129,20 +132,23 @@ def _walk(get, url: str) -> list:
             return items
 
 
-def static_answers(server_mjs: Path, bundle_path: Path, requests: list[tuple[str, str]]) -> list[dict]:
-    """The in-browser API's answers (cursor walks done here, one Node process per walk)."""
+def static_answers(server_mjs: Path, bundle_path: Path, requests: list[tuple[str, str]],
+                   split_dir: Path | None = None) -> list[dict]:
+    """The in-browser API's answers (cursor walks done here, one Node process per walk).  With ``split_dir``,
+    ``bundle_path`` is the website's fresh part and the older parts are added from that folder first."""
     plain = [(m, u) for m, u in requests if m != "WALK"]
+    extra = [str(split_dir)] if split_dir is not None else []
     with tempfile.TemporaryDirectory() as tmp:
         req = Path(tmp) / "requests.json"
         req.write_text(json.dumps(plain))
-        res = subprocess.run(["node", str(RUNNER), str(server_mjs), str(bundle_path), str(req)], check=True,
+        res = subprocess.run(["node", str(RUNNER), str(server_mjs), str(bundle_path), str(req), *extra], check=True,
                              capture_output=True, text=True)
         answers = iter(json.loads(res.stdout))
 
         def get_one(url: str) -> dict:
             req.write_text(json.dumps([["GET", url]]))
-            r = subprocess.run(["node", str(RUNNER), str(server_mjs), str(bundle_path), str(req)], check=True,
-                               capture_output=True, text=True)
+            r = subprocess.run(["node", str(RUNNER), str(server_mjs), str(bundle_path), str(req), *extra],
+                               check=True, capture_output=True, text=True)
             return json.loads(r.stdout)[0]["body"]
 
         out = []
@@ -193,24 +199,36 @@ def diff(a, b, path: str = "") -> list[str]:
     return [] if a == b else [f"{path}: {a!r} != {b!r}"]
 
 
-def run_parity(db_url: str, *, work: Path, seed: int = 7) -> tuple[int, list[str]]:
-    """Export the database as the published app would get it, ask both APIs, return (questions, differences)."""
+def run_parity(db_url: str, *, work: Path, seed: int = 7, split: bool = False) -> tuple[int, list[str]]:
+    """Export the database as the published app would get it, ask both APIs, return (questions, differences).
+    ``split``: the static side answers from the website's split files (fresh part, then the older parts added)."""
     from fastapi.testclient import TestClient
     from sqlalchemy.orm import Session
 
     from govorders.api.app import create_app
     from govorders.db.base import get_engine
-    from govorders.export.appdata import build_bundle, database_store, write_bundle
+    from govorders.export.appdata import build_bundle, database_store, split_bundle, write_bundle
 
     work.mkdir(parents=True, exist_ok=True)
     with Session(get_engine(db_url)) as s:
         bundle = build_bundle(s, database_store(s), remap=False)
     bundle_path = work / "bundle.json"
-    write_bundle(bundle_path, bundle)
+    split_dir = None
+    if split:
+        main, history, details = split_bundle(bundle)
+        if history is None:
+            raise ValueError("split parity needs orders older than the fresh window")
+        split_dir = work / "split"
+        write_bundle(split_dir / "history.json", history)
+        for name, rows in details.items():
+            write_bundle(split_dir / name, rows)  # a list, written as the site writes it
+        write_bundle(bundle_path, main)
+    else:
+        write_bundle(bundle_path, bundle)
     server = build_server(work / "static-server.mjs")
     reqs = requests_for(bundle, seed=seed)
     py = python_answers(TestClient(create_app(db_url)), reqs)
-    st = static_answers(server, bundle_path, reqs)
+    st = static_answers(server, bundle_path, reqs, split_dir)
     problems = []
     for (method, url), a, b in zip(reqs, py, st, strict=True):
         if a["status"] != b["status"]:

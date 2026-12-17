@@ -41,6 +41,25 @@ MARGIN_DAYS = 8
 MAX_HISTORY_DAYS = 30  # at most this many days are fetched again when the database starts over
 KEEP_HOURS = 48  # documents kept between runs: what the polls and the catch-up may read again
 KEEP_FAILED_DAYS = 7  # downloads that failed for good are not retried within this time
+# raw day files (BSE listings, NSE bundles, bhavcopies) of days older than this are dropped however new the file:
+# the catch-up reaches back 30 days and the market lookback 45 more; older ones are the history walk's
+KEEP_RAW_DAYS = 90
+_RAW_DAY = (re.compile(r"^(\d{4})-(\d{2})-(\d{2})\.json$"), re.compile(r"^PR(\d{2})(\d{2})(\d{2})\.zip$"),
+            re.compile(r"_(\d{4})(\d{2})(\d{2})\.csv$"))
+
+
+def _raw_day(name: str) -> date | None:
+    """The day a raw day file is for, from its name (None for other files)."""
+    try:
+        if m := _RAW_DAY[0].match(name):
+            return date(int(m[1]), int(m[2]), int(m[3]))
+        if m := _RAW_DAY[1].match(name):
+            return date(2000 + int(m[3]), int(m[2]), int(m[1]))
+        if m := _RAW_DAY[2].search(name):
+            return date(int(m[1]), int(m[2]), int(m[3]))
+    except ValueError:
+        return None
+    return None
 
 
 def read_json(path: Path) -> dict | None:
@@ -139,14 +158,15 @@ def _filed_on(rec: dict) -> str | None:
 
 
 def prune_corpus(root: Path, *, keep_hours: float = KEEP_HOURS, keep_failed_days: float = KEEP_FAILED_DAYS,
-                 now: datetime | None = None) -> dict:
+                 keep_raw_days: int = KEEP_RAW_DAYS, now: datetime | None = None) -> dict:
     """Keep what the next runs need and drop the rest (their results are in the database):
 
     * documents fetched in the last ``keep_hours`` of filings from today or yesterday (India time), the
       days a poll reads again (and their manifest lines); a first run's history is read once, in that run;
     * failed downloads of the last ``keep_failed_days``, so they are not retried at once;
-    * raw day files (BSE listings, NSE bundles, market files) written in the last ``keep_hours``, the newest
-      NSE live-feed snapshot, and the company masters.
+    * raw day files (BSE listings, NSE bundles, market files) written in the last ``keep_hours`` for days in the
+      last ``keep_raw_days`` (the history walk's old days go however new their files), the newest NSE
+      live-feed snapshot, and the company masters.
 
     A filing whose document was dropped keeps what it was read as (``ExtractStage`` does not re-read it)."""
     from govorders.worker import IST
@@ -195,10 +215,12 @@ def prune_corpus(root: Path, *, keep_hours: float = KEEP_HOURS, keep_failed_days
     if raw.exists():
         snaps = sorted((raw / "nse" / "rss").glob("*.xml")) if (raw / "nse" / "rss").exists() else []
         newest = snaps[-1] if snaps else None
+        oldest_raw = now.astimezone(IST).date() - timedelta(days=keep_raw_days)
         for p in raw.rglob("*"):
             if not p.is_file() or p == newest or p.relative_to(raw).parts[0] == "masters":
                 continue
-            if datetime.fromtimestamp(p.stat().st_mtime, UTC) < cut:
+            day = _raw_day(p.name)
+            if datetime.fromtimestamp(p.stat().st_mtime, UTC) < cut or (day is not None and day < oldest_raw):
                 out["bytes_freed"] += p.stat().st_size
                 p.unlink()
                 out["raw_deleted"] += 1
@@ -234,7 +256,8 @@ class CloudRun:
 
     def __init__(self, data_dir: Path, *, settings=None, session_factory: Callable[[], Session] | None = None,
                  worker_factory: Callable[..., object] | None = None, today: date | None = None,
-                 margin_days: int = MARGIN_DAYS, max_history_days: int = MAX_HISTORY_DAYS) -> None:
+                 margin_days: int = MARGIN_DAYS, max_history_days: int = MAX_HISTORY_DAYS,
+                 history_budget_s: float = 4 * 3600.0, history_factory: Callable[..., object] | None = None) -> None:
         from govorders.config import get_settings
 
         self.data_dir = Path(data_dir)
@@ -242,6 +265,8 @@ class CloudRun:
         self.settings = settings or get_settings()
         self._session_factory = session_factory
         self._worker_factory = worker_factory
+        self._history_factory = history_factory
+        self.history_budget_s = history_budget_s
         self._today = today
 
     @contextmanager
@@ -317,14 +342,17 @@ class CloudRun:
 
     # -- the run ---------------------------------------------------------------------------------------
     def run(self, job: str = "poll") -> dict:
-        """Run ``job`` ('poll': the catch-up first when it is due, then a poll; 'nightly': the catch-up),
-        then write the published files.  Returns the status written to ``status.json``."""
-        if job not in ("poll", "nightly"):
-            raise ValueError("job is 'poll' or 'nightly'")
+        """Run ``job`` ('poll': the catch-up first when it is due, then a poll; 'nightly': the catch-up;
+        'history': the next stretch of the history walk), then write the published files.  Returns the status
+        written to ``status.json``."""
+        if job not in ("poll", "nightly", "history"):
+            raise ValueError("job is 'poll', 'nightly' or 'history'")
         previous = read_json(self.data_dir / "status.json") or {}
         cov, fresh = self.coverage(previous)
         if fresh:
             log.info("new database: fetching from %s, publishing from %s", cov["database_from"], cov["live_from"])
+        if job == "history":
+            return self.publish(previous, [], extra=[self.history(previous, cov)])
         w = self.worker(cov)
         gap = self.catchup_gap()
         if gap:
@@ -338,7 +366,91 @@ class CloudRun:
         if job == "poll":
             runs.append("poll")
             w.run_job("poll")
-        return self.publish(previous, runs)
+        extra = []
+        if self.refresh_events():
+            extra.append({"job": "rebuild", "ok": True, "seconds": None,
+                          "summary": "Orders rebuilt once with this version's rules (new fields reach every order)."})
+        return self.publish(previous, runs, extra=extra)
+
+    def refresh_events(self) -> bool:
+        """Rebuild the order events once when the code that merges them changed (a new DEDUP_VERSION): a new
+        field (read from text, the market cap's date) then reaches every order, not only those a job rebuilt."""
+        from sqlalchemy import select
+
+        from govorders.db.models import OrderEvent
+        from govorders.pipeline.dedup.stage import DEDUP_VERSION, DedupStage
+        from govorders.pipeline.resolve.resolver import ResolveStage
+
+        with self.session() as s:
+            ev = s.scalar(select(OrderEvent).limit(1))
+            if ev is None or (ev.provenance or {}).get("dedup_version") == DEDUP_VERSION:
+                return False
+            log.info("events built by dedup %s: rebuilding with %s", (ev.provenance or {}).get("dedup_version"),
+                     DEDUP_VERSION)
+            ResolveStage(s, threshold=self.settings.govt_threshold_pct).run()
+            s.commit()
+            DedupStage(s).run()
+            s.commit()
+        return True
+
+    # -- the history walk ----------------------------------------------------------------------------------
+    @staticmethod
+    def history_to(previous: dict, cov: dict) -> date:
+        """The newest day the history walk covers: the day before the first day the published data holds."""
+        first = ((previous.get("archive") or {}).get("from")) or cov["live_from"]
+        return date.fromisoformat(min(first, cov["live_from"])) - timedelta(days=1)
+
+    def history(self, previous: dict, cov: dict) -> dict:
+        """The next stretch of BSE's archive (govorders.history), within the time budget: the run's entry."""
+        import time
+
+        from govorders.history import HistoryOptions, HistoryWalk
+
+        opts = HistoryOptions(to=self.history_to(previous, cov), budget_s=self.history_budget_s)
+        t0 = time.monotonic()
+        with self.session() as s:
+            try:
+                if self._history_factory is not None:
+                    walk = self._history_factory(s)
+                else:
+                    from govorders.cli import _capturer
+                    from govorders.sources.http import PoliteClient
+
+                    st = self.settings
+                    walk = HistoryWalk(s, st.corpus_dir, capturer=_capturer(), client=PoliteClient(st),
+                                       ocr=st.enable_ocr, tesseract_cmd=st.tesseract_cmd,
+                                       threshold=st.govt_threshold_pct)
+                rep = walk.run(opts)
+            except Exception as exc:  # the published files are still written, and say so
+                log.exception("the history walk failed")
+                return {"job": "history", "ok": False, "seconds": round(time.monotonic() - t0, 1),
+                        "summary": f"History walk failed ({type(exc).__name__}: {exc})"[:400]}
+        # a stopped walk that did nothing (BSE not answering) is a failure; one that did some chunks is not
+        ok = not (rep.stopped and not rep.chunks)
+        return {"job": "history", "ok": ok, "seconds": round(rep.seconds, 1), "summary": rep.summary()[:400]}
+
+    def history_status(self) -> dict | None:
+        """The history walk's progress and its orders, for status.json and the page."""
+        from sqlalchemy import func, select
+
+        from govorders.db.models import OrderEvent
+        from govorders.history import walk_state
+
+        with self.session() as s:
+            st = walk_state(s)
+            if not st or not st.get("from"):
+                return {"floor": st.get("floor"), "to": st.get("to"), "from": None, "complete": False,
+                        "orders": 0} if st else None
+            lo, hi = date.fromisoformat(st["from"]), date.fromisoformat(st["to"])
+            rng = (OrderEvent.ist_date >= lo, OrderEvent.ist_date <= hi)
+            accepted = s.scalar(select(func.count()).select_from(OrderEvent).where(
+                *rng, OrderEvent.needs_review.is_(False))) or 0
+            text = s.scalar(select(func.count()).select_from(OrderEvent).where(
+                *rng, OrderEvent.text_only.is_(True))) or 0
+            held = s.scalar(select(func.count()).select_from(OrderEvent).where(
+                *rng, OrderEvent.needs_review.is_(True))) or 0
+        return {"floor": st.get("floor"), "from": st["from"], "to": st["to"], "complete": bool(st.get("complete")),
+                "runs": st.get("runs"), "orders": accepted, "read_from_text": text, "held": held - text}
 
     def read_filings(self, ids: set[str]) -> set[str]:
         """Which of these filings (:func:`filing_id`) this database has read successfully.  A filing whose
@@ -358,7 +470,7 @@ class CloudRun:
                     out.add(fid)
         return out
 
-    def publish(self, previous: dict, runs: list[str]) -> dict:
+    def publish(self, previous: dict, runs: list[str], *, extra: list[dict] | None = None) -> dict:
         from govorders.backfill import CURSOR_KEY
         from govorders.export.dashboard import coverage_rows, order_rows
         from govorders.pipeline.runner import PIPELINE_VERSION
@@ -387,7 +499,7 @@ class CloudRun:
             if (through or previous.get("complete_through")) else None
         archive = [r["date"] for r in rows if r["date"] < cov["live_from"]]
         this_run = [{"job": j, "ok": bool(jobs[j].get("ok")), "summary": jobs[j].get("summary", ""),
-                     "seconds": jobs[j].get("seconds")} for j in runs]
+                     "seconds": jobs[j].get("seconds")} for j in runs] + list(extra or [])
         poll = jobs["poll"]
         prev_keys = {r["key"] for r in prev_rows}
         status = {
@@ -409,6 +521,7 @@ class CloudRun:
             # how often the schedule runs (the page warns when an update is overdue, not merely old)
             "every_hours": int(os.environ["GOVORDERS_UPDATE_EVERY_HOURS"])
             if os.environ.get("GOVORDERS_UPDATE_EVERY_HOURS", "").isdigit() else None,
+            "history": self.history_status(),
         }
         try:
             store = self.app_store(rows, live_from)
@@ -443,10 +556,10 @@ class CloudRun:
 
     def app_bundle(self, store: dict, status: dict) -> Path:
         """Everything the page loads (dashboard/data/app/bundle.json, rebuilt each run, not committed)."""
-        from govorders.export.appdata import build_bundle, write_bundle
+        from govorders.export.appdata import build_bundle, history_segment, write_bundle
 
         with self.session() as s:
-            bundle = build_bundle(s, store, remap=True, status=status)
+            bundle = build_bundle(s, store, remap=True, status=status, history=history_segment(s))
         path = self.data_dir / "app" / "bundle.json"
         write_bundle(path, bundle)
         return path
@@ -464,6 +577,12 @@ def summary_markdown(status: dict) -> str:
               f"{status['live_from']} (it holds filings from {status['database_from']})"]
     for g in status.get("gaps") or []:
         lines.append(f"- **No data for {g['from']} to {g['to']}** (the update was off for too long)")
+    h = status.get("history")
+    if h and h.get("from"):
+        lines.append(f"- Historical orders: BSE's archive read from {h['from']} to {h['to']}"
+                     + (" (complete)" if h.get("complete") else f", going back to {h['floor']}")
+                     + f": {h['orders']:,} verified, {h.get('read_from_text', 0):,} read from text, "
+                     f"{h.get('held', 0):,} held")
     return "\n".join(lines) + "\n"
 
 

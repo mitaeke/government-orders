@@ -5,6 +5,7 @@ import { ChartCard, Segmented, StatTile } from "../components/ui";
 import { api, type CoverageDay, type DataHealth, type WorkerJob } from "../lib/api";
 import { count, day, istDateTime, lag, plural } from "../lib/format";
 import { navigate, useSearchState } from "../lib/router";
+import { TabGuide } from "../components/TabGuide";
 
 const SOURCE_LABEL: Record<string, string> = {
   "backfill:cursor": "History captured",
@@ -140,6 +141,7 @@ export function HealthPage() {
     <>
       <AppHeader page="health" subtitle="What has been captured, read and matched, and what is waiting for a person" />
       <main className="mx-auto max-w-[1400px] space-y-4 px-4 py-4">
+        <TabGuide page="health" />
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-base font-semibold text-ink">Data health</h2>
           <Segmented

@@ -25,12 +25,14 @@ needs_node = pytest.mark.skipif(
 BASES = ["exact", "exact", "approx", "computed", "band", "range", "over", "upto", "undisclosed", None]
 STAGES = ["LOA", "WORK_ORDER", "PO", "CONTRACT", "L1", "MOU", None]
 SECTORS = ["railways", "roads", "power_td", "defence", None]
-SCHEMES = ["kavach", "jal_jeevan", "rdss"]
+SCHEMES = ["kavach", "jjm", "rdss", "semicon_india"]
 REASONS = ["value:missing", "value:level_E2", "awarder:level_E2", "filing:annexure_without_order_rows",
-           "filing:odd_thing", "dedup:possible_duplicate:x"]
+           "filing:odd_thing", "dedup:possible_duplicate:x", "awarder:undisclosed_level_E2"]
 
 
-def build_db(url: str, *, n: int = 140, seed: int = 3, span_days: int = 520) -> None:
+def build_db(url: str, *, n: int = 140, seed: int = 3, span_days: int = 520, history: bool = True) -> None:
+    from govorders.db.models import IngestState
+    from govorders.history import HISTORY_KEY
     from govorders.pipeline.resolve.registry import sync_registry
 
     rnd = random.Random(seed)
@@ -101,6 +103,7 @@ def build_db(url: str, *, n: int = 140, seed: int = 3, span_days: int = 520) -> 
                 end_client=rnd.choice([None, "NHAI"]), stage=rnd.choice(STAGES), counts_as_inflow=rnd.random() < 0.8,
                 related_party=rnd.choice([None, False, True]) if rnd.random() < 0.2 else None, needs_review=held,
                 review_reasons=rnd.sample(REASONS, rnd.randrange(1, 3)) if held else [],
+                text_only=(rnd.random() < 0.4) if held else rnd.choice([None, False]),
                 provenance={"possible_duplicates": [{"event": "k0003", "rule": "same_text"}]} if held and i % 7 == 0 else {},
             )
             ev.company_name = next(c.name for c in companies if c.id == ev.company_id)
@@ -113,22 +116,49 @@ def build_db(url: str, *, n: int = 140, seed: int = 3, span_days: int = 520) -> 
             if rnd.random() < 0.6:
                 path = [[k, (ev.ist_date + timedelta(days=k)).isoformat(), 0.01, 0.005,
                          rnd.choice([None, round(rnd.uniform(-0.05, 0.05), 6), 0.0123, 0.0124])] for k in range(-5, 6)]
-                s.add(EventMarket(event_id=ev.id, exchange="NSE", mcap_inr=10**10, t0=ev.ist_date,
+                ref = ev.ist_date - timedelta(days=1)
+                s.add(EventMarket(event_id=ev.id, exchange="NSE", mcap_inr=rnd.choice([10**10, 3 * 10**9, None]),
+                                  ref_day=ref, mcap_source=rnd.choice(["nse_mcap", "scrip_master", None]),
+                                  mcap_day=rnd.choice([ref, ref - timedelta(days=2), None]), t0=ev.ist_date,
                                   ar_t0=rnd.choice([None, 0.0123, -0.004]), car_0_5=rnd.choice([None, 0.02, -0.031, 0.0]),
                                   vol_ratio=1.5, complete=rnd.random() < 0.7, flags=[], path=path if rnd.random() < 0.8 else []))
+        if history:  # the history walk's progress, as /api/meta and the bundle report it
+            s.add(IngestState(key=HISTORY_KEY, value={"to": "2026-03-31", "floor": "2015-04-01", "from": "2025-07-01",
+                                                      "complete": False, "tiers": ["hint", "order"], "runs": 3}))
         s.commit()
 
 
 @needs_node
-@pytest.mark.parametrize("span", [520, 40])  # month and day buckets
-def test_the_published_copy_answers_as_the_api_does(tmp_path, span):
+@pytest.mark.parametrize(("span", "split"), [(520, False), (40, False), (520, True)])  # month and day buckets; the
+def test_the_published_copy_answers_as_the_api_does(tmp_path, span, split):          # website's split files
     from govorders.export.parity import run_parity
 
     url = f"sqlite:///{tmp_path / 'p.db'}"
-    build_db(url, span_days=span)
-    n, problems = run_parity(url, work=tmp_path / "work", seed=span)
+    build_db(url, span_days=span, history=span > 100)
+    n, problems = run_parity(url, work=tmp_path / "work", seed=span, split=split)
     assert n > 500
     assert problems == [], "\n".join(problems[:10])
+
+
+def test_the_website_splits_the_older_orders_off_and_keeps_every_record():
+    from govorders.export.appdata import split_bundle
+
+    ev = [{"key": f"k{i}", "ist_date": d, "company_id": c} for i, (d, c) in
+          enumerate([("2026-12-01", 1), ("2026-10-01", 2), ("2026-06-30", 2), ("2025-01-05", 3)])]
+    bundle = {"events": ev, "details": [{"key": e["key"]} for e in ev],
+              "companies": [{"id": i} for i in (1, 2, 3)], "meta": {"fresh": {"from": "2026-09-03"}}}
+    main, hist, details = split_bundle(bundle)
+    assert [e["key"] for e in main["events"]] == ["k0", "k1"] and [d["key"] for d in main["details"]] == ["k0", "k1"]
+    assert [e["key"] for e in hist["events"]] == ["k2", "k3"]
+    # a company in both parts travels with the fresh part; one only in the older part with it
+    assert [c["id"] for c in main["companies"]] == [1, 2] and [c["id"] for c in hist["companies"]] == [3]
+    assert {k: [d["key"] for d in v] for k, v in details.items()} == {"history-details-2026.json": ["k2"],
+                                                                       "history-details-2025.json": ["k3"]}
+    assert main["history_parts"] == {"events": "history.json", "orders": 2, "from": "2025",
+                                     "details": {"2025": "history-details-2025.json", "2026": "history-details-2026.json"}}
+    # nothing older than the window: one file, as before
+    only, none, nod = split_bundle({**bundle, "events": ev[:2], "details": bundle["details"][:2]})
+    assert none is None and nod == {} and only["history_parts"] is None and len(only["events"]) == 2
 
 
 # -- the store kept between runs ----------------------------------------------------------------------------------

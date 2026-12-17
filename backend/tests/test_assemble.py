@@ -247,3 +247,33 @@ def test_narrative_value_corroborated_by_the_exchange_headline(headline, narrati
         assert not any(r.startswith("value:level") for r in items[0].review_reasons)
     else:
         assert "value:level_E2" in items[0].review_reasons
+
+
+def test_amount_errors_found_in_the_history_walk_of_october_2026():
+    from govorders.pipeline.extract.amounts import find_amounts
+    from govorders.pipeline.extract.assemble import _pick_value_from_text
+    from govorders.pipeline.extract.fields import detect_direction
+
+    # Time Technoplast: a decimal point set apart ("USD3 .68 Million") made USD 3 and ₹6.8 Cr of it, and the
+    # rupee sign printed as "q"; the INR figure is ₹35 Cr with USD 3.68 million beside it
+    am = find_amounts("q 35 Crores (Approx.) (USD3 .68 Million)")
+    assert [(a.currency, a.value) for a in am] == [("INR", Decimal("350000000")), ("USD", Decimal("3680000.00"))]
+    v, _ = _pick_value_from_text("q 35 Crores (Approx.) (USD3 .68 Million)", level=E3, source="annexure")
+    assert v.currency == "USD" and v.amount_inr_stated == "350000000"
+    # Arisinfra: "RM" (ringgit) read inside "term of 18", and the project's GDV read as the order's value
+    assert [a.currency for a in find_amounts("an initial term of 18 months")] == []
+    assert find_amounts("RM 12 million")[0].currency == "MYR"
+    v, notes = _pick_value_from_text(
+        "A Service Order has been received for providing DaaS services for \"Transcon Ramdev Plaza\", a commercial "
+        "project in Santacruz (West), Mumbai, having an estimated GDV of ₹250 crores. The engagement is for an "
+        "initial term of 18 months.", level=E3, source="annexure")
+    assert v is None and any("GDV" in n for n in notes)
+    # Jindal Drilling: a rig's effective day rate is not the order's value, in rupees or in its dollar equivalent
+    v, _ = _pick_value_from_text("Effective Day Rate (EDR) of Rs. 51,99,293.21 equivalent to USD 54,633.36 for a "
+                                 "period of 3 years", level=E3, source="annexure")
+    assert v is not None and v.periodic == "per_day"
+    # PVP Ventures: a Letter of Intent the company issued, to buy machines, is not an order it won
+    assert detect_direction("Signing and Issuance of Letter of Intent to Elekta Solutions AB, Sweden, for the "
+                            "proposed procurement of ten (10) linear accelerator systems")[0] == "outbound"
+    assert detect_direction("The Company has received Letter of Intent from Vidarbha Irrigation Development "
+                            "Corporation")[0] == "inbound"

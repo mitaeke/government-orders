@@ -67,6 +67,7 @@ class BackfillOptions:
     extract: bool = True
     finish: bool = True  # resolve + dedup (+ enrich) when the walk ends
     redo: bool = False  # ignore the cursor
+    store_tiers: tuple[str, ...] | None = None  # store only BSE announcements of these tiers (None: all)
 
 
 @dataclass
@@ -236,7 +237,9 @@ class Backfill:
             self._companies = CompanyResolver(self.s)
         corpus, days = Corpus(self.corpus_dir), days_of(first, last)
         if opts.bse:
-            rep.created += ia.ingest_bse_corpus(self.s, corpus, companies=self._companies, days=days).created
+            keep = set(opts.store_tiers) if opts.store_tiers is not None else None
+            rep.created += ia.ingest_bse_corpus(self.s, corpus, companies=self._companies, days=days,
+                                                tiers=keep).created
         if opts.nse:
             rep.created += ia.ingest_nse_pr_corpus(self.s, corpus, companies=self._companies, days=days).created
         self.s.commit()

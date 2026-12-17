@@ -5,18 +5,23 @@
 # the one-file page on the "dashboard-latest" release, and the web page on GitHub Pages. A run that fails
 # still publishes what it has, marks the page with the failure, and shows as failed here (GitHub then emails
 # the owner). Times are UTC (India is UTC+5:30). Actions minutes are free for public repositories.
+#
+# Every day until it is done, a history run reads the next stretch of BSE's archive (about four hours' worth,
+# newest days first, back to 1 April 2015) for the Historical orders tab; once the walk is complete it does
+# nothing. It never runs at the weekly update's time, and the two take turns (one run at a time).
 name: OrderWatch update
 
 on:
   schedule:
     - cron: "20 3 * * 6"   # Saturday 08:50 IST: the weekly update (Monday to Friday whole, and the weekend so far)
     - cron: "20 3 * * 0"   # Sunday 08:50 IST: only if Saturday's did not happen (GitHub sometimes skips a run)
+    - cron: "40 10 * * *"  # daily 16:10 IST: the history walk's next stretch, until it reaches 2015
   workflow_dispatch:
     inputs:
       job:
-        description: "poll (runs the catch-up first if it is due) or nightly"
+        description: "poll (runs the catch-up first if it is due), nightly, or history (the next stretch of the archive)"
         type: choice
-        options: [poll, nightly]
+        options: [poll, nightly, history]
         default: poll
   push:
     branches: [claude/festive-brahmagupta-b8neiv]
@@ -40,9 +45,13 @@ jobs:
           SCHEDULE: ${{ github.event.schedule }}
         run: |
           run=true
-          if [ "$SCHEDULE" = "20 3 * * 0" ]; then  # the Sunday fallback
-            age=$(python3 -c "import json, datetime as d; s = json.load(open('dashboard/data/status.json')); print(int((d.datetime.now(d.UTC) - d.datetime.fromisoformat(s['updated_at'])).total_seconds() // 3600))" || echo 999)
+          if [ "$SCHEDULE" = "20 3 * * 0" ]; then  # the Sunday fallback: only when Saturday's poll did not succeed
+            age=$(python3 -c "import json, datetime as d; s = json.load(open('dashboard/data/status.json')); print(int((d.datetime.now(d.UTC) - d.datetime.fromisoformat(s['last_ok']['poll'])).total_seconds() // 3600))" || echo 999)
             if [ "$age" -lt 36 ]; then run=false; echo "Saturday's update ran ${age} hours ago: nothing to do."; fi
+          fi
+          if [ "$SCHEDULE" = "40 10 * * *" ]; then  # the history walk: until it is complete
+            done=$(python3 -c "import json; s = json.load(open('dashboard/data/status.json')); print('yes' if (s.get('history') or {}).get('complete') else 'no')" || echo no)
+            if [ "$done" = yes ]; then run=false; echo "The history walk is complete: nothing to do."; fi
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
 
@@ -50,7 +59,7 @@ jobs:
     needs: due
     if: needs.due.outputs.run == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 350     # GitHub's limit is 360; a history run reads for four hours, then publishes
     permissions:
       contents: write        # commit the data, keep the state and the page on releases
       pages: read            # see whether GitHub Pages is switched on
@@ -62,6 +71,7 @@ jobs:
       GOVORDERS_CORPUS_DIR: ${{ github.workspace }}/state/corpus
       EVENT: ${{ github.event_name }}
       INPUT_JOB: ${{ inputs.job }}
+      SCHEDULE: ${{ github.event.schedule }}
       GOVORDERS_UPDATE_EVERY_HOURS: "168"  # weekly: the page warns only when an update is overdue
       ALWAYS_COMMIT: "1"                   # one run a week: keep each run's status in the repository
     steps:
@@ -70,6 +80,7 @@ jobs:
       - name: Choose the job
         run: |
           job=poll  # a poll runs the catch-up first when it is due, which it always is after a week
+          if [ "$SCHEDULE" = "40 10 * * *" ]; then job=history; fi
           if [ "$EVENT" = workflow_dispatch ] && [ -n "$INPUT_JOB" ]; then job="$INPUT_JOB"; fi
           echo "JOB=$job" >> "$GITHUB_ENV"
           echo "job: $job"
@@ -123,8 +134,8 @@ jobs:
       - name: Run the update
         id: run
         working-directory: backend
-        timeout-minutes: 200
-        run: uv run --no-sync govorders cloud-run --job "$JOB" --data ../dashboard/data --summary "$GITHUB_STEP_SUMMARY"
+        timeout-minutes: 300
+        run: uv run --no-sync govorders cloud-run --job "$JOB" --history-minutes 240 --data ../dashboard/data --summary "$GITHUB_STEP_SUMMARY"
 
       - name: Save the state for the next run
         if: always() && steps.restore.outcome == 'success'

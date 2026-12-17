@@ -16,6 +16,12 @@ It is deterministic: no LLM or other AI service reads the filings. The design ru
 **never silently wrong**. Every published field carries its evidence (page, snippet) and an
 evidence level. Anything that cannot be corroborated goes to a review queue instead of the totals.
 
+Orders are on two tabs: **Fresh orders** (the 90 days up to the newest order, rolling forward with every
+update) and **Historical orders** (everything older, read from BSE's archive back to April 2015, with every
+government scheme's orders since it began). **[docs/GUIDE.md](docs/GUIDE.md)** explains every tab, the period
+it covers and how far back it goes, and every figure the dashboard works out (materiality, price reaction,
+section and government holding, and the rest).
+
 ## What is in the box
 
 | Area | What it does |
@@ -26,7 +32,7 @@ evidence level. Anything that cannot be corroborated goes to a review queue inst
 | Awarders | A registry of 764 entities: ministries, railway zones, CPSEs, state utilities, government-linked companies with effective-dated shareholdings and sources, and foreign state-owned companies. Matching uses aliases, acronyms and fuzzy names, with discriminating tokens that keep MSETCL ≠ MSEDCL and NCR ≠ SCR. CIN codes (GOI, SGC) and a rule cascade classify the rest. Government holdings are looked through. Portfolio stakes (LIC, banks, mutual funds) are excluded unless you turn on the toggle. |
 | Deduplication | An explainable rule ladder: same document, same text, XBRL copy, press-release companion, revision, and a filing's total joined to the XBRL copies that list its orders one by one (so the total is counted once). It never merges items from one filing, comparable values that conflict, or unrelated awarders. Each event records which exchange published first and how much later the other followed. |
 | Enrichment | FX (ECB rates and currency pegs), sector and scheme tags (Kavach, Jal Jeevan Mission, RDSS…), states and countries. **Materiality**: value against market cap. **Price reaction**: abnormal return against the Nifty 500 (Nifty SME Emerge for SME stocks) on T0 and T+1, the cumulative T0..T+5, and the volume ratio. |
-| Dashboard | Overview, Government, International, Other private and Mixed sections. Companies, Awarders (ownership and sources), Materiality & reaction (scatter plot, event study), Review queue, Data health. Every chart has a table view; dark mode; CSV and Excel export. |
+| Dashboard | Fresh orders and Historical orders (schemes since inception, with each scheme's latest order), each with Overview, Government, International, Other private and Mixed sections. Companies (largest order against market cap, with that market cap's date), Awarders (ownership and sources), Materiality & reaction (scatter plot, event study), each over the fresh, historical or whole period. Review queue, Data health, and a Guide tab; every tab explains itself. Every chart has a table view; dark mode; CSV and Excel export. |
 | Operations | A resumable backfill command, a scheduler worker, Docker Compose with Postgres, Alembic migrations, and an evaluation harness. |
 
 ## Accuracy
@@ -99,6 +105,8 @@ pay, and it keeps working without Claude. See **[docs/GITHUB.md](docs/GITHUB.md)
 
 - The workflow (`.github/workflows/orderwatch.yml`) runs once a week, on Saturday morning, with a Sunday
   fallback. It catches up on the week's filings, then publishes.
+- Every afternoon, until it is done, it also reads about four hours of BSE's archive for the Historical
+  orders tab, newest days first, back to 1 April 2015 (about 8–10 daily runs in all).
 - The dashboard is at **https://mitaeke.github.io/government-orders/**.
 - The dashboard it publishes is **the same app** as the full one below, with every page and filter.
   It answers its own questions in the browser from the exported data, and a test checks it gives
@@ -173,6 +181,24 @@ When the walk ends, awarders are resolved and orders deduplicated once.
 - Order disclosures before July 2025 are less uniform and more often misfiled, and there is no
   XBRL copy to corroborate them. Expect a larger review share for 2024 and early 2025.
 
+## Historical orders (the history walk)
+
+`govorders history` reads BSE's archive **newest days first**, from the day before this database's first BSE
+day back to 1 April 2015 (`--floor`), for the Historical orders tab. Each run stops starting new chunks after
+`--minutes` (default 240) and saves its progress, so the next run continues where it stopped; on GitHub a
+daily run does this until the walk is complete.
+
+- Per chunk of 7 days: every BSE announcement of each day is listed, the filings whose subject or headline
+  names an order (tiers `order` and `hint`) are downloaded and read, and only those are stored. NSE's daily
+  price files around the chunk are loaded for the companies with orders in it (prices and the index for the
+  reaction; market caps where NSE's files carry them, from 2024).
+- Time: from about 20 seconds per day of archive (2015–2019, 300–500 filings a day) to about a minute
+  (results seasons of 2026, up to 3,000 filings a day); the whole walk back to April 2015 is about 30–40 hours.
+- BSE serves filings before about 2018 from `CorpAttachment/<year>/<month>/`; the capture tries it for them.
+- Before 2023 most filings state an order in a sentence instead of the standard disclosure form. Those whose
+  only doubt is that the value or buyer comes from a sentence (filed as an order, at an order-win stage, with
+  a value) are shown on the Historical tab as **read from text**, apart from verified ones; the rest are held.
+
 ## Keeping it current
 
 `govorders worker` runs two jobs on India time:
@@ -211,6 +237,7 @@ All settings are environment variables prefixed `GOVORDERS_` (or a `.env` file i
 | Command | Purpose |
 |---|---|
 | `govorders backfill --from D [--to D]` | Resumable historical capture → ingest → extract, then resolve and dedup |
+| `govorders history [--minutes N] [--floor D]` | The history walk: BSE's archive, newest days first, time-boxed and resumable (the Historical orders tab) |
 | `govorders worker [--once poll\|nightly]` | Scheduler, or a single job (for cron-style hosting) |
 | `govorders capture bse\|nse-rss\|nse-pr\|all\|watch` | Capture only |
 | `govorders ingest` · `extract` · `resolve` · `dedup` · `enrich` | Individual pipeline stages. Each is idempotent; `extract --reprocess` re-reads filings. |
@@ -221,7 +248,7 @@ All settings are environment variables prefixed `GOVORDERS_` (or a `.env` file i
 | `govorders eval` | Check against the audited labels (`backend/eval/labels/`) |
 | `govorders serve` | The API and the built dashboard |
 | `govorders doctor` | Check from this machine that BSE and NSE answer the way the worker needs |
-| `govorders cloud-run --job poll\|nightly --data DIR` | One scheduled run on GitHub Actions: the job, then the dashboard's data files (docs/GITHUB.md) |
+| `govorders cloud-run --job poll\|nightly\|history --data DIR` | One scheduled run on GitHub Actions: the job, then the dashboard's data files (docs/GITHUB.md) |
 | `govorders site-build --bundle FILE --out DIR` | The published copy of the dashboard app: a folder for hosting and one self-contained file |
 | `govorders app-data --out DIR` | This database as the dashboard app's data (its store and the page's bundle) |
 | `govorders static-parity` | Ask the API and the published copy the same ~600 questions; report any difference |

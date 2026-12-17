@@ -30,6 +30,8 @@ ANN_PAGE = f"{BSE_WWW}/corporates/ann.html"
 ANN_ENDPOINT = f"{BSE_API}/AnnSubCategoryGetData/w"
 ATTACH_LIVE = f"{BSE_WWW}/xml-data/corpfiling/AttachLive/"
 ATTACH_HIS = f"{BSE_WWW}/xml-data/corpfiling/AttachHis/"
+# older filings (PDFFLAG 2, e.g. 2017) are kept by the month they were filed: CorpAttachment/2017/6/<file>
+ATTACH_CORP = f"{BSE_WWW}/xml-data/corpfiling/CorpAttachment/"
 RSS_URL = f"{BSE_WWW}/data/xml/announcements.xml"
 BHAVCOPY_URL = f"{BSE_WWW}/download/BhavCopy/Equity/BhavCopy_BSE_CM_0_0_0_{{ymd}}_F_0000.CSV"
 
@@ -144,11 +146,21 @@ class BseSource:
     # -- attachments ----------------------------------------------------------------------------
     @staticmethod
     def attachment_urls(row: dict) -> list[str]:
+        """Where the filing's document may be, most likely first: AttachLive while it is new, AttachHis later,
+        and CorpAttachment/<year>/<month>/ for older filings (PDFFLAG 2), by the month of the filing (the
+        dissemination's, then the submission's when it differs)."""
         name = (row.get("ATTACHMENTNAME") or "").strip()
         if not name:
             return []
         flag = str(row.get("PDFFLAG", "0")).strip()
         live, his = ATTACH_LIVE + name, ATTACH_HIS + name
+        if flag == "2":
+            months: list[str] = []
+            for k in ("NEWS_DT", "DissemDT", "DT_TM", "News_submission_dt"):
+                ts = parse_bse_ts(row.get(k))
+                if ts is not None and (m := f"{ts.year}/{ts.month}/") not in months:
+                    months.append(m)
+            return [ATTACH_CORP + m + name for m in months] + [his, live]
         return [his, live] if flag == "1" else [live, his]
 
     def download_attachment(self, row: dict) -> tuple[str, bytes, str]:

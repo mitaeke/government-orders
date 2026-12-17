@@ -53,6 +53,8 @@ class Settings(BaseSettings):
 
     # Text extraction
     enable_ocr: bool = True
+    fresh_days: int = Field(default=90, ge=1, description="Orders of this many days, up to the newest one, are "
+                            "'fresh'; older ones are 'historical' (the dashboard's two order tabs).")
     tesseract_cmd: str = "tesseract"
 
     # API

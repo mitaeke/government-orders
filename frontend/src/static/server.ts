@@ -17,6 +17,15 @@ export interface Bundle {
   review: { stats: Rec; duplicates: Rec[]; filings: Rec[]; audit: { total: number; items: Rec[] }; known_families?: string[] };
   settings: { govt_threshold_pct: number };
   status: Rec | null;
+  /** On the website the older orders are separate files, loaded when a question needs them
+   *  (govorders.export.appdata.split_bundle); null or absent: the bundle holds every order. */
+  history_parts?: { events: string; orders: number; from: string; details: Record<string, string> } | null;
+}
+
+/** The historical part of a split bundle (data/history.json). */
+export interface HistoryPart {
+  events: Rec[];
+  companies: Bundle["companies"];
 }
 
 export class HttpError extends Error {
@@ -260,7 +269,7 @@ export function parseFilters(p: URLSearchParams, defaultThreshold: number): Filt
     threshold: threshold ?? defaultThreshold,
     include_fi: bool(p, "include_fi", false),
     end_client: bool(p, "end_client", false),
-    review: pattern(p, "review", ["accepted", "review", "all"], "accepted") as string,
+    review: pattern(p, "review", ["accepted", "text", "review", "all"], "accepted") as string,
     include_related: bool(p, "include_related", false),
   };
 }
@@ -334,6 +343,7 @@ export function matcher(f: Filters, withSection = true): (e: Rec) => boolean {
     if (f.materiality_max !== null && !(e.materiality_pct !== null && e.materiality_pct < f.materiality_max)) return false;
     if (like && !(like(e.company_name) || like(e.awarder_name) || like(e.headline) || like(e.awarder_descriptor))) return false;
     if (f.review === "accepted" && !isFalse(e.needs_review)) return false;
+    if (f.review === "text" && !(isFalse(e.needs_review) || isTrue(e.text_only))) return false;
     if (f.review === "review" && !isTrue(e.needs_review)) return false;
     if (!f.include_related && !(e.related_party === null || e.related_party === false)) return false;
     return true;
@@ -380,6 +390,7 @@ export function orderOut(e: Rec, section: string, f: Filters): Rec {
     dedup_rule: e.dedup_rule, materiality_pct: e.materiality_pct, sector: e.sector,
     needs_review: e.needs_review,
     review_reasons: e.review_reasons || [],
+    text_only: isTrue(e.text_only),
     badges: badges(e, section, f),
   };
 }
@@ -388,7 +399,7 @@ function marketOut(m: Rec | null | undefined, withPath = true): Rec | null {
   if (!m) return null;
   const out: Rec = {
     exchange: m.exchange, ref_day: m.ref_day, mcap_cr: cr(m.mcap_inr), mcap_source: m.mcap_source,
-    t0: m.t0, ret_t0: m.ret_t0, ar_t0: m.ar_t0, ar_t1: m.ar_t1, car_0_5: m.car_0_5,
+    mcap_as_of: m.mcap_day ?? null, t0: m.t0, ret_t0: m.ret_t0, ar_t0: m.ar_t0, ar_t1: m.ar_t1, car_0_5: m.car_0_5,
     vol_ratio: m.vol_ratio, benchmark: m.benchmark, complete: m.complete, flags: m.flags || [],
   };
   if (withPath) out.path = m.path || [];
@@ -479,6 +490,9 @@ function period(iso: string, bucket: string): string {
   return isoOf(n + ((7 - dow) % 7) - 6); // date(d, 'weekday 0', '-6 days'): the Monday of its week
 }
 
+/** Endpoints answered from figures the build worked out over all the orders (no order records needed). */
+const FROM_THE_BUNDLE = new Set(["/api/meta", "/api/health/data", "/api/review/status", "/api/review/stats", "/api/review/audit", "/api/review/awarders"]);
+
 class Api {
   b: Bundle;
   events: Rec[];
@@ -488,6 +502,10 @@ class Api {
   awardersById: Map<number, Rec>;
   awardersByKey: Map<string, Rec>;
 
+  /** none: the bundle holds every order; pending: the older orders are a file not loaded yet; loaded; unavailable:
+   *  they cannot be loaded here (the one-file download) */
+  historyState: "none" | "pending" | "loaded" | "unavailable";
+
   constructor(b: Bundle) {
     this.b = b;
     this.events = b.events;
@@ -496,6 +514,43 @@ class Api {
     this.companies = new Map(b.companies.map((c) => [c.id, c]));
     this.awardersById = new Map(b.awarders.map((a) => [a.awarder_id, a]));
     this.awardersByKey = new Map(b.awarders.map((a) => [a.key, a]));
+    this.historyState = b.history_parts ? "pending" : "none";
+  }
+
+  /** Add the older orders (data/history.json): after this the answers are those of the whole bundle. */
+  addHistory(h: HistoryPart) {
+    const known = this.byKey;
+    const add = h.events.filter((e) => !known.has(e.key));
+    // the bundle's order: newest first (both parts are sorted so; the older part comes after)
+    this.events = [...this.events, ...add];
+    for (const e of add) known.set(e.key, e);
+    for (const c of h.companies) if (!this.companies.has(c.id)) this.companies.set(c.id, c);
+    this.historyState = "loaded";
+  }
+
+  /** Add order details (a year's data/history-details-<year>.json). */
+  addDetails(list: Rec[]) {
+    for (const d of list) if (!this.details.has(d.key)) this.details.set(d.key, d);
+  }
+
+  /** The details file an order's detail is in, when it is not loaded yet. */
+  detailsFileFor(key: string): string | null {
+    if (this.details.has(key)) return null;
+    const e = this.byKey.get(key);
+    return e ? (this.b.history_parts?.details?.[String(e.ist_date).slice(0, 4)] ?? null) : null;
+  }
+
+  /** Whether answering this request needs the older orders that are not loaded yet. */
+  needsHistory(path: string): boolean {
+    if (this.historyState !== "pending") return false;
+    const url = new URL(path, "http://local");
+    const p = url.pathname.replace(/\/+$/, "");
+    if (FROM_THE_BUNDLE.has(p)) return false; // answered from what the build worked out over every order
+    const m = p.match(/^\/api\/orders\/([^/]+)$/);
+    if (m && m[1] !== "orders.csv") return !this.byKey.has(decodeURIComponent(m[1]));
+    const from = url.searchParams.get("date_from");
+    const fresh = this.b.meta?.fresh?.from;
+    return !(from && fresh && from >= fresh); // the fresh window is all in the main part
   }
 
   filters(p: URLSearchParams): Filters {
@@ -595,6 +650,7 @@ class Api {
       .sort((a, b) => cmp(a.period, b.period) || cmp(a.section, b.section));
     let reviewEvents: number | null = null;
     if (f.review === "accepted") reviewEvents = this.select({ ...f, review: "review" }).length;
+    else if (f.review === "text") reviewEvents = this.select({ ...f, review: "review" }).filter((e) => !isTrue(e.text_only)).length;
 
     const top = (col: (e: Rec) => any, label: string, n: number, where?: (e: Rec) => boolean, key?: [string, (e: Rec) => any]) => {
       const src = where ? rows.filter(where) : rows;
@@ -661,7 +717,18 @@ class Api {
     const groups = [...groupBy(rows, (e) => e.company_id).entries()].map(([cid, g]) => {
       const cars = g.filter((e) => e.market && isTrue(e.market.complete) && e.market.car_0_5 !== null).map((e) => e.market.car_0_5 as number);
       const mats = g.filter((e) => e.materiality_pct !== null).map((e) => e.materiality_pct as number);
+      // the market cap the largest order against market cap was compared with (insights.largest_vs_mcap)
+      let largest: Rec | null = null;
+      for (const e of g) {
+        if (e.materiality_pct === null || !e.market) continue;
+        const better =
+          largest === null ||
+          e.materiality_pct > largest.materiality_pct ||
+          (e.materiality_pct === largest.materiality_pct && (cmp(e.t_sort ?? "", largest.t_sort ?? "") > 0 || (e.t_sort === largest.t_sort && cmp(e.key, largest.key) > 0)));
+        if (better) largest = e;
+      }
       return {
+        _largest: largest ? { cr: cr(largest.market.mcap_inr), as_of: largest.market.mcap_day ?? null, source: largest.market.mcap_source } : null,
         company_id: cid,
         company_name: g.reduce((m: string | null, e) => (m === null || cmp(e.company_name, m) > 0 ? e.company_name : m), null),
         events: g.length,
@@ -679,10 +746,45 @@ class Api {
       return {
         company_id: g.company_id, company_name: g.company_name, events: g.events, last_date: g.last_date,
         max_materiality_pct: g.max_materiality_pct, mean_car_0_5: g._car === null ? null : pyRound(g._car, 5),
-        reaction_n: g.reaction_n, disclosed_cr: cr(g._v), ...facts,
+        reaction_n: g.reaction_n, disclosed_cr: cr(g._v), ...facts, max_materiality_mcap: g._largest,
       };
     });
     return { total: groups.length, items: withSections(items, "company_id", f, rows, (e) => e.company_id) };
+  }
+
+  // -- /api/schemes (insights.schemes) ---------------------------------------------------------------------------
+  schemesList(p: URLSearchParams): Rec {
+    const f = this.filters(p);
+    const fresh = this.b.meta.fresh ?? { days: null, from: null, through: null };
+    const freshFrom: string | null = fresh.from ?? null;
+    const by = new Map<string, Rec[]>();
+    for (const e of this.select(f)) {
+      for (const k of (e.schemes as string[]) || []) {
+        if (!by.has(k)) by.set(k, []);
+        by.get(k)!.push(e);
+      }
+    }
+    const later = (a: Rec, b: Rec) => cmp(a.ist_date, b.ist_date) || cmp(a.t_sort ?? "", b.t_sort ?? "") || cmp(a.key, b.key);
+    const items = ((this.b.meta.schemes as Rec[]) || []).map((sc) => {
+      const rows = by.get(sc.id) ?? [];
+      let last: Rec | null = null;
+      for (const e of rows) if (last === null || later(e, last) > 0) last = e;
+      const days = rows.map((e) => e.ist_date as string);
+      return {
+        scheme: sc.id,
+        label: sc.label,
+        launched: sc.launched ?? null,
+        events: rows.length,
+        fresh_events: freshFrom === null ? 0 : days.filter((d) => d >= freshFrom).length,
+        disclosed_cr: cr(pointSum(rows)),
+        companies: new Set(rows.map((e) => e.company_id).filter((x) => x !== null)).size,
+        first_date: days.length ? days.reduce((a, b) => (b < a ? b : a)) : null,
+        last_date: days.length ? days.reduce((a, b) => (b > a ? b : a)) : null,
+        last: last ? orderOut(last, sectionOf(last, f), f) : null,
+      };
+    });
+    items.sort((a, b) => (a.last_date === null ? 1 : 0) - (b.last_date === null ? 1 : 0) || cmp(b.last_date, a.last_date) || cmp(a.label, b.label));
+    return { fresh, items };
   }
 
   company(id: number, p: URLSearchParams): Rec {
@@ -869,6 +971,7 @@ class Api {
     if (path === "/api/stats/summary") return this.summary(p);
     if (path === "/api/stats/reaction") return this.reaction(p);
     if (path === "/api/companies") return this.companiesList(p);
+    if (path === "/api/schemes") return this.schemesList(p);
     if ((m = path.match(/^\/api\/companies\/(-?\d+)$/))) return this.company(Number(m[1]), p);
     if (path === "/api/awarders") return this.awardersList(p);
     if ((m = path.match(/^\/api\/awarders\/([^/]+)$/))) return this.awarder(decodeURIComponent(m[1]), p);

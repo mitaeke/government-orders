@@ -24,7 +24,15 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
-from govorders.api.filters import CRORE, SECTIONS, SIZE_BANDS, OrderFilters, events_query
+from govorders.api.filters import (
+    CRORE,
+    SECTIONS,
+    SIZE_BANDS,
+    OrderFilters,
+    events_query,
+    fresh_window,
+    history_info,
+)
 from govorders.config import get_settings
 from govorders.db.base import init_db, session_factory
 from govorders.db.models import (
@@ -79,7 +87,8 @@ def filters_dep(
     threshold: float | None = Query(None, ge=0, le=100, description="govt-linked threshold, % (default 24)"),
     include_fi: bool = Query(False, description="count LIC / bank / insurer portfolio stakes as government"),
     end_client: bool = Query(False, description="count orders for a government end client as government"),
-    review: str = Query("accepted", pattern="^(accepted|review|all)$"),
+    review: str = Query("accepted", pattern="^(accepted|text|review|all)$",
+                        description="accepted | text (accepted, and orders read from prose) | review | all"),
     include_related: bool = False,
 ) -> OrderFilters:
     if section is not None and section not in SECTIONS:
@@ -149,6 +158,7 @@ def order_out(ev: OrderEvent, section: str, f: OrderFilters) -> dict[str, Any]:
         "dedup_rule": ev.dedup_rule, "materiality_pct": ev.materiality_pct, "sector": ev.sector,
         "needs_review": ev.needs_review,
         "review_reasons": ev.review_reasons or [],
+        "text_only": bool(ev.text_only),
         "badges": badges(ev, section, f.threshold, f.include_fi),
     }
 
@@ -217,8 +227,11 @@ def create_app(db_url: str | None = None, *, static_dir: str | Path | None = Non
             "fys": [r for (r,) in s.execute(select(E.fy).distinct().order_by(E.fy)) if r],
             "size_bands": [{"id": b[0], "label": b[1], "min_cr": b[2], "max_cr": b[3]} for b in SIZE_BANDS],
             "sectors": [{"id": k, "label": v} for k, v in default_tagger().sector_labels.items()],
-            "schemes": [{"id": k, "label": v} for k, v in default_tagger().scheme_labels.items()],
+            "schemes": [{"id": k, "label": v, "launched": default_tagger().scheme_launched.get(k)}
+                        for k, v in default_tagger().scheme_labels.items()],
             "date_range": {"min": lo, "max": hi},
+            "fresh": fresh_window(hi, get_settings().fresh_days),
+            "history": history_info(s),
             "defaults": {"threshold": get_settings().govt_threshold_pct, "include_fi": False,
                          "review": "accepted"},
             "versions": {"pipeline": PIPELINE_VERSION, "dedup": DEDUP_VERSION,
@@ -513,6 +526,9 @@ def stats_summary(s: Session, f: OrderFilters, *, bucket: str | None = None) -> 
     review_events = None
     if f.review == "accepted":
         review_events = s.scalar(replace(f, review="review").apply(select(func.count()).select_from(E))) or 0
+    elif f.review == "text":  # held for a reason other than prose-only evidence
+        review_events = s.scalar(replace(f, review="review").apply(select(func.count()).select_from(E)).where(
+            or_(E.text_only.is_(None), E.text_only.is_(False)))) or 0
 
     def top(col, label, n=10, *, where=None, key=None):
         cols = [col.label(label)] + ([key] if key is not None else [])

@@ -326,3 +326,56 @@ def test_a_list_is_found_behind_a_descriptive_bracket():
     c = parse_awarder_cell(cell)
     assert c.name == ("Bharat Petroleum Corporation Limited (BPCL), Indian Oil Corporation Limited (IOCL) and "
                       "Hindustan Petroleum Corporation Limited (HPCL)") and c.unit == ""
+
+
+def test_older_filings_do_not_misname_the_buyer():
+    """Defects found in an audit of 2019-2025 filings (the history walk)."""
+    from govorders.pipeline.extract.entities import find_awarders, name_problem
+
+    # J. Kumar 2024: "M/s." ended the span, and a river stretch "from Wakad bypass to Sangvi Bridge" was the buyer;
+    # "recieved" (sic) is a receive verb
+    t = ('The Company has recieved "Work Order" from M/s. Pune Municipal Corporation for the project: Developement '
+         'of Mula river from Wakad bypass to Sangvi Bridge (stretch 1, 2 & 3).')
+    assert {m.text for m in find_awarders(t)} == {"Pune Municipal Corporation"}
+    assert not find_awarders("order for the road from Wakad bypass to Sangvi Bridge")
+    # Waaree 2025: the awarder field held a sentence about the company
+    assert name_problem("The Company is engaged in development and implementation of Renewable Energy Project")
+    assert name_problem("Company today")
+    assert name_problem("IS Steel Ltd") is None and name_problem("Indian Oil Corporation Limited") is None
+    # L&T 2021: a PDF's fake bold read every word twice, behind "from the"
+    assert name_problem("from the the Rural Rural Water Water Supply Supply and and Sanitation Sanitation Department")
+    assert name_problem("Rural Rural Water Water Supply Department") == "noise_in_name"
+    assert name_problem("Walla Walla Council") is None and name_problem("The Indian Navy") is None
+    # Integra 2023: three buyers on separate lines of one cell, joined into one name with the last as its "unit"
+    c = parse_awarder_cell("Himalayan Bio Organic Foods Sarveshwar Overseas Limited Ayush International")
+    assert c.multiple
+    for one in ("GETCO LIMITED Sardar Patel Vidyut Bhavan", "Indian Oil Corporation Limited Panipat Refinery",
+                "Maharashtra State Power Generation Company Limited Koradi Thermal Power Station"):
+        assert not parse_awarder_cell(one).multiple, one
+
+
+def test_an_office_is_not_moved_behind_a_town():
+    # ARSS 2026: "Office of the Superintending Engineer Kataka (R&B) Division No.1, Kataka" named the buyer "Kataka"
+    c = parse_awarder_cell("Office of the Superintending Engineer Kataka (R&B) Division No.1, Kataka")
+    assert c.name.startswith("Office of the Superintending Engineer") and c.unit == "Kataka"
+    assert parse_awarder_cell("Office of the PCMM, East Coast Railway").name == "East Coast Railway"
+    assert parse_awarder_cell("Office of the Chief Engineer, NHAI").name == "NHAI"
+    assert parse_awarder_cell("Furnishing Division, Integral Coach Factory Chennai").name == "Integral Coach Factory Chennai"
+
+
+def test_buyer_names_from_the_october_2026_walk():
+    from govorders.pipeline.extract.entities import is_generic_descriptor, name_problem
+
+    # Knowledge Marine: "New" also begins names: the port authority was published as an undisclosed buyer
+    assert not is_generic_descriptor("New Mangalore Port Authority")
+    assert not is_generic_descriptor("New Delhi Municipal Council")
+    assert is_generic_descriptor("New client") and is_generic_descriptor("New Customer")
+    assert is_generic_descriptor("Large EPC Company") and is_generic_descriptor("a new customer")
+    # Accord Transformer: a sector named as the buyer is a description, not a name
+    assert is_generic_descriptor("Private Sector Engineering Company")
+    assert is_generic_descriptor("Renewable Energy Company") and not is_generic_descriptor("Adani Green Energy Limited")
+    # Magellanic Cloud, Welspun, KEC: a tender, a financial year or a headline's boast in the buyer's place
+    assert name_problem("Maharashtra'S E-Surveillance Tender Covering 1")
+    assert name_problem("Welspun USA facility during FY29")
+    assert name_problem("PGCIL ~Largest-ever single order in India T&D")
+    assert name_problem("Bank of Maharashtra") is None and name_problem("Pune Municipal Corporation") is None

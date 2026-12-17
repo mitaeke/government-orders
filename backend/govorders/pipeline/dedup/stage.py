@@ -36,7 +36,7 @@ from govorders.pipeline.twins import shingles
 
 log = logging.getLogger(__name__)
 
-DEDUP_VERSION = "d1.1"
+DEDUP_VERSION = "d1.2"
 CRORE = Decimal(10) ** 7
 _VALUE_COLS = ("value_basis", "currency", "amount", "amount_high", "amount_inr_stated", "gst", "band",
                "undisclosed_reason", "value_inr_min", "value_inr_max", "value_inr_sort", "fx_rate", "value_level",
@@ -197,9 +197,13 @@ class DedupStage:
                 ev.provenance = prov
 
         stats.nse_listings = self._attach_nse_listings([ev for ev, _ in events])
-        for ev, _ in events:
+        from govorders.review.queue import text_only
+
+        for ev, members in events:
             stats.both_exchanges += int(ev.on_bse and ev.on_nse)
             stats.with_xbrl += int(ev.has_xbrl)
+            ev.text_only = text_only(ev.needs_review, ev.review_reasons, inflow=ev.counts_as_inflow,
+                                     filed_as_order=any(anns[m.ann_id].tier == "order" for m in members))
         stats.redirects = self._redirects(old_members, key_of_item)
         return stats
 

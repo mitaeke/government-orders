@@ -99,6 +99,11 @@ def _day(value: str | None) -> date | None:
     return None
 
 
+# NSE's indices were called "CNX …" until November 2015: their old names, as the benchmarks are known now
+INDEX_RENAMES = {"CNX 500": "Nifty 500", "CNX Nifty": "Nifty 50", "S&P CNX Nifty": "Nifty 50",
+                 "S&P CNX 500": "Nifty 500"}
+
+
 def _rows(raw: bytes) -> list[dict[str, str]]:
     text = raw.decode("utf-8-sig", errors="replace")
     reader = csv.DictReader(io.StringIO(text))
@@ -125,6 +130,7 @@ def parse_nse_pr(day: date, members: dict[str, bytes]) -> DayFiles:
             mkt, series = r.get("MKT", ""), r.get("SERIES", "")
             if mkt == "Y":  # an index level
                 name = r.get("SECURITY", "")
+                name = INDEX_RENAMES.get(name, name)
                 if name:
                     out.indices.append(IndexRow(name=name, day=day, close=close, prev_close=_num(r.get("PREV_CL_PR"))))
                 continue

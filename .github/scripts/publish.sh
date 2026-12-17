@@ -6,15 +6,16 @@
 # The data is committed when the published orders changed, by the nightly run, and by every run when
 # ALWAYS_COMMIT=1 (a weekly schedule: each run's status is worth keeping).
 #
-# Needs: GH_TOKEN, GITHUB_REPOSITORY, GITHUB_REF_NAME, JOB (poll|nightly); run from the repository's root.
+# Needs: GH_TOKEN, GITHUB_REPOSITORY, GITHUB_REF_NAME, JOB (poll|nightly|history); run from the repository's root.
 set -euo pipefail
 
 DATA=dashboard/data
 PAGE=build/orderwatch-dashboard.html
 
 summary=$(python3 -c "
-import json; s = json.load(open('$DATA/status.json'))
+import json; s = json.load(open('$DATA/status.json')); h = s.get('history') or {}
 print(f\"{s['orders']:,} orders ({s['new_orders']:,} new), complete through {s.get('complete_through') or '-'}\"
+      + (f\", history back to {h['from']}\" if h.get('from') else '')
       + ('' if s['ok'] else ', LAST RUN FAILED'))")
 
 git config user.name "github-actions[bot]"

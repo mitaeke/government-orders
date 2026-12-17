@@ -21,6 +21,7 @@ import {
   type ReviewStats,
 } from "../lib/review";
 import { useSearchState } from "../lib/router";
+import { TabGuide } from "../components/TabGuide";
 
 type Kind = "orders" | "duplicates" | "filings" | "audit";
 const PAGE = 50;
@@ -695,6 +696,7 @@ export function ReviewPage() {
         </nav>
       </AppHeader>
       <main className="mx-auto max-w-[1400px] space-y-4 px-4 py-4">
+        <TabGuide page="review" />
         <AccessBar access={access} />
         {kind === "orders" && <OrdersQueue st={st} set={set} stats={s} canWrite={canWrite} />}
         {kind === "duplicates" && <DuplicatesQueue canWrite={canWrite} />}

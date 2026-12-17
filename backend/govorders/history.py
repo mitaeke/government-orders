@@ -1,0 +1,226 @@
+"""Historical orders: BSE's archive, walked back from the day before the first day the live data holds to a
+floor (1 April 2015 by default: the start of FY 2015-16, just before SEBI's listing rules made order
+disclosures a defined category, and before most of today's flagship schemes began), newest day first.  Each
+scheduled run adds the next stretch of the past, so the most recent history fills first; the walk ends at the
+floor.
+
+Each chunk of days runs the same steps as :mod:`govorders.backfill`, on BSE only:
+
+1. every announcement of each day is listed, and the documents of the filings whose subject or headline names
+   an order (triage tiers ``order`` and ``hint``) are downloaded and read.  General updates (tier ``generic``)
+   are left out of history: in the live data about 2% of orders came from them, and reading them would make
+   the walk about ten times longer;
+2. the days are ingested and the new filings read;
+3. market data around the chunk: NSE's daily files from 45 days before it to 12 days after (prices, index
+   levels, and market caps where the files carry them, from 2024), kept only for the companies with orders in
+   the chunk, so years of history stay small.
+
+NSE's documents of past days cannot be fetched (its archive keeps the text of announcements, not the files),
+so an order filed only on NSE is not in history.  The cursor (``ingest_state`` key ``history:walk``) records
+the oldest day done; a failed listing stops the run before that chunk, and the next run retries it.  A run
+stops starting chunks when its time budget is spent, then awarders are resolved and orders deduplicated (and
+enriched) once, over the whole database.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+
+from sqlalchemy import distinct, select
+from sqlalchemy.orm import Session
+
+from govorders.db.models import Announcement, IngestState, OrderItem
+
+log = logging.getLogger(__name__)
+
+HISTORY_KEY = "history:walk"
+FLOOR = date(2015, 4, 1)
+TIERS = ("order", "hint")
+MARKET_BEFORE_DAYS = 45  # the volume baseline (20 sessions) and the five sessions before the news
+MARKET_AFTER_DAYS = 12  # T0 to T+5, with holidays
+
+
+@dataclass
+class HistoryOptions:
+    to: date  # the newest day of the walk (fixed when the walk starts)
+    floor: date = FLOOR
+    chunk_days: int = 7
+    budget_s: float = 4 * 3600.0  # stop starting chunks after this long
+    tiers: tuple[str, ...] = TIERS
+    market: bool = True
+    finish: bool = True  # resolve + dedup (+ enrich) when the run ends
+
+
+@dataclass
+class HistoryReport:
+    chunks: int = 0
+    days: int = 0
+    downloads: int = 0
+    failures: int = 0
+    created: int = 0
+    extracted: int = 0
+    oldest: str | None = None  # the oldest day the walk has done, after this run
+    complete: bool = False
+    stopped: str | None = None
+    finish: dict = field(default_factory=dict)
+    seconds: float = 0.0
+
+    def summary(self) -> str:
+        parts = [f"history: {self.days} days in {self.chunks} chunks back to {self.oldest or '-'}",
+                 f"downloads={self.downloads} failures={self.failures} new_filings={self.created} "
+                 f"extracted={self.extracted} in {self.seconds / 60:.1f} min"]
+        if self.complete:
+            parts.append("the walk is complete")
+        if self.stopped:
+            parts.append(f"STOPPED: {self.stopped}")
+        return "; ".join(parts)
+
+
+def walk_state(s: Session) -> dict | None:
+    row = s.get(IngestState, HISTORY_KEY)
+    return dict(row.value) if row is not None and row.value else None
+
+
+def next_chunk(state: dict | None, opts: HistoryOptions) -> tuple[date, date] | None:
+    """The next days to walk, newest first, or None when the walk has reached its floor."""
+    floor = date.fromisoformat(state["floor"]) if state else opts.floor
+    oldest = date.fromisoformat(state["from"]) if state and state.get("from") else None
+    last = (oldest - timedelta(days=1)) if oldest else (date.fromisoformat(state["to"]) if state else opts.to)
+    if last < floor:
+        return None
+    return max(floor, last - timedelta(days=opts.chunk_days - 1)), last
+
+
+class HistoryWalk:
+    def __init__(self, session: Session, corpus_dir: Path, *, capturer=None, client=None, ocr: bool = True,
+                 tesseract_cmd: str | None = None, threshold: float = 24.0,
+                 progress: Callable[[str], None] | None = None, clock: Callable[[], float] = time.monotonic,
+                 backfill=None, market=None) -> None:
+        from govorders.backfill import Backfill
+
+        self.s = session
+        self.corpus_dir = Path(corpus_dir)
+        self.client = client
+        self.progress = progress or log.info
+        self.clock = clock
+        self.bf = backfill or Backfill(session, corpus_dir, capturer=capturer, client=client, ocr=ocr,
+                                       tesseract_cmd=tesseract_cmd, threshold=threshold, progress=self.progress)
+        self._market = market
+
+    # -- the cursor ---------------------------------------------------------------------------------------
+    def state(self) -> dict | None:
+        return walk_state(self.s)
+
+    def _save(self, opts: HistoryOptions, oldest: date, *, runs_delta: int = 0) -> dict:
+        row = self.s.get(IngestState, HISTORY_KEY)
+        if row is None:
+            row = IngestState(key=HISTORY_KEY)
+            self.s.add(row)
+        prev = dict(row.value or {})
+        now = datetime.now(UTC).isoformat(timespec="seconds")
+        value = {
+            "to": prev.get("to") or opts.to.isoformat(),
+            "floor": prev.get("floor") or opts.floor.isoformat(),
+            "from": oldest.isoformat(),
+            "tiers": sorted(prev.get("tiers") or opts.tiers),
+            "market": bool(prev.get("market", opts.market)),
+            "started_at": prev.get("started_at") or now,
+            "updated_at": now,
+            "runs": int(prev.get("runs") or 0) + runs_delta,
+        }
+        value["complete"] = value["from"] <= value["floor"]
+        row.value = value
+        row.updated_at = datetime.now(UTC)
+        self.s.commit()
+        return value
+
+    # -- the steps ----------------------------------------------------------------------------------------
+    def market(self):
+        if self._market is None:
+            from govorders.market.load import MarketData
+
+            self._market = MarketData(self.s, self.corpus_dir, client=self.client, progress=self.progress)
+        return self._market
+
+    def companies_with_orders(self, first: date, last: date) -> set[int]:
+        """Companies with an order read from these days' filings (accepted or held)."""
+        q = (select(distinct(OrderItem.company_id)).join(Announcement, Announcement.id == OrderItem.announcement_id)
+             .where(Announcement.ist_date >= first, Announcement.ist_date <= last, OrderItem.company_id.is_not(None)))
+        return {cid for (cid,) in self.s.execute(q)}
+
+    def chunk(self, first: date, last: date, opts: HistoryOptions, rep: HistoryReport) -> None:
+        from govorders.backfill import BackfillOptions, BackfillReport
+
+        bopts = BackfillOptions(start=first, end=last, chunk_days=opts.chunk_days, tiers=tuple(opts.tiers),
+                                bse=True, nse=False, market=False, extract=True, finish=False,
+                                store_tiers=tuple(opts.tiers))
+        brep = BackfillReport()
+        self.bf.check_disk(bopts)
+        self.bf.capture(first, last, bopts, brep)  # raises BackfillStop when a day's listing is incomplete
+        self.bf.ingest(first, last, bopts, brep)
+        self.bf.extract(first, last, bopts, brep)
+        rep.downloads += brep.downloads
+        rep.failures += brep.failures
+        rep.created += brep.created
+        rep.extracted += brep.extracted
+        if opts.market:
+            cids = self.companies_with_orders(first, last)
+            if cids:
+                lo, hi = first - timedelta(days=MARKET_BEFORE_DAYS), last + timedelta(days=MARKET_AFTER_DAYS)
+                md = self.market()
+                md.fetch(lo, hi, nse=True, bse=False)
+                md.load(lo, hi, companies=cids)
+
+    # -- the run --------------------------------------------------------------------------------------------
+    def run(self, opts: HistoryOptions) -> HistoryReport:
+        from govorders.backfill import BackfillStop
+
+        t0 = self.clock()
+        rep = HistoryReport()
+        state = self.state()
+        if state is None:
+            self.progress(f"history: a new walk back from {opts.to} to {opts.floor}")
+        longest = 0.0
+        while True:
+            nxt = next_chunk(state, opts)
+            if nxt is None:
+                rep.complete = True
+                break
+            spent = self.clock() - t0
+            if rep.chunks and spent + longest * 1.5 > opts.budget_s:
+                self.progress(f"history: time budget spent ({spent / 60:.0f} min); continuing next run")
+                break
+            first, last = nxt
+            started = self.clock()
+            try:
+                self.chunk(first, last, opts, rep)
+            except BackfillStop as exc:
+                rep.stopped = str(exc)
+                self.progress(f"history: stopping before {first}..{last}: {exc}")
+                break
+            state = self._save(opts, first)
+            rep.chunks += 1
+            rep.days += (last - first).days + 1
+            took = self.clock() - started
+            longest = max(longest, took)
+            self.progress(f"history: {first}..{last} done in {took / 60:.1f} min")
+        state = self._save(opts, date.fromisoformat(state["from"]), runs_delta=1) if state and state.get("from") \
+            else state
+        rep.oldest = state.get("from") if state else None
+        rep.complete = bool(state and state.get("complete"))
+        if opts.finish and rep.chunks:
+            from govorders.backfill import BackfillOptions, BackfillReport
+
+            brep = BackfillReport()
+            self.bf.finish(BackfillOptions(start=opts.floor, end=opts.to), brep)
+            rep.finish = brep.finish
+        rep.seconds = self.clock() - t0
+        return rep
+
+
+__all__ = ["FLOOR", "HISTORY_KEY", "HistoryOptions", "HistoryReport", "HistoryWalk", "next_chunk", "walk_state"]

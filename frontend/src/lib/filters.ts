@@ -6,12 +6,19 @@ export type Tab = "overview" | SectionId;
 export const TABS: Tab[] = ["overview", "government", "private", "international", "mixed"];
 
 export type DatePreset = "7d" | "30d" | "90d" | "fytd" | "all" | "custom";
-export type Review = "accepted" | "all" | "review";
+/** accepted: verified orders; text: verified and those read from a filing's sentences (unverified, marked) */
+export type Review = "accepted" | "text" | "all" | "review";
 export type Metric = "value" | "count";
+/** Fresh: the 90 days of filings up to the newest order (they roll on with every update); historical: before. */
+export type Period = "fresh" | "history" | "all";
+export const PERIODS: Period[] = ["fresh", "history", "all"];
 
 export interface Filters {
   tab: Tab;
+  /** the order period of the analysis pages (Companies, Awarders, Materiality); the two order tabs fix their own */
+  period: Period;
   preset: DatePreset;
+  fy: string | null;
   date_from: string | null;
   date_to: string | null;
   bands: string[];
@@ -26,6 +33,8 @@ export interface Filters {
   exchange: string | null;
   q: string;
   review: Review;
+  /** the Historical orders tab's status (it shows orders read from text by default) */
+  hreview: Review;
   subclass: string[];
   state: string | null;
   country: string | null;
@@ -44,7 +53,9 @@ export interface Filters {
 
 export const DEFAULTS: Filters = {
   tab: "overview",
+  period: "fresh",
   preset: "all",
+  fy: null,
   date_from: null,
   date_to: null,
   bands: [],
@@ -59,6 +70,7 @@ export const DEFAULTS: Filters = {
   exchange: null,
   q: "",
   review: "accepted",
+  hreview: "text",
   subclass: [],
   state: null,
   country: null,
@@ -94,6 +106,7 @@ export function parseFilters(search: string): Filters {
   }
   const out = f as unknown as Filters;
   if (!TABS.includes(out.tab)) out.tab = "overview";
+  if (!PERIODS.includes(out.period)) out.period = "fresh";
   return out;
 }
 
@@ -142,14 +155,45 @@ export function presetRange(preset: DatePreset, today = new Date()): { from: str
   }
 }
 
+function dayBefore(iso: string): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+const later = (a: string | null, b: string) => (a !== null && a > b ? a : b);
+const earlier = (a: string | null, b: string) => (a !== null && a < b ? a : b);
+
+export interface QueryOptions {
+  withSection?: boolean;
+  /** the period to cut the dates to (default: the filters' own) */
+  period?: Period;
+  /** the first day of the fresh window (meta.fresh.from): without it no period cut is made */
+  freshFrom?: string | null;
+  /** the status to ask for (default: the filters' own) */
+  review?: Review;
+}
+
+/** The dates a query covers: the preset or custom range, cut to the period. Relative presets (last 7 days…) mean
+ *  nothing among historical orders, so there only a custom range or a financial year narrows them. */
+export function periodRange(f: Filters, period: Period, freshFrom: string | null | undefined): { from: string | null; to: string | null } {
+  let r = f.preset === "custom" ? { from: f.date_from, to: f.date_to } : presetRange(f.preset);
+  if (period === "history" && f.preset !== "custom") r = { from: null, to: null };
+  if (freshFrom) {
+    if (period === "fresh") r = { from: later(r.from, freshFrom), to: r.to };
+    else if (period === "history") r = { from: r.from, to: earlier(r.to, dayBefore(freshFrom)) };
+  }
+  return r;
+}
+
 /** Query string for the API: the filters that scope data (not view state such as sort or tab). */
-export function apiQuery(f: Filters, opts: { withSection?: boolean } = {}): string {
+export function apiQuery(f: Filters, opts: QueryOptions = {}): string {
   const p = new URLSearchParams();
   const withSection = opts.withSection ?? true;
   if (withSection && f.tab !== "overview") p.set("section", f.tab);
-  const r = f.preset === "custom" ? { from: f.date_from, to: f.date_to } : presetRange(f.preset);
+  const r = periodRange(f, opts.period ?? f.period, opts.freshFrom);
   if (r.from) p.set("date_from", r.from);
   if (r.to) p.set("date_to", r.to);
+  if (f.fy) p.set("fy", f.fy);
   if (f.bands.length) p.set("bands", f.bands.join(","));
   if (f.value_min_cr !== null) p.set("value_min_cr", String(f.value_min_cr));
   if (f.value_max_cr !== null) p.set("value_max_cr", String(f.value_max_cr));
@@ -161,7 +205,8 @@ export function apiQuery(f: Filters, opts: { withSection?: boolean } = {}): stri
   if (f.inflow_only) p.set("inflow_only", "true");
   if (f.exchange) p.set("exchange", f.exchange);
   if (f.q.trim()) p.set("q", f.q.trim());
-  if (f.review !== "accepted") p.set("review", f.review);
+  const review = opts.review ?? f.review;
+  if (review !== "accepted") p.set("review", review);
   if (f.subclass.length) p.set("subclass", f.subclass.join(","));
   if (f.state) p.set("state", f.state);
   if (f.country) p.set("country", f.country);

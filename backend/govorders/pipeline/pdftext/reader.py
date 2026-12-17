@@ -187,6 +187,7 @@ def _finish(content: bytes, raw_pages: list, n_pages: int, warnings: list[str], 
                               char_count=sum(len(w["text"]) for w in words), cid_count=cid_count, quality=q))
 
     ocr_pages: list[int] = []
+    ocr_failed: list[int] = []
     if ocr:
         from govorders.pipeline.pdftext import ocr as ocrmod
 
@@ -195,8 +196,9 @@ def _finish(content: bytes, raw_pages: list, n_pages: int, warnings: list[str], 
             for p in todo:
                 try:
                     words = ocrmod.ocr_page_words(content, p.number - 1, cmd=tesseract_cmd)
-                except Exception as exc:  # OCR is best effort: the page stays as it was
+                except Exception as exc:  # the page stays as it was; the reading is marked incomplete
                     warnings.append(f"page {p.number}: OCR failed: {exc}")
+                    ocr_failed.append(p.number)
                     continue
                 lines = lines_from_ocr(p.number, words)
                 text = "\n".join(ln.text for ln in lines)
@@ -208,7 +210,8 @@ def _finish(content: bytes, raw_pages: list, n_pages: int, warnings: list[str], 
         elif todo:
             warnings.append("pages without text layer; OCR unavailable")
     return assemble(pages, n_pages=n_pages if raw_pages else 0, is_label_start=is_label_start,
-                    cid_map=cid_map, unresolved=unresolved_count, warnings=warnings, ocr_pages=ocr_pages)
+                    cid_map=cid_map, unresolved=unresolved_count, warnings=warnings, ocr_pages=ocr_pages,
+                    ocr_failed=ocr_failed)
 
 
 def assemble(
@@ -220,6 +223,7 @@ def assemble(
     unresolved: int = 0,
     warnings: list[str] | None = None,
     ocr_pages: list[int] | None = None,
+    ocr_failed: list[int] | None = None,
 ) -> DocText:
     """Build key/value pairs, narrative and full text from (possibly OCR'd) pages."""
     from govorders.pipeline.extract.labels import match_label
@@ -288,7 +292,7 @@ def assemble(
     full_text = "\n".join(ln.text for p in pages for ln in p.lines)
     return DocText(pages=pages, kv=kv, narrative=narrative, full_text=full_text, n_pages=n_pages, prose=prose,
                    bands=bands, cid_map=cid_map or {}, unresolved_cids=unresolved, warnings=warnings or [],
-                   ocr_pages=ocr_pages or [])
+                   ocr_pages=ocr_pages or [], ocr_failed=ocr_failed or [])
 
 
 def _table_as_text(t: Table) -> str:

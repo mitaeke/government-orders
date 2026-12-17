@@ -105,6 +105,9 @@ OUTBOUND_RE = re.compile(
     r"(?:issued\s+|awarded\s+|placed\s+|given\s+)?(?:to|on)\s+m/s\.?\s*[A-Z]|"
     r"\b(?:placed|placing)\s+(?:an?\s+)?(?:\w+\s+){0,3}orders?\s+(?:\w+\s+){0,4}?on\s+(?:m/s\.?\s*)?[A-Z]|"
     r"\bissued\s+(?:an?\s+|the\s+)?(?:loa|letter\s+of\s+award|work\s+order|purchase\s+order)\s+to\s+(?:m/s\.?\s*)?[A-Z]|"
+    # "Signing and Issuance of Letter of Intent to Elekta Solutions AB, Sweden, for the proposed procurement of …"
+    r"\bissu(?:e|ance|ing)\s+of\s+(?:an?\s+|the\s+)?(?:loa|loi|letters?\s+of\s+(?:award|intent|acceptance)|work\s+orders?|"
+    r"purchase\s+orders?)\s+to\s+(?:m/s\.?\s*)?[A-Z]|"
     r"\bappointed\s+(?:m/s\.?\s*)?[A-Z][\w&.\- ]{2,80}\s+as\s+(?:the\s+)?(?:epc|bop|civil|main)\s+contractor",
     re.I,
 )

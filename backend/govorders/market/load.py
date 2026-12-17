@@ -142,9 +142,16 @@ class MarketData:
             isin.setdefault(isn, cid)
         return nse, bse, isin
 
-    def load(self, start: date, end: date) -> MarketStats:
+    def load(self, start: date, end: date, *, companies: set[int] | None = None) -> MarketStats:
+        """Load the cached files of these days.  With ``companies`` (the history walk: only the companies with
+        orders around those days, so years of history stay small) only their prices, market caps and
+        corporate actions are replaced; index levels always are."""
         st = MarketStats()
         nse_map, bse_map, isin_map = self._maps()
+        if companies is not None:
+            nse_map = {k: v for k, v in nse_map.items() if v in companies}
+            bse_map = {k: v for k, v in bse_map.items() if v in companies}
+            isin_map = {k: v for k, v in isin_map.items() if v in companies}
         for day in weekdays(start, end):
             loaded = False
             p = nse_pr_path(self.corpus_dir, day)
@@ -156,13 +163,13 @@ class MarketData:
                     st.failed += 1
                     self.progress(f"market NSE {day}: bad zip {p.name}")
                 else:
-                    self._store(parse_nse_pr(day, members), "NSE", nse_map, isin_map, st)
+                    self._store(parse_nse_pr(day, members), "NSE", nse_map, isin_map, st, companies)
                     loaded = True
             b = bse_bhav_path(self.corpus_dir, day)
             if b.exists():
                 files = parse_bse_bhavcopy(b.read_bytes())
                 if files is not None and files.day == day:
-                    self._store(files, "BSE", bse_map, isin_map, st)
+                    self._store(files, "BSE", bse_map, isin_map, st, companies)
                     loaded = True
             if loaded:
                 st.days += 1
@@ -170,12 +177,14 @@ class MarketData:
         self.progress(f"market load {start}..{end}: {st.summary()}")
         return st
 
-    def _store(self, f: DayFiles, ex: str, key_map: dict[str, int], isin_map: dict[str, int], st: MarketStats) -> None:
+    def _store(self, f: DayFiles, ex: str, key_map: dict[str, int], isin_map: dict[str, int], st: MarketStats,
+               companies: set[int] | None = None) -> None:
         rows: dict[int, dict] = {}
         for p in f.prices:
             cid = key_map.get(p.key.upper()) or (isin_map.get(p.isin) if p.isin else None)
             if cid is None:
-                st.unmapped[ex] += 1
+                if companies is None:
+                    st.unmapped[ex] += 1
                 continue
             prev = rows.get(cid)
             # one row per company and day: prefer the rolling series (EQ) over trade-for-trade
@@ -183,7 +192,10 @@ class MarketData:
                 continue
             rows[cid] = {"company_id": cid, "exchange": ex, "day": f.day, "series": p.series[:4], "close": p.close,
                          "prev_close": p.prev_close, "volume": p.volume, "turnover": p.turnover}
-        self.s.execute(delete(PriceDaily).where(PriceDaily.exchange == ex, PriceDaily.day == f.day))
+        gone = delete(PriceDaily).where(PriceDaily.exchange == ex, PriceDaily.day == f.day)
+        if companies is not None:
+            gone = gone.where(PriceDaily.company_id.in_(sorted(companies)))
+        self.s.execute(gone)
         if rows:
             self.s.execute(insert(PriceDaily), list(rows.values()))
         st.prices += len(rows)
@@ -203,7 +215,10 @@ class MarketData:
             if cid not in caps or _series_rank(m.series) < _series_rank(caps[cid]["_series"]):
                 caps[cid] = {"company_id": cid, "day": f.day, "mcap_inr": m.mcap_inr, "shares": m.shares,
                              "source": "nse_mcap", "_series": m.series}
-        self.s.execute(delete(MarketCap).where(MarketCap.day == f.day, MarketCap.source == "nse_mcap"))
+        gone = delete(MarketCap).where(MarketCap.day == f.day, MarketCap.source == "nse_mcap")
+        if companies is not None:
+            gone = gone.where(MarketCap.company_id.in_(sorted(companies)))
+        self.s.execute(gone)
         if caps:
             self.s.execute(insert(MarketCap), [{k: v for k, v in c.items() if k != "_series"} for c in caps.values()])
         st.mcaps += len(caps)

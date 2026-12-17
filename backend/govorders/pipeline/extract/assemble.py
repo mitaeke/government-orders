@@ -54,7 +54,9 @@ REJECT_ALWAYS_RE = re.compile(
     r"order\s+book|order\s+inflows?|cumulative\s+(?:order|inflow)|till\s+date|so\s+far|ytd|year\s+to\s+date|total\s+orders|"
     r"paid[\s-]up|share\s+capital|market\s+cap\w*|profit|ebitda|loan|borrowing|debt|credit\s+facilit\w+|penalty|fine|"
     r"dividend|equity|preferential|warrants?|ipo|issue\s+size|fund\s+rais\w+|nav\b|tender\s+fee|processing\s+fee|"
-    r"concession\s+fees?|licen[cs]e\s+fees?|lease\s+rent\w*|royalty|upfront\s+premium)\b",
+    r"concession\s+fees?|licen[cs]e\s+fees?|lease\s+rent\w*|royalty|upfront\s+premium|"
+    # a real-estate project's gross development value, not the order's: "having an estimated GDV of ₹250 crores"
+    r"gdv|gross\s+development\s+value)\b",
     re.I,
 )
 # Additionally rejected in free text (in a labelled consideration cell they describe the order itself).
@@ -379,6 +381,8 @@ def _pick_value_from_text(text: str, *, level: int, source: str, default_unit=No
                 0 < nearest.start - f.end < 170 and re.search(r"equivalent|approx|i\.e|convert|translat|amounting|\binr\b|\brs\b", gap, re.I)):
             v = _amount_to_value(f, level=level, source=source)
             v.amount_inr_stated = str(nearest.value)
+            # a rate stays a rate in either currency: "Day Rate of Rs. 51,99,293 equivalent to USD 54,633"
+            v.periodic = v.periodic or nearest.periodic
             return v, notes + ["foreign_with_inr"]
     if len(keep) == 1:
         return _amount_to_value(keep[0], level=level, source=source), notes
@@ -795,6 +799,8 @@ def _assemble_one(idx, col, narrative, ctx: ExtractionContext, *, stage, directi
         elif ac.name:
             aw_cands.append((Candidate(ac.name, lvl, Evidence("annexure", cell[:240], lvl, row.page)), -1))
             it.awarder_unit = ac.unit[:200]
+            if ac.multiple:
+                it.review_reasons.append("awarder:multiple_candidates")
             _merge_hints(hints, ent.awarder_hints(" ".join([ac.name] + ac.appositives)))
         if ac.end_client:
             it.end_client = ac.end_client

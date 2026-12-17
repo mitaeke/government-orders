@@ -86,6 +86,7 @@ class DocText:
     cid_map: dict[str, str] = field(default_factory=dict)
     unresolved_cids: int = 0
     ocr_pages: list[int] = field(default_factory=list)
+    ocr_failed: list[int] = field(default_factory=list)  # pages that needed OCR and could not get it
     warnings: list[str] = field(default_factory=list)
 
     @property

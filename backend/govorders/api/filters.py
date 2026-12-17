@@ -8,7 +8,7 @@ percentages, so the threshold and the financial-investor toggle apply at query t
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy import ColumnElement, and_, case, exists, func, literal, or_, select
 from sqlalchemy.orm import aliased
@@ -77,7 +77,7 @@ class OrderFilters:
     threshold: float = 24.0
     include_fi: bool = False
     end_client: bool = False
-    review: str = "accepted"  # accepted | review | all
+    review: str = "accepted"  # accepted | text (accepted + read from text) | review | all
     include_related: bool = False
 
     def section_col(self) -> ColumnElement[str]:
@@ -174,6 +174,8 @@ class OrderFilters:
                              func.lower(E.headline).like(like), func.lower(E.awarder_descriptor).like(like)))
         if self.review == "accepted":
             conds.append(E.needs_review.is_(False))
+        elif self.review == "text":
+            conds.append(or_(E.needs_review.is_(False), E.text_only.is_(True)))
         elif self.review == "review":
             conds.append(E.needs_review.is_(True))
         if not self.include_related:
@@ -183,6 +185,25 @@ class OrderFilters:
     def apply(self, stmt: Select, *, with_section: bool = True) -> Select:
         conds = self.conditions(with_section=with_section)
         return stmt.where(*conds) if conds else stmt
+
+
+def fresh_window(newest: date | None, days: int) -> dict:
+    """The fresh orders' window: the ``days`` days up to the newest order's day (it moves on with every update,
+    so orders roll from fresh into historical by themselves).  Orders before ``from`` are historical."""
+    if newest is None:
+        return {"days": days, "from": None, "through": None}
+    return {"days": days, "from": (newest - timedelta(days=days - 1)).isoformat(), "through": newest.isoformat()}
+
+
+def history_info(s) -> dict | None:
+    """How far the history walk (govorders.history) has gone back, or None when this database has none."""
+    from govorders.history import walk_state
+
+    st = walk_state(s)
+    if not st:
+        return None
+    return {"floor": st.get("floor"), "from": st.get("from"), "to": st.get("to"), "complete": bool(st.get("complete")),
+            "tiers": st.get("tiers") or []}
 
 
 def events_query(f: OrderFilters) -> Select:

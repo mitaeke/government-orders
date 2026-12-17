@@ -182,6 +182,19 @@ def test_pruning_keeps_two_days_of_documents_the_newest_feed_snapshot_and_the_ma
     assert not (root / "files/bb").exists() and not (root / "files/cc").exists()  # empty folders go too
 
 
+def test_pruning_drops_the_history_walks_old_day_files_however_new(tmp_path):
+    now = datetime(2026, 12, 14, 6, 0, tzinfo=UTC)
+    root = tmp_path / "corpus"
+    files = {rel: root / "raw" / rel for rel in ("bse/ann/2017-06-13.json", "nse/pr/PR130617.zip",
+                                                 "nse/pr/PR111226.zip", "bse/ann/2026-12-13.json")}
+    for p in files.values():  # all written a minute ago
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("x")
+    prune_corpus(root, now=now)
+    assert not files["bse/ann/2017-06-13.json"].exists() and not files["nse/pr/PR130617.zip"].exists()
+    assert files["nse/pr/PR111226.zip"].exists() and files["bse/ann/2026-12-13.json"].exists()
+
+
 def test_a_pruned_document_never_erases_what_the_filing_was_read_as(tmp_path):
     url = _build(tmp_path / "corpus")
     with Session(get_engine(url)) as s:
@@ -192,6 +205,105 @@ def test_a_pruned_document_never_erases_what_the_filing_was_read_as(tmp_path):
         ExtractStage(s, tmp_path / "corpus", fx=FxConverter(s, offline=True), ocr=False).process(a, st)
         assert st.missing == 1 and len(a.items) == 1 and a.status == "processed"
         assert "not re-read" in a.error
+
+
+def _ocr_fails(monkeypatch, pages=(1,)):
+    """Every PDF read from now on reports that OCR could not run on ``pages``."""
+    import govorders.pipeline.runner as runner
+
+    real = runner.read_pdf
+
+    def read(content, **kw):
+        d = real(content, **kw)
+        d.ocr_failed = list(pages)
+        return d
+
+    monkeypatch.setattr(runner, "read_pdf", read)
+
+
+def test_an_ocr_failure_never_replaces_an_earlier_reading(tmp_path, monkeypatch):
+    url = _build(tmp_path / "corpus")
+    with Session(get_engine(url)) as s:
+        a = s.scalar(select(Announcement).where(Announcement.exch_id == "B2"))
+        before = [(it.value_inr_min, it.awarder_name, it.review_reasons) for it in a.items]
+        version = a.pipeline_version
+        _ocr_fails(monkeypatch, pages=(2,))
+        st = RunStats()
+        ExtractStage(s, tmp_path / "corpus", fx=FxConverter(s, offline=True), ocr=False).process(a, st)
+        s.commit()
+        assert st.ocr_kept == 1 and "kept_ocr_failed=1" in str(st)
+        assert [(it.value_inr_min, it.awarder_name, it.review_reasons) for it in a.items] == before
+        assert a.status == "processed" and a.pipeline_version == version
+        assert a.error == "not re-read: OCR failed on page 2; the earlier reading is kept"
+
+
+def test_a_first_reading_with_an_ocr_failure_is_held_and_read_again_later(tmp_path, monkeypatch):
+    url = _build(tmp_path / "corpus")
+    with Session(get_engine(url)) as s:
+        a = s.scalar(select(Announcement).where(Announcement.exch_id == "B2"))
+        first = (a.items[0].value_inr_min, a.items[0].review_reasons)
+        assert first[0] and "filing:ocr_failed" not in (first[1] or [])
+        a.items.clear()
+        a.status, a.pipeline_version = "new", None
+        s.commit()
+        with monkeypatch.context() as m:
+            _ocr_fails(m)
+            st = RunStats()
+            ExtractStage(s, tmp_path / "corpus", fx=FxConverter(s, offline=True), ocr=False).process(a, st)
+            s.commit()
+        assert st.ocr_partial == 1 and a.status == "processed" and a.pipeline_version is None
+        assert len(a.items) == 1 and a.items[0].needs_review
+        assert "filing:ocr_failed" in a.items[0].review_reasons
+        assert a.error.startswith("OCR failed on page 1")
+        # the next run covering the day reads it again, and a complete reading replaces the held one
+        stage = ExtractStage(s, tmp_path / "corpus", fx=FxConverter(s, offline=True), ocr=False)
+        assert a in stage.pending(days=(a.ist_date, a.ist_date))
+        st = RunStats()
+        stage.process(a, st)
+        s.commit()
+        assert st.ocr_kept == 0 and a.error is None and a.pipeline_version is not None
+        assert len(a.items) == 1 and (a.items[0].value_inr_min, a.items[0].review_reasons) == first
+
+
+def test_a_filing_read_as_not_an_order_with_a_page_missing_goes_to_review(tmp_path, monkeypatch):
+    url = _build(tmp_path / "corpus")
+    with Session(get_engine(url)) as s:
+        a = s.scalar(select(Announcement).where(Announcement.exch_id == "B2"))
+        a.items.clear()
+        a.status, a.pipeline_version = "new", None
+        a.subject, a.headline = "Intimation of Board Meeting", "Board meeting"
+        s.commit()
+        _ocr_fails(monkeypatch)
+        stage = ExtractStage(s, tmp_path / "corpus", fx=FxConverter(s, offline=True), ocr=False)
+        monkeypatch.setattr(stage, "_from_pdf", lambda ann, d: (setattr(ann, "decision", "not_order"), [])[1])
+        stage.process(a, RunStats())
+        s.commit()
+        assert a.decision == "review" and a.decision_reasons[-1] == "ocr_failed:page 1" and not a.items
+
+
+def test_the_reader_marks_pages_whose_ocr_failed(monkeypatch, tmp_path):
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfgen import canvas
+
+    from govorders.pipeline.pdftext import ocr as ocrmod
+    from govorders.pipeline.pdftext.reader import read_pdf
+
+    path = tmp_path / "two.pdf"
+    c = canvas.Canvas(str(path), pagesize=A4)
+    c.drawString(72, 760, "We are pleased to inform you that the Company has received a work order worth Rs. 12 Crore.")
+    c.showPage()
+    c.showPage()  # a page with no text layer, as a scanned page has
+    c.save()
+
+    def fail(*_a, **_k):
+        raise RuntimeError("tesseract was killed")
+
+    monkeypatch.setattr(ocrmod, "tesseract_path", lambda cmd=None: "/usr/bin/tesseract")
+    monkeypatch.setattr(ocrmod, "ocr_page_words", fail)
+    d = read_pdf(path.read_bytes(), ocr=True)
+    assert d.ocr_failed == [2] and d.ocr_pages == []
+    assert "page 2: OCR failed: tesseract was killed" in d.warnings
+    assert read_pdf(path.read_bytes(), ocr=False).ocr_failed == []
 
 
 # -- one exchange failing does not stop the other ------------------------------------------------------------
@@ -435,3 +547,84 @@ def test_a_poll_reads_the_newest_feed_snapshot_that_reads(tmp_path):
     with Session(eng) as s:
         assert s.scalar(select(Announcement.company_name).where(Announcement.source == "nse_rss")) is not None
         assert "1 new filings" in s.get(IngestState, "worker:poll").value["summary"]
+
+
+# -- the history walk on the schedule -------------------------------------------------------------------------
+def test_a_history_run_publishes_the_walked_orders_in_the_app_and_says_how_far_it_got(cloud):
+    from govorders.db.models import OrderEvent
+    from govorders.history import HISTORY_KEY, HistoryReport
+
+    make, data, _eng = cloud
+    run, _ = make(due=False, ok=True, through="2026-12-02")
+    run.run("poll")  # the database's span and the published files exist first
+    before = json.loads((data / "orders.json").read_text())["rows"]
+
+    class FakeWalk:
+        def __init__(self, s):
+            self.s = s
+
+        def run(self, opts):
+            # the newest day of the walk: the day before the published archive's first day (20 Nov)
+            assert opts.to == date(2026, 11, 19) and opts.budget_s == run.history_budget_s
+            self.s.add(OrderEvent(key="hist-1", company_name="Old Order Co", ist_date=date(2026, 11, 10), fy="FY27",
+                                  fy_q="FY27-Q3", needs_review=False, value_basis="exact", value_inr_min=10**9,
+                                  value_inr_max=10**9, value_inr_sort=10**9, amount="1000000000", currency="INR"))
+            self.s.add(OrderEvent(key="hist-2", company_name="Prose Co", ist_date=date(2026, 11, 12), fy="FY27",
+                                  fy_q="FY27-Q3", needs_review=True, text_only=True, review_reasons=["value:level_E2"]))
+            self.s.add(IngestState(key=HISTORY_KEY, value={"to": "2026-11-19", "floor": "2015-04-01",
+                                                           "from": "2026-11-06", "complete": False, "runs": 1}))
+            self.s.commit()
+            return HistoryReport(chunks=2, days=14, oldest="2026-11-06", seconds=3600.0)
+
+    run._history_factory = FakeWalk
+    status = run.run("history")
+    assert [r["job"] for r in status["runs"]] == ["history"] and status["ok"]
+    assert status["history"] == {"floor": "2015-04-01", "from": "2026-11-06", "to": "2026-11-19", "complete": False,
+                                 "runs": 1, "orders": 1, "read_from_text": 1, "held": 0}
+    # the published orders (the committed record of the live tracking) do not change; the app shows history
+    assert json.loads((data / "orders.json").read_text())["rows"] == before
+    bundle = json.loads((data / "app" / "bundle.json").read_text())
+    assert {"hist-1", "hist-2"} <= {e["key"] for e in bundle["events"]}
+    assert bundle["meta"]["history"]["from"] == "2026-11-06"
+    committed = json.loads((data / "app" / "events.json").read_text())["rows"]
+    assert not {"hist-1", "hist-2"} & {e["key"] for e in committed}  # kept in the database, not in git
+    assert "Historical orders: BSE's archive read from 2026-11-06 to 2026-11-19" in summary_markdown(status)
+
+
+def test_a_history_run_that_fails_still_publishes_and_says_so(cloud):
+    make, data, _eng = cloud
+    run, _ = make(due=False, ok=True, through="2026-12-02")
+    run.run("poll")
+
+    class Broken:
+        def __init__(self, s):
+            pass
+
+        def run(self, opts):
+            raise RuntimeError("BSE said no")
+
+    run._history_factory = Broken
+    status = run.run("history")
+    assert not status["ok"] and status["runs"][0]["job"] == "history" and "BSE said no" in status["runs"][0]["summary"]
+    assert json.loads((data / "status.json").read_text())["ok"] is False
+
+
+def test_events_built_by_an_older_dedup_are_rebuilt_once(cloud):
+    from govorders.db.models import OrderEvent
+    from govorders.pipeline.dedup.stage import DEDUP_VERSION
+
+    make, _data, eng = cloud
+    run, _ = make(due=False, ok=True, through="2026-12-02")
+    run.run("poll")
+    with Session(eng) as s:  # as if an older version had built them
+        for ev in s.scalars(select(OrderEvent)):
+            ev.provenance = {**(ev.provenance or {}), "dedup_version": "d0.9"}
+            ev.text_only = None
+        s.commit()
+    status = run.run("poll")
+    assert [r["job"] for r in status["runs"]] == ["poll", "rebuild"]
+    with Session(eng) as s:
+        evs = list(s.scalars(select(OrderEvent)))
+        assert evs and all(ev.provenance["dedup_version"] == DEDUP_VERSION for ev in evs)
+        assert all(ev.text_only is not None for ev in evs)
+    assert [r["job"] for r in run.run("poll")["runs"]] == ["poll"]  # once

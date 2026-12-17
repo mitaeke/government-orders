@@ -43,9 +43,13 @@ class IngestStats:
                 f"pr_matched_rss={self.linked_listing} tiers={dict(self.by_tier)}")
 
 
+_BR = re.compile(r"<\s*br\s*/?\s*>", re.I)
+
+
 def clean_bse_text(s: str | None) -> str:
-    """BSE escapes apostrophes as two single quotes ("company''s") and pads with spaces."""
-    return re.sub(r"\s+", " ", (s or "").replace("''", "'")).strip()
+    """BSE escapes apostrophes as two single quotes ("company''s"), pads with spaces and breaks headlines with
+    "<BR>" tags (a tag left in would run a sentence into the next: an awarder "PGCIL.<BR> Please take ...")."""
+    return re.sub(r"\s+", " ", _BR.sub(" ", (s or "").replace("''", "'"))).strip()
 
 
 def bse_subject(newssub: str, scrip: object) -> str:
@@ -102,7 +106,9 @@ def _existing_ids(session: Session, exchange: str, ids: list[str]) -> dict[str, 
 # BSE
 # ---------------------------------------------------------------------------------------------
 def ingest_bse_rows(session: Session, rows: list[dict], *, companies: CompanyResolver, docs: DocumentIndex,
-                    source: str = "bse_api") -> IngestStats:
+                    source: str = "bse_api", tiers: set[str] | None = None) -> IngestStats:
+    """Store BSE's announcement rows (all of them, or only those of ``tiers``: the history walk keeps only the
+    filings it reads, so years of BSE's other announcements do not fill the database)."""
     st = IngestStats()
     existing = _existing_ids(session, "BSE", [str(r.get("NEWSID")) for r in rows])
     for r in rows:
@@ -111,6 +117,8 @@ def ingest_bse_rows(session: Session, rows: list[dict], *, companies: CompanyRes
             continue
         tri = triage_bse_row(r)
         st.by_tier[tri.tier.value] += 1
+        if tiers is not None and tri.tier.value not in tiers:
+            continue
         urls = BseSource.attachment_urls(r)
         url = next((u for u in urls if docs.corpus.has(u)), urls[0] if urls else None)
         a = existing.get(exch_id)
@@ -147,7 +155,7 @@ def ingest_bse_rows(session: Session, rows: list[dict], *, companies: CompanyRes
 
 
 def ingest_bse_corpus(session: Session, corpus: Corpus, *, companies: CompanyResolver,
-                      days: list[date] | None = None) -> IngestStats:
+                      days: list[date] | None = None, tiers: set[str] | None = None) -> IngestStats:
     total = IngestStats()
     docs = DocumentIndex(session, corpus)
     for path in sorted(corpus.raw_path("bse/ann").glob("*.json")):
@@ -155,7 +163,7 @@ def ingest_bse_corpus(session: Session, corpus: Corpus, *, companies: CompanyRes
         if days is not None and day not in days:
             continue
         payload = json.loads(path.read_text(encoding="utf-8"))
-        st = ingest_bse_rows(session, payload.get("rows", []), companies=companies, docs=docs)
+        st = ingest_bse_rows(session, payload.get("rows", []), companies=companies, docs=docs, tiers=tiers)
         log.info("BSE %s: %s", day, st)
         _accumulate(total, st)
     return total

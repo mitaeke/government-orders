@@ -3,10 +3,9 @@ import { useMemo } from "react";
 import { EChart, type ChartOption } from "../components/EChart";
 import { EventList } from "../components/EventList";
 import { Pager, ScopedPage, SidePanel, type Scope } from "../components/ScopedPage";
-import { ThinSegmentedBar } from "../components/bars";
 import { Pill, Segmented, StatTile, Swatch } from "../components/ui";
 import { api, type CompanyDetail, type CompanyRow } from "../lib/api";
-import { count, cr, crLong, day, dayShort, esc, pct, plural, SECTION_ORDER, SECTIONS, signedPct } from "../lib/format";
+import { count, cr, crLong, day, dayShort, esc, MCAP_SOURCES, pct, plural, signedPct } from "../lib/format";
 import { useSearchState } from "../lib/router";
 import { useChartColors } from "../lib/theme";
 
@@ -156,8 +155,22 @@ function CompanyPanel({ id, scope, onClose }: { id: number; scope: Scope; onClos
   );
 }
 
-function CompanyTable({ rows, scope, onOpen }: { rows: CompanyRow[]; scope: Scope; onOpen: (id: number) => void }) {
-  const all = scope.filters.tab === "overview";
+function LargestVsMcap({ c }: { c: CompanyRow }) {
+  const m = c.max_materiality_mcap;
+  if (c.max_materiality_pct === null) return <>–</>;
+  return (
+    <span className="block">
+      <span className="text-ink">{pct(c.max_materiality_pct)}</span>
+      {m && m.cr !== null && (
+        <span className="block text-[11px] leading-4 text-ink-2" title={m.source ? `Source: ${MCAP_SOURCES[m.source] ?? m.source}` : undefined}>
+          of ₹{cr(m.cr)} Cr{m.as_of ? ` as on ${day(m.as_of)}` : ""}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function CompanyTable({ rows, onOpen }: { rows: CompanyRow[]; onOpen: (id: number) => void }) {
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-xs">
@@ -173,16 +186,12 @@ function CompanyTable({ rows, scope, onOpen }: { rows: CompanyRow[]; scope: Scop
             <th scope="col" className="py-2 pr-3 text-right font-medium">
               Disclosed ₹ Cr
             </th>
-            {all && (
-              <th scope="col" className="py-2 pr-3 font-medium">
-                By section
-              </th>
-            )}
-            <th scope="col" className="py-2 pr-3 text-right font-medium">
-              Market cap ₹ Cr
-            </th>
-            <th scope="col" className="py-2 pr-3 text-right font-medium" title="The largest order as a share of market cap">
-              Largest vs mcap
+            <th
+              scope="col"
+              className="py-2 pr-3 text-right font-medium"
+              title="The company's largest order as a share of its market cap at the last close before that order's news; below it, that market cap and the day it is as on"
+            >
+              Largest order vs market cap
             </th>
             <th scope="col" className="py-2 pr-3 text-right font-medium" title="Mean abnormal return T0..T+5 over orders with a complete window">
               Mean reaction
@@ -193,50 +202,38 @@ function CompanyTable({ rows, scope, onOpen }: { rows: CompanyRow[]; scope: Scop
           </tr>
         </thead>
         <tbody>
-          {rows.map((c) => {
-            const parts = SECTION_ORDER.filter((s) => c.by_section?.[s]).map((s) => ({
-              key: s,
-              value: c.by_section![s]!.events,
-              color: SECTIONS[s].color,
-              title: `${SECTIONS[s].label}: ${plural(c.by_section![s]!.events, "order")}`,
-            }));
-            return (
-              <tr key={c.company_id} className="border-b border-line/60 last:border-0 hover:bg-hover">
-                <td className="max-w-[22rem] py-2 pr-3">
-                  <button type="button" onClick={() => onOpen(c.company_id)} className="block max-w-full truncate text-left font-medium text-ink underline-offset-2 hover:underline">
-                    {c.company_name}
-                  </button>
-                  <span className="text-[11px] text-ink-2">
-                    {codes(c)}
-                    {c.is_sme && (
-                      <span className="ml-1.5">
-                        <Pill>SME</Pill>
-                      </span>
-                    )}
-                  </span>
-                </td>
-                <td className="tnum py-2 pr-3 text-right text-ink">{count(c.events)}</td>
-                <td className="tnum py-2 pr-3 text-right text-ink">{cr(c.disclosed_cr)}</td>
-                {all && (
-                  <td className="w-28 py-2 pr-3">
-                    <ThinSegmentedBar parts={parts} label={parts.map((p) => p.title).join(", ")} />
-                  </td>
-                )}
-                <td className="tnum py-2 pr-3 text-right text-ink-2">{c.mcap_cr !== null ? cr(c.mcap_cr) : "–"}</td>
-                <td className="tnum py-2 pr-3 text-right text-ink">{pct(c.max_materiality_pct)}</td>
-                <td className="tnum py-2 pr-3 text-right text-ink">
-                  {c.mean_car_0_5 !== null ? (
-                    <span title={plural(c.reaction_n, "order")}>
-                      {signedPct(c.mean_car_0_5, 1)} <span className="text-ink-2">({c.reaction_n})</span>
+          {rows.map((c) => (
+            <tr key={c.company_id} className="border-b border-line/60 last:border-0 hover:bg-hover">
+              <td className="max-w-[22rem] py-2 pr-3">
+                <button type="button" onClick={() => onOpen(c.company_id)} className="block max-w-full truncate text-left font-medium text-ink underline-offset-2 hover:underline">
+                  {c.company_name}
+                </button>
+                <span className="text-[11px] text-ink-2">
+                  {codes(c)}
+                  {c.is_sme && (
+                    <span className="ml-1.5">
+                      <Pill>SME</Pill>
                     </span>
-                  ) : (
-                    "–"
                   )}
-                </td>
-                <td className="tnum whitespace-nowrap py-2 text-ink-2">{day(c.last_date)}</td>
-              </tr>
-            );
-          })}
+                </span>
+              </td>
+              <td className="tnum py-2 pr-3 text-right text-ink">{count(c.events)}</td>
+              <td className="tnum py-2 pr-3 text-right text-ink">{cr(c.disclosed_cr)}</td>
+              <td className="tnum py-2 pr-3 text-right">
+                <LargestVsMcap c={c} />
+              </td>
+              <td className="tnum py-2 pr-3 text-right text-ink">
+                {c.mean_car_0_5 !== null ? (
+                  <span title={plural(c.reaction_n, "order")}>
+                    {signedPct(c.mean_car_0_5, 1)} <span className="text-ink-2">({c.reaction_n})</span>
+                  </span>
+                ) : (
+                  "–"
+                )}
+              </td>
+              <td className="tnum whitespace-nowrap py-2 text-ink-2">{day(c.last_date)}</td>
+            </tr>
+          ))}
         </tbody>
       </table>
     </div>
@@ -260,18 +257,6 @@ function CompaniesBody({ scope }: { scope: Scope }) {
           <h3 className="text-sm font-semibold text-ink">Listed companies winning orders</h3>
           <p className="text-xs text-ink-2">
             {q.data ? `${plural(q.data.total, "company", "companies")} under these filters. ` : ""}Click a company for its price, orders and reactions.
-            {scope.filters.tab === "overview" && (
-              <>
-                {" "}
-                The bar splits each company's orders by awarder section:{" "}
-                {SECTION_ORDER.map((s) => (
-                  <span key={s} className="mr-2 inline-flex items-center gap-1">
-                    <Swatch color={SECTIONS[s].color} />
-                    {SECTIONS[s].label}
-                  </span>
-                ))}
-              </>
-            )}
           </p>
         </div>
         <Segmented
@@ -287,7 +272,7 @@ function CompaniesBody({ scope }: { scope: Scope }) {
       </div>
       {q.isError && <p className="text-sm text-[color:var(--status-critical)]">Could not load companies: {String(q.error)}</p>}
       <div className={`transition-opacity ${q.isPlaceholderData ? "opacity-60" : ""}`}>
-        {q.data ? q.data.items.length ? <CompanyTable rows={q.data.items} scope={scope} onOpen={(id) => set({ co: String(id) }, true)} /> : <p className="py-8 text-center text-xs text-ink-2">No companies for these filters</p> : <p className="py-8 text-center text-xs text-ink-2">Loading…</p>}
+        {q.data ? q.data.items.length ? <CompanyTable rows={q.data.items} onOpen={(id) => set({ co: String(id) }, true)} /> : <p className="py-8 text-center text-xs text-ink-2">No companies for these filters</p> : <p className="py-8 text-center text-xs text-ink-2">Loading…</p>}
       </div>
       {q.data && <Pager total={q.data.total} offset={offset} limit={LIMIT} onChange={(o) => set({ cp: String(o) })} />}
       {open !== null && <CompanyPanel id={open} scope={scope} onClose={() => set({ co: "" })} />}

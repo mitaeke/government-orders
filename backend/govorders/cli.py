@@ -304,6 +304,43 @@ def backfill(
         raise typer.Exit(3)
 
 
+@app.command("history")
+def history(
+    to: str = typer.Option("", "--to", help="Newest day of the walk (default: the day before this database's first "
+                           "BSE day). Fixed by the first run; later runs continue where the walk stopped."),
+    floor: str = typer.Option("2015-04-01", help="Oldest day the walk goes back to."),
+    minutes: float = typer.Option(240, help="Stop starting new chunks after this long; run again to continue."),
+    chunk_days: int = typer.Option(7, help="Days per chunk; progress is saved after each."),
+    market: bool = typer.Option(True, help="NSE's daily files around each chunk, for materiality and reaction."),
+    verbose: bool = False,
+) -> None:
+    """Historical orders: read BSE's archive back to --floor, newest days first (the Historical orders tab)."""
+    _setup_logging(verbose)
+    from sqlalchemy import func, select
+
+    from govorders.db.base import init_db, session_scope
+    from govorders.db.models import Announcement
+    from govorders.history import HistoryOptions, HistoryWalk
+    from govorders.sources.http import PoliteClient
+
+    s = get_settings()
+    init_db()
+    with session_scope() as session:
+        if to:
+            newest = date.fromisoformat(to)
+        else:
+            first = session.scalar(select(func.min(Announcement.ist_date)).where(Announcement.exchange == "BSE"))
+            newest = (first or date.today()) - timedelta(days=1)
+        opts = HistoryOptions(to=newest, floor=date.fromisoformat(floor), chunk_days=chunk_days,
+                              budget_s=minutes * 60, market=market)
+        walk = HistoryWalk(session, s.corpus_dir, capturer=_capturer(), client=PoliteClient(s), ocr=s.enable_ocr,
+                           tesseract_cmd=s.tesseract_cmd, threshold=s.govt_threshold_pct, progress=typer.echo)
+        rep = walk.run(opts)
+    typer.echo(rep.summary())
+    if rep.stopped and not rep.chunks:
+        raise typer.Exit(3)
+
+
 @app.command("worker")
 def worker(
     poll_minutes: int = typer.Option(5, help="Minutes between polls from 07:00 to midnight IST (15 overnight)."),
@@ -378,11 +415,13 @@ def dashboard_export(
 
 @app.command("cloud-run")
 def cloud_run(
-    job: str = typer.Option("poll", help="'poll' (the catch-up first when it is due) or 'nightly'."),
+    job: str = typer.Option("poll", help="'poll' (the catch-up first when it is due), 'nightly', or 'history' "
+                            "(the next stretch of BSE's archive, newest first, back to 1 April 2015)."),
     data: Path = typer.Option(..., help="The dashboard's data folder (dashboard/data): read, then rewritten."),
     summary: Path | None = typer.Option(None, help="Append a Markdown report of the run to this file."),
     margin_days: int = typer.Option(8, help="A new database starts this many days before what it publishes."),
     max_history_days: int = typer.Option(30, help="A new database fetches at most this many days."),
+    history_minutes: float = typer.Option(240, help="'history': stop starting new chunks after this long."),
     verbose: bool = False,
 ) -> None:
     """One scheduled run on GitHub Actions: the job, then the dashboard's data files (see docs/GITHUB.md).
@@ -394,7 +433,8 @@ def cloud_run(
     from govorders.db.base import init_db
 
     init_db()
-    status = CloudRun(data, margin_days=margin_days, max_history_days=max_history_days).run(job)
+    status = CloudRun(data, margin_days=margin_days, max_history_days=max_history_days,
+                      history_budget_s=history_minutes * 60).run(job)
     typer.echo(json.dumps({k: status[k] for k in ("ok", "orders", "new_orders", "complete_through", "live_from")}))
     if summary is not None:
         with summary.open("a", encoding="utf-8") as fh:

@@ -77,8 +77,10 @@ CURRENCY_TOKENS: list[tuple[str, str]] = [
 
 CURRENCY_DECIMALS = {"KWD": 3, "BHD": 3, "OMR": 3, "JPY": 0, "KRW": 0, "VND": 0, "IDR": 0, "UGX": 0}
 
-_CUR_ALT = "|".join(f"(?:{rx})" for rx, _ in CURRENCY_TOKENS)
-CURRENCY_RE = re.compile(rf"(?<![A-Za-z])(?:{_CUR_ALT})(?![A-Za-z])", re.I)
+_CUR_WORDS = "|".join(f"(?:{rx})" for rx, _ in CURRENCY_TOKENS)
+# a currency is a word of its own: "RM" (ringgit) is not the end of "term", nor "Rand" the end of "brand"
+_CUR_ALT = rf"(?<![A-Za-z])(?:{_CUR_WORDS})(?![A-Za-z])"
+CURRENCY_RE = re.compile(_CUR_ALT, re.I)
 
 
 def currency_code(token: str) -> str | None:
@@ -267,7 +269,8 @@ UNIT_HEADER_RE = re.compile(
     r"(?:\.\s*)?in\s+(?P<unit>crores?|cr\.?|lakhs?|lacs?|millions?|mn|billions?|bn|thousands?)\s*\)?",
     re.I,
 )
-PER_ANNUM_RE = re.compile(r"\b(per\s+annum|p\.?\s?a\.?|per\s+year|annually|yearly|per\s+month|p\.?\s?m\.?|monthly)\b", re.I)
+PER_ANNUM_RE = re.compile(r"\b(per\s+annum|p\.?\s?a\.?|per\s+year|annually|yearly|per\s+month|p\.?\s?m\.?|monthly|"
+                          r"per\s+day|a\s+day|daily|per\s+diem)\b", re.I)
 
 
 @dataclass
@@ -333,11 +336,16 @@ _SLASH_DASH_RX = re.compile(r"(?<![\d.,])(?P<num>\d{1,2}(?:,\d{2})*,\d{3}(?:\.\d
 _SPACED_GROUP_RX = re.compile(r"(?<![\d.,])(\d{1,3}),[ \u00a0]((?:\d{2},)*\d{2,3},\d{3}|\d{2},\d{3})(?![\d,])")
 
 
+# a decimal point the PDF set apart from its integer part: "USD3 .68 Million" is USD 3.68 million
+_SPACED_POINT_RX = re.compile(r"(\d)\s\.(\d+)")
+
+
 def repair_spaced_grouping(text: str) -> str:
-    """Join digit groups split by a space after the comma, preserving string length (the space
-    moves behind the number) so that spans still index the original text."""
+    """Join digit groups split by a space after the comma, and a decimal point split from its integer part,
+    preserving string length (the space moves behind the number) so that spans still index the original text."""
     for _ in range(3):
         new = _SPACED_GROUP_RX.sub(lambda m: f"{m.group(1)},{m.group(2)} ", text)
+        new = _SPACED_POINT_RX.sub(lambda m: f"{m.group(1)}.{m.group(2)} ", new)
         if new == text:
             break
         text = new
@@ -486,11 +494,14 @@ def _attach_qualifiers(text: str, a: AmountMention) -> None:
     p = PER_ANNUM_RE.search(window_after[:40])
     if p:
         tok = p.group(1).lower()
-        a.periodic = "per_month" if "month" in tok or tok.replace(" ", "").startswith("p.m") or tok == "pm" else "per_annum"
+        a.periodic = ("per_day" if re.search(r"day|daily|diem", tok) else
+                      "per_month" if "month" in tok or tok.replace(" ", "").startswith("p.m") or tok == "pm" else "per_annum")
     else:
         pb = _PERIODIC_BEFORE_RE.search(window_before)
         if pb:
-            a.periodic = "per_month" if re.search(r"month", pb.group(0), re.I) else "per_annum"
+            g = pb.group(0)
+            a.periodic = ("per_day" if re.search(r"\bday\b|daily|diem", g, re.I) else
+                          "per_month" if re.search(r"month", g, re.I) else "per_annum")
     if a.kind == "exact" and (re.search(rf"{QUAL_APPROX}\s*{_STRAY_CUR}$", window_before, re.I)
                               or _APPROX_AFTER_RE.match(window_after)
                               or _ESTIMATED_VALUE_RE.search(window_before)):
@@ -522,10 +533,12 @@ _APPROX_AFTER_RE = re.compile(
 _STRAY_CUR = r"(?:(?:INR|Rs\.?|Rupees|₹)\s*|[\[(:]\s*)*"
 # "Expected Annual Revenue: ~INR 155 crore", "Annual Concession Fee of ₹19,25,000/-", "monthly billing of Rs …"
 # ("Annual Maintenance Contract value" is a total, not a yearly figure)
+# also a rig's or vessel's day rate: "Effective Day Rate (EDR) of Rs. 51,99,293.21 … for a period of 3 years"
 _PERIODIC_BEFORE_RE = re.compile(
-    r"(?:\b(?:annual(?:i[sz]ed)?|yearly|monthly)\s+(?!maintenance\b|rate\s+contract\b|report\b|general\b|turnover\b)"
+    r"(?:\b(?:annual(?:i[sz]ed)?|yearly|monthly|daily)\s+(?!maintenance\b|rate\s+contract\b|report\b|general\b|turnover\b)"
     r"(?:[a-z]+\s+){0,2}?(?:fees?|revenues?|rent(?:als?)?|value|billing|income|payments?|charges?|consideration|"
-    r"amount|tariff|lease)|\bper\s+(?:annum|year|month))\b[^.;\n]{0,40}$",
+    r"amount|tariff|lease|rate|hire|charter)|\bper\s+(?:annum|year|month|day)|\b(?:effective\s+)?day\s+rates?\b)"
+    r"\b[^.;\n]{0,40}$",
     re.I,
 )
 # "The estimated contract value is Rs. 2.73 crores", "approximate order value: ₹ 45 Cr"

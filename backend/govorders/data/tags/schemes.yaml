@@ -1,31 +1,32 @@
 # Government schemes and programmes an order is under.  A scheme is tagged only on an
 # explicit mention (high precision); patterns are case-insensitive Python regular
-# expressions, with (?-i:...) for acronyms that must match in capitals.
+# expressions, with (?-i:...) for acronyms that must match in capitals.  `launched`: the year the
+# scheme (or its first phase: FAME for PM E-DRIVE, NOFN for BharatNet, TCAS adopted as Kavach) began.
 schemes:
-  - {key: kavach, label: Kavach (train collision avoidance), patterns: ['\bkavach\b']}
-  - {key: vande_bharat, label: Vande Bharat trains, patterns: ['\bvande\s*bharat\b']}
-  - {key: amrit_bharat_station, label: Amrit Bharat Station Scheme, patterns: ['\bamrit\s+bharat\s+stations?\b', '(?-i:\bABSS\b)']}
-  - {key: dfc, label: Dedicated Freight Corridor, patterns: ['\bdedicated\s+freight\s+corridors?\b', '(?-i:\bDFCCIL\b)']}
-  - {key: gati_shakti, label: PM Gati Shakti, patterns: ['\bgati\s*shakti\b']}
-  - {key: bharatmala, label: Bharatmala Pariyojana, patterns: ['\bbharat\s*mala\b']}
-  - {key: sagarmala, label: Sagarmala, patterns: ['\bsagar\s*mala\b']}
-  - {key: pmgsy, label: PM Gram Sadak Yojana, patterns: ['(?-i:\bPMGSY\b)', '\bpradhan\s+mantri\s+gram\s+sadak\b']}
-  - {key: jjm, label: Jal Jeevan Mission, patterns: ['\bjal\s+jeevan\b', '(?-i:\bJJM\b)', '\bhar\s+ghar\s+jal\b']}
-  - {key: amrut, label: AMRUT, patterns: ['(?-i:\bAMRUT\b)', '\batal\s+mission\s+for\s+rejuvenation']}
-  - {key: namami_gange, label: Namami Gange, patterns: ['\bnamami\s+gange\b', '(?-i:\bNMCG\b)']}
-  - {key: swachh_bharat, label: Swachh Bharat Mission, patterns: ['\bswachh\s+bharat\b']}
-  - {key: smart_cities, label: Smart Cities Mission, patterns: ['\bsmart\s+cit(?:y|ies)\s+mission\b', '\bsmart\s+city\s+(?:limited|ltd|project|corporation|SPV)\b']}
-  - {key: pmay, label: PM Awas Yojana, patterns: ['(?-i:\bPMAY(?:-?[UG])?\b)', '\bpradhan\s+mantri\s+awas\b']}
-  - {key: rdss, label: RDSS (power distribution), patterns: ['(?-i:\bRDSS\b)', '\brevamped\s+(?:reforms[- ]based\s+(?:and|&)\s+results[- ]linked\s+)?distribution\s+sector']}
-  - {key: green_energy_corridor, label: Green Energy Corridor, patterns: ['\bgreen\s+energy\s+corridor\b']}
-  - {key: pm_kusum, label: PM-KUSUM, patterns: ['\bkusum\b']}
-  - {key: pm_surya_ghar, label: PM Surya Ghar, patterns: ['\bsurya\s+ghar\b']}
-  - {key: green_hydrogen, label: National Green Hydrogen Mission, patterns: ['\bgreen\s+hydrogen\s+mission\b', '(?-i:\bSIGHT\b)\s+(?:scheme|programme|program)']}
-  - {key: ethanol_blending, label: Ethanol Blended Petrol programme, patterns: ['(?-i:\bEBPP?\b)', '\bethanol\s+blend(?:ed|ing)\s+petrol\b']}
-  - {key: bharatnet, label: BharatNet, patterns: ['\bbharat\s*net\b']}
-  - {key: udan, label: UDAN (regional air connectivity), patterns: ['(?-i:\bUDAN\b)', '\bregional\s+connectivity\s+scheme\b']}
-  - {key: ayushman_bharat, label: Ayushman Bharat, patterns: ['\bayushman\b']}
-  - {key: pm_ebus_sewa, label: PM e-Bus Sewa, patterns: ['\be-?bus\s+sewa\b']}
-  - {key: pm_e_drive, label: PM E-DRIVE / FAME, patterns: ['(?-i:\bPM\s*E-?DRIVE\b)', '(?-i:\bFAME[- ]?(?:II|2|III|India)\b)']}
-  - {key: semicon_india, label: India Semiconductor Mission, patterns: ['\bsemicon\s+india\b', '\bindia\s+semiconductor\s+mission\b']}
-  - {key: pli, label: Production Linked Incentive, patterns: ['\bproduction[- ]linked\s+incentive\b', '(?-i:\bPLI\b)\s+scheme']}
+  - {key: kavach, launched: 2020, label: Kavach (train collision avoidance), patterns: ['\bkavach\b']}
+  - {key: vande_bharat, launched: 2019, label: Vande Bharat trains, patterns: ['\bvande\s*bharat\b']}
+  - {key: amrit_bharat_station, launched: 2023, label: Amrit Bharat Station Scheme, patterns: ['\bamrit\s+bharat\s+stations?\b', '(?-i:\bABSS\b)']}
+  - {key: dfc, launched: 2006, label: Dedicated Freight Corridor, patterns: ['\bdedicated\s+freight\s+corridors?\b', '(?-i:\bDFCCIL\b)']}
+  - {key: gati_shakti, launched: 2021, label: PM Gati Shakti, patterns: ['\bgati\s*shakti\b']}
+  - {key: bharatmala, launched: 2017, label: Bharatmala Pariyojana, patterns: ['\bbharat\s*mala\b']}
+  - {key: sagarmala, launched: 2015, label: Sagarmala, patterns: ['\bsagar\s*mala\b']}
+  - {key: pmgsy, launched: 2000, label: PM Gram Sadak Yojana, patterns: ['(?-i:\bPMGSY\b)', '\bpradhan\s+mantri\s+gram\s+sadak\b']}
+  - {key: jjm, launched: 2019, label: Jal Jeevan Mission, patterns: ['\bjal\s+jeevan\b', '(?-i:\bJJM\b)', '\bhar\s+ghar\s+jal\b']}
+  - {key: amrut, launched: 2015, label: AMRUT, patterns: ['(?-i:\bAMRUT\b)', '\batal\s+mission\s+for\s+rejuvenation']}
+  - {key: namami_gange, launched: 2014, label: Namami Gange, patterns: ['\bnamami\s+gange\b', '(?-i:\bNMCG\b)']}
+  - {key: swachh_bharat, launched: 2014, label: Swachh Bharat Mission, patterns: ['\bswachh\s+bharat\b']}
+  - {key: smart_cities, launched: 2015, label: Smart Cities Mission, patterns: ['\bsmart\s+cit(?:y|ies)\s+mission\b', '\bsmart\s+city\s+(?:limited|ltd|project|corporation|SPV)\b']}
+  - {key: pmay, launched: 2015, label: PM Awas Yojana, patterns: ['(?-i:\bPMAY(?:-?[UG])?\b)', '\bpradhan\s+mantri\s+awas\b']}
+  - {key: rdss, launched: 2021, label: RDSS (power distribution), patterns: ['(?-i:\bRDSS\b)', '\brevamped\s+(?:reforms[- ]based\s+(?:and|&)\s+results[- ]linked\s+)?distribution\s+sector']}
+  - {key: green_energy_corridor, launched: 2015, label: Green Energy Corridor, patterns: ['\bgreen\s+energy\s+corridor\b']}
+  - {key: pm_kusum, launched: 2019, label: PM-KUSUM, patterns: ['\bkusum\b']}
+  - {key: pm_surya_ghar, launched: 2024, label: PM Surya Ghar, patterns: ['\bsurya\s+ghar\b']}
+  - {key: green_hydrogen, launched: 2023, label: National Green Hydrogen Mission, patterns: ['\bgreen\s+hydrogen\s+mission\b', '(?-i:\bSIGHT\b)\s+(?:scheme|programme|program)']}
+  - {key: ethanol_blending, launched: 2003, label: Ethanol Blended Petrol programme, patterns: ['(?-i:\bEBPP?\b)', '\bethanol\s+blend(?:ed|ing)\s+petrol\b']}
+  - {key: bharatnet, launched: 2011, label: BharatNet, patterns: ['\bbharat\s*net\b']}
+  - {key: udan, launched: 2016, label: UDAN (regional air connectivity), patterns: ['(?-i:\bUDAN\b)', '\bregional\s+connectivity\s+scheme\b']}
+  - {key: ayushman_bharat, launched: 2018, label: Ayushman Bharat, patterns: ['\bayushman\b']}
+  - {key: pm_ebus_sewa, launched: 2023, label: PM e-Bus Sewa, patterns: ['\be-?bus\s+sewa\b']}
+  - {key: pm_e_drive, launched: 2015, label: PM E-DRIVE / FAME, patterns: ['(?-i:\bPM\s*E-?DRIVE\b)', '(?-i:\bFAME[- ]?(?:II|2|III|India)\b)']}
+  - {key: semicon_india, launched: 2021, label: India Semiconductor Mission, patterns: ['\bsemicon\s+india\b', '\bindia\s+semiconductor\s+mission\b']}
+  - {key: pli, launched: 2020, label: Production Linked Incentive, patterns: ['\bproduction[- ]linked\s+incentive\b', '(?-i:\bPLI\b)\s+scheme']}

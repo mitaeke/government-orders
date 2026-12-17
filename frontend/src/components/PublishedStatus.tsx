@@ -13,6 +13,10 @@ interface Status {
   run_url?: string | null;
   /** how often the schedule runs (168 for weekly) */
   every_hours?: number | null;
+  /** when each job last succeeded: the poll is the one that fetches new orders */
+  last_ok?: { poll?: string | null; nightly?: string | null } | null;
+  complete_through?: string | null;
+  history?: { from?: string | null; complete?: boolean } | null;
 }
 
 /** An update is overdue two days after the next one was due (GitHub can start a run late or skip one). */
@@ -34,7 +38,10 @@ export function PublishedStatus() {
   const q = useQuery({ queryKey: ["published-status"], queryFn: bundleStatus, enabled: STATIC, staleTime: Infinity });
   const st = (q.data ?? null) as Status | null;
   if (!STATIC || !st?.updated_at) return null;
-  const updated = new Date(st.updated_at);
+  // new orders come from the weekly update; the daily history runs also rewrite the status, so the age that
+  // matters is that of the last successful weekly fetch
+  const fetched = st.last_ok?.poll ?? st.last_ok?.nightly ?? null;
+  const updated = new Date(fetched ?? st.updated_at);
   const hours = (Date.now() - updated.getTime()) / 36e5;
   const runs = st.run_url ? st.run_url.replace(/\/runs\/\d+$/, "") : null;
   const failed = Object.values(st.sources ?? {}).filter((s) => !s.ok).map((s) => s.detail);
@@ -42,13 +49,15 @@ export function PublishedStatus() {
   return (
     <div className="text-[11px] leading-4 text-ink-2">
       <p>
-        {EMBEDDED ? "Downloaded copy of the data as of " : "Updated automatically · last update "}
+        {EMBEDDED ? "Downloaded copy of the data as of " : "Updated automatically · new orders fetched "}
         {ist.format(updated)} IST
+        {st.complete_through ? ` (complete through ${fmtDay(st.complete_through)})` : ""}
         {Object.entries(st.sources ?? {}).map(([name, s]) => (
           <span key={name} className={s.ok ? "" : "font-medium text-[color:var(--status-critical)]"} title={s.detail}>
             {" · "}{name.toUpperCase()} {s.ok ? "✓ reached" : "✕ not reached"}
           </span>
         ))}
+        {st.history?.from ? ` · history read back to ${fmtDay(st.history.from)}${st.history.complete ? " (complete)" : ""}` : ""}
       </p>
       {!EMBEDDED && hours > staleAfter(st) && (
         <Alert kind="warning">

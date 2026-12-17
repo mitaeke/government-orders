@@ -38,6 +38,7 @@ REASON_LABELS: dict[str, str] = {
     "value:no_fx_rate": "No exchange rate for the currency",
     "value:periodic_per_annum": "Value is per year, not the order total",
     "value:periodic_per_month": "Value is per month, not the order total",
+    "value:periodic_per_day": "Value is a day rate, not the order total",
     "awarder:missing": "No awarder found",
     "awarder:level_E2": "Awarder read from prose only (E2)",
     "awarder:level_E1": "Awarder is only a guess (E1)",
@@ -59,6 +60,21 @@ REASON_LABELS: dict[str, str] = {
 QUEUE_KINDS = ("orders", "duplicates", "filings")
 _PREFIX_LABELS = {"value": "Value", "awarder": "Awarder", "filing": "Is it an order?", "direction": "Direction",
                   "dedup": "Duplicate", "review": "Reviewed before", "class": "Classification", "stage": "Stage"}
+
+
+# An order held only because its value or awarder was read from the filing's prose, rather than from a labelled
+# annexure or form (filings before 2023 mostly have none), is shown as "read from text", never as verified, and
+# only when what is left is solid: the company filed it as an order (BSE's order category or subject), its stage
+# is an order win (not an MoU, L1, rate contract or termination) and it states a value.  Any other doubt (is it
+# an order? conflicting amounts, a possible duplicate, a name that looks wrong, no awarder, no value) keeps it
+# held: in the live data such filings include registrar changes, EGM notices, land purchases and MoUs.
+TEXT_ONLY_REASONS = frozenset({"value:level_E2", "awarder:level_E2", "awarder:undisclosed_level_E2"})
+
+
+def text_only(needs_review: bool, reasons: list[str] | None, *, filed_as_order: bool, inflow: bool | None) -> bool:
+    """Held only because its value or awarder was read from prose, and otherwise solid (see above)."""
+    return bool(needs_review and reasons and filed_as_order and inflow
+                and all(reason_family(r) in TEXT_ONLY_REASONS for r in reasons))
 
 
 def reason_family(r: str) -> str:

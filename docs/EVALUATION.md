@@ -27,6 +27,13 @@ at the end.
     missing from the registry, and one order was counted twice. Values and stages were right in
     all 33. m1.10 fixes all five.
   - 9 orders from 12 Nov that m1.10 read for the first time were all right.
+- **History: errors on filings the rules had never seen.** The first three weeks the history walk read
+  (18 Oct to 7 Nov 2026, BSE's order filings) were checked by hand against their filings: 9 of the 129
+  orders the pipeline verified were wrong (7%, 95% interval 4–13%). 3 had a wrong value (a stray space in
+  "USD3 .68 Million"; a real-estate project's GDV taken as the order's value; a rig's day rate taken as the
+  contract value), 1 was an order the company placed (an issued Letter of Intent), and 5 named or classed the
+  buyer wrongly. Pipeline m1.12 fixes all nine, each with a test. Expect a similar rate on older filings
+  until they are checked the same way; the Historical orders tab says so.
 - **Deduplication merged nothing wrongly.**
   - All 61 merges are right (95% interval 94–100%). 4 of them come from a rule added after the live
     run: it ended two double counts, where a filing's total was also counted as the XBRL copies that
@@ -250,6 +257,30 @@ items are now published as checked. They were added to the labels, 5 of them mar
   contract amount the filing states.
 - Coal India's annexure gives the estimated cost of the solar and storage project it was awarded,
   ₹8,000 Cr, as the order's size. It is published as stated.
+
+#### The history walk (18 Oct to 7 Nov 2026), at m1.11
+
+The history walk (docs/GUIDE.md) reads BSE's archive backwards from 7 Nov 2026. Its first three weeks
+(255 order filings, results season) were read with the rules of m1.11, and every order it verified was
+checked by hand against the filing's own text. 9 of 129 were wrong:
+
+| Company | What was wrong | Fix in m1.12 |
+|---|---|---|
+| Time Technoplast | "₹35 Crores (USD3 .68 Million)", the rupee sign printed as "q": read as USD 3 and ₹6.8 Cr | a decimal point set apart from its digits is joined to them |
+| Arisinfra Solutions | "an estimated GDV of ₹250 crores" (the client's project) taken as the order's value; "RM" (ringgit) read inside "term of 18" | GDV is never an order value; a currency is a word of its own |
+| Jindal Drilling | "Effective Day Rate of Rs. 51,99,293 equivalent to USD 54,633 for 3 years" taken as the contract's value | a day rate is held as a periodic value, in either currency |
+| PVP Ventures | "Issuance of Letter of Intent to Elekta Solutions AB … for the proposed procurement of" ten machines: an order the company placed | an issued letter of intent is outbound |
+| ARSS Infrastructure | "Office of the Superintending Engineer Kataka (R&B) Division No.1, Kataka": the buyer became the town | an office is not swapped for a one-word place |
+| Magellanic Cloud | "L1 bidder in Bank of Maharashtra's e-surveillance tender": the buyer became "Maharashtra's E-Surveillance Tender" | a buyer named "… tender" is held |
+| Knowledge Marine | "New Mangalore Port Authority" read as an undisclosed buyer ("new" as in "a new client") | a name-beginning adjective before a proper name starts a name |
+| Accord Transformer (2) | "Private Sector Engineering Company" read as a buyer's name, so Mixed instead of Other private | sector words count as description words |
+
+Two orders read from text had junk buyer names ("Welspun USA facility during FY29", "PGCIL ~Largest-ever
+single order"); such names are now held. Re-read with m1.12, the same days have 125 verified orders, all
+right on the check. The audit of a sample week from each of 2017, 2019, 2021–2025 found four more classes,
+also fixed in m1.12 with tests: a route ("from Wakad bypass to Sangvi Bridge") read as the buyer, a sentence
+in the buyer's field, several buyers run together in one cell, and "ONGC Ltd" (an acronym with a legal
+suffix) missed by the registry and classed private.
 
 ### Fields outside the labels
 
@@ -488,6 +519,14 @@ These are the honest limits of the numbers above.
   before the XBRL rule (July 2025), and older annexure layouts, are not covered.
 - **Few scanned filings.** OCR ran on 11 documents in the corpus, so OCR accuracy has hardly been
   tested. The Docker image's OCR install step could not be run in the test network either.
+  When OCR fails on a page that needs it (an interrupted or overloaded machine), the filing is not
+  read from the remaining pages as if they were all of it:
+  - A filing read before keeps its earlier reading, and a later run over its day reads it again.
+  - A first reading is held for review (`filing:ocr_failed`), and a filing it would call "not an
+    order" goes to the review queue. A later run over its day reads it again.
+
+  This was added after a killed OCR process in a test re-read cost two hand-checked orders their
+  value and buyer.
 - **Classes are checked only where the label states them.** Shareholdings in the awarder
   registry are hand-entered with their sources. Entries not yet verified are shown as
   unverified in the dashboard, but nothing checks them automatically.

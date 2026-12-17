@@ -256,3 +256,12 @@ def test_state_from_unit_for_generic_government_rules():
     assert (r.ownership, r.subclass, r.state) == ("GOVERNMENT", "state_govt", "Maharashtra")
     r = R.resolve(name="Water Resources Department (WRD)", unit="Rajasthan", on=D)
     assert (r.ownership, r.subclass, r.state) == ("GOVERNMENT", "state_govt", "Rajasthan")
+
+
+def test_an_acronym_with_a_legal_suffix_is_the_registered_entity():
+    # "ONGC Ltd" (Maharashtra Seamless, 2022) fell to the company-suffix rule and was classed private
+    for name, key in (("ONGC Ltd", "ongc"), ("ONGC Ltd.", "ongc"), ("GAIL Ltd", "gail"), ("BHEL Ltd", "bhel"),
+                      ("SAIL Ltd", "sail"), ("IOCL Ltd", "iocl"), ("BPCL Limited", "bpcl"), ("NBCC Ltd", "nbcc")):
+        hit = M.match(name)
+        assert hit is not None and hit.key == key, name
+    assert M.match("ABC Ltd") is None

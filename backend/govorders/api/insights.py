@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import io
 from collections import defaultdict
-from datetime import date
+from datetime import date, timedelta
 from statistics import mean, median
 from typing import Any
 
@@ -15,7 +15,7 @@ from sqlalchemy import and_, case, distinct, func, select
 from sqlalchemy.orm import Session
 
 from govorders.api.app import POINT_BASES, _cr, _with_sections, filters_dep, order_out
-from govorders.api.filters import OrderFilters, events_query
+from govorders.api.filters import OrderFilters, events_query, fresh_window
 from govorders.config import get_settings
 from govorders.db.models import (
     Announcement,
@@ -60,9 +60,9 @@ def _market_out(m: EventMarket | None) -> dict | None:
     if m is None:
         return None
     return {"exchange": m.exchange, "ref_day": m.ref_day, "mcap_cr": _cr(m.mcap_inr), "mcap_source": m.mcap_source,
-            "t0": m.t0, "ret_t0": m.ret_t0, "ar_t0": m.ar_t0, "ar_t1": m.ar_t1, "car_0_5": m.car_0_5,
-            "vol_ratio": m.vol_ratio, "benchmark": m.benchmark, "complete": m.complete, "flags": m.flags or [],
-            "path": m.path or []}
+            "mcap_as_of": m.mcap_day, "t0": m.t0, "ret_t0": m.ret_t0, "ar_t0": m.ar_t0, "ar_t1": m.ar_t1,
+            "car_0_5": m.car_0_5, "vol_ratio": m.vol_ratio, "benchmark": m.benchmark, "complete": m.complete,
+            "flags": m.flags or [], "path": m.path or []}
 
 
 def event_extras(s: Session, event_id: int) -> dict:
@@ -105,13 +105,27 @@ def company_facts(s: Session, c: Company) -> dict:
             "mcap_source": "NSE market-cap file" if mcap else "BSE scrip master"}
 
 
-def company_prices(s: Session, company_id: int) -> dict:
-    """Daily closes and volumes (NSE when there are any, else BSE) for the company page's chart."""
+PRICE_CHART_LOOKBACK_DAYS = 45  # the company chart: the fresh window and this many days before it
+
+
+def price_chart_since(s: Session) -> date | None:
+    """The first day of the company chart: the fresh window's start (it moves with the newest order) less the
+    lookback.  Older prices in the database are the history walk's windows around old orders, too sparse for a
+    line chart (a line across the gaps would be made up)."""
+    fresh = fresh_window(s.scalar(select(func.max(OrderEvent.ist_date))), get_settings().fresh_days)
+    return date.fromisoformat(fresh["from"]) - timedelta(days=PRICE_CHART_LOOKBACK_DAYS) if fresh["from"] else None
+
+
+def company_prices(s: Session, company_id: int, since: date | None = None) -> dict:
+    """Daily closes and volumes (NSE when there are any, else BSE) for the company page's chart, from ``since``."""
+    where = [PriceDaily.company_id == company_id]
+    if since is not None:
+        where.append(PriceDaily.day >= since)
     ex = "NSE" if s.scalar(select(func.count()).select_from(PriceDaily).where(
-        PriceDaily.company_id == company_id, PriceDaily.exchange == "NSE")) else "BSE"
+        *where, PriceDaily.exchange == "NSE")) else "BSE"
     prices = [[d, close, vol] for d, close, vol in s.execute(
         select(PriceDaily.day, PriceDaily.close, PriceDaily.volume)
-        .where(PriceDaily.company_id == company_id, PriceDaily.exchange == ex).order_by(PriceDaily.day))]
+        .where(*where, PriceDaily.exchange == ex).order_by(PriceDaily.day))]
     return {"exchange": ex if prices else None, "rows": prices}
 
 
@@ -130,6 +144,24 @@ def company_list_facts(s: Session, ids: list[int]) -> dict[int, dict]:
                     "is_sme": bool(c.is_sme) if c else False,
                     "mcap_cr": _cr(latest[cid]) if latest.get(cid) else (c.mcap_cr if c else None)}
     return out
+
+
+def largest_vs_mcap(s: Session, f: OrderFilters, ids: list[int]) -> dict[int, dict]:
+    """For each company, the market cap its largest order against market cap was compared with: the figure, the
+    day it is as of and its source.  Ties go to the latest order (as the static app breaks them)."""
+    from govorders.export.appdata import _t_sort
+
+    if not ids:
+        return {}
+    E, M = OrderEvent, EventMarket
+    q = f.apply(select(E.company_id, E.materiality_pct, E.first_disseminated_at, E.key, M.mcap_inr, M.mcap_source,
+                       M.mcap_day).select_from(E).join(M, M.event_id == E.id))
+    best: dict[int, tuple[tuple, dict]] = {}
+    for r in s.execute(q.where(E.company_id.in_(ids), E.materiality_pct.is_not(None))):
+        rank = (r.materiality_pct, _t_sort(r.first_disseminated_at) or "", r.key)
+        if r.company_id not in best or rank > best[r.company_id][0]:
+            best[r.company_id] = (rank, {"cr": _cr(r.mcap_inr), "as_of": r.mcap_day, "source": r.mcap_source})
+    return {cid: v for cid, (_, v) in best.items()}
 
 
 def awarder_facts(s: Session, key: str) -> dict | None:
@@ -185,10 +217,12 @@ def insights_router(db) -> APIRouter:
         rows = [dict(x._mapping) for x in s.execute(base.group_by(E.company_id).order_by(order, E.company_id)
                                                      .limit(limit).offset(offset))]
         facts = company_list_facts(s, [x["company_id"] for x in rows])
+        largest = largest_vs_mcap(s, f, [x["company_id"] for x in rows])
         for x in rows:
             x["disclosed_cr"] = _cr(int(x.pop("disclosed_inr") or 0))
             x.update(facts[x["company_id"]])
             x["mean_car_0_5"] = None if x["mean_car_0_5"] is None else round(float(x["mean_car_0_5"]), 5)
+            x["max_materiality_mcap"] = largest.get(x["company_id"])
         return {"total": total, "items": _with_sections(s, f, rows, "company_id")}
 
     @r.get("/api/companies/{company_id}")
@@ -207,7 +241,44 @@ def insights_router(db) -> APIRouter:
             if o["market"]:
                 o["market"].pop("path", None)
             events.append(o)
-        return {"company": company_facts(s, c), "events": events, "prices": company_prices(s, company_id)}
+        return {"company": company_facts(s, c), "events": events,
+                "prices": company_prices(s, company_id, price_chart_since(s))}
+
+    # -- schemes ------------------------------------------------------------------------------------
+    @r.get("/api/schemes")
+    def schemes(f: OrderFilters = Depends(filters_dep), s: Session = Depends(db)) -> dict:
+        """Every scheme's orders over the whole span the data holds (since the scheme began, or the earliest
+        order the data has), split fresh / historical, with its most recent order: the Historical orders tab's
+        scheme table.  Schemes without any order are listed too (at the end), so an empty one shows as empty."""
+        from govorders.export.appdata import _t_sort
+
+        tagger = default_tagger()
+        fresh = fresh_window(s.scalar(select(func.max(E.ist_date))), get_settings().fresh_days)
+        fresh_from = date.fromisoformat(fresh["from"]) if fresh["from"] else None
+        stmt = f.apply(select(EventTag.value, E, f.section_col()).select_from(E).join(
+            EventTag, and_(EventTag.event_id == E.id, EventTag.kind == "scheme")))
+        by: dict[str, list] = defaultdict(list)
+        for key, ev, sec in s.execute(stmt):
+            by[key].append((ev, sec))
+        items = []
+        for key, label in tagger.scheme_labels.items():
+            rows = by.get(key, [])
+            point = [ev.value_inr_sort for ev, _ in rows
+                     if ev.value_basis in POINT_BASES and ev.value_inr_sort is not None]
+            last = max(rows, key=lambda r: (r[0].ist_date.isoformat(), _t_sort(r[0].first_disseminated_at) or "",
+                                            r[0].key)) if rows else None
+            days = [ev.ist_date for ev, _ in rows]
+            items.append({
+                "scheme": key, "label": label, "launched": tagger.scheme_launched.get(key), "events": len(rows),
+                "fresh_events": sum(1 for d in days if fresh_from is not None and d >= fresh_from),
+                "disclosed_cr": _cr(sum(point)),
+                "companies": len({ev.company_id for ev, _ in rows if ev.company_id is not None}),
+                "first_date": min(days) if days else None, "last_date": max(days) if days else None,
+                "last": order_out(last[0], last[1], f) if last else None,
+            })
+        items.sort(key=lambda x: (x["last_date"] is None, -(x["last_date"].toordinal()) if x["last_date"] else 0,
+                                  x["label"]))
+        return {"fresh": fresh, "items": items}
 
     # -- awarders ----------------------------------------------------------------------------------
     @r.get("/api/awarders")

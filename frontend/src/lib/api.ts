@@ -21,8 +21,26 @@ export interface Meta {
   date_range: { min: string | null; max: string | null };
   govt_threshold_pct?: number;
   sectors?: { id: string; label: string }[];
-  schemes?: { id: string; label: string }[];
+  schemes?: { id: string; label: string; launched?: number | null }[];
+  /** the fresh window: the days up to the newest order; older orders are historical */
+  fresh?: { days: number; from: string | null; through: string | null };
+  /** how far back BSE's archive has been read for historical orders (null: no history walk) */
+  history?: { floor: string | null; from: string | null; to: string | null; complete: boolean; tiers: string[] } | null;
   [k: string]: unknown;
+}
+
+/** One scheme's orders over all the data (since it began, or the earliest order the data has). */
+export interface SchemeRow {
+  scheme: string;
+  label: string;
+  launched: number | null;
+  events: number;
+  fresh_events: number;
+  disclosed_cr: number;
+  companies: number;
+  first_date: string | null;
+  last_date: string | null;
+  last: OrderRow | null;
 }
 
 /** One aggregate row: counts and the three value numbers (never blended). */
@@ -128,6 +146,8 @@ export interface OrderRow {
   sector?: string | null;
   needs_review: boolean;
   review_reasons: string[];
+  /** held only because its value or buyer was read from the filing's sentences: shown as unverified */
+  text_only?: boolean;
   badges: string[];
 }
 
@@ -180,6 +200,8 @@ export interface Market {
   ref_day: string | null;
   mcap_cr: number | null;
   mcap_source: string | null;
+  /** the day that market cap is as of (absent on records made before it was kept) */
+  mcap_as_of?: string | null;
   t0: string | null;
   ret_t0: number | null;
   ar_t0: number | null;
@@ -248,6 +270,8 @@ export interface CompanyRow {
   bse_scrip: string | null;
   is_sme: boolean;
   mcap_cr: number | null;
+  /** the market cap the largest order (against market cap) was compared with, and the day it is as of */
+  max_materiality_mcap?: { cr: number | null; as_of: string | null; source: string | null } | null;
   by_section?: SectionSplit;
 }
 
@@ -458,5 +482,7 @@ export const api = {
   },
   awarder: (key: string, qs: string, signal?: AbortSignal) => getJSON<AwarderDetail>(`/api/awarders/${encodeURIComponent(key)}?${qs}`, signal),
   reaction: (qs: string, signal?: AbortSignal) => getJSON<Reaction>(`/api/stats/reaction?${qs}`, signal),
+  schemes: (qs: string, signal?: AbortSignal) =>
+    getJSON<{ fresh: NonNullable<Meta["fresh"]>; items: SchemeRow[] }>(`/api/schemes?${qs}`, signal),
   dataHealth: (days: number, signal?: AbortSignal) => getJSON<DataHealth>(`/api/health/data?days=${days}`, signal),
 };

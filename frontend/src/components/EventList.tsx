@@ -59,7 +59,7 @@ export function EventList({
                   </button>
                   {e.needs_review && (
                     <span className="mt-0.5 inline-block">
-                      <Pill tone="warn">needs review</Pill>
+                      {e.text_only ? <Pill title="Value or buyer read from the filing's sentences: not verified">read from text</Pill> : <Pill tone="warn">needs review</Pill>}
                     </span>
                   )}
                 </td>

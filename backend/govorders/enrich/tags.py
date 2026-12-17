@@ -97,6 +97,7 @@ class Tagger:
         self.sector_labels = {r.key: r.label for r in self.sector_rules}
         self._cache: dict[str, TagResult] = {}
         self.scheme_labels = {r.key: r.label for r in self.scheme_rules}
+        self.scheme_launched = {r["key"]: r.get("launched") for r in sch["schemes"]}
 
     def score_sectors(self, inp: TagInput) -> list[Scored]:
         sources = inp.sources()

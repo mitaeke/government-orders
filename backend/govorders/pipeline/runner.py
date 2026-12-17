@@ -47,7 +47,7 @@ from govorders.pipeline.pdftext.reader import read_pdf
 
 log = logging.getLogger(__name__)
 
-PIPELINE_VERSION = "m1.11"
+PIPELINE_VERSION = "m1.12"
 DOC_CACHE_SIZE = 128  # documents kept in memory during a run (BSE/NSE copies of one file sort together)
 CRORE = Decimal(10) ** 7
 PROCESS_TIERS = ("order", "hint", "generic")
@@ -69,12 +69,16 @@ class RunStats:
     decisions: Counter = field(default_factory=Counter)
     errors: int = 0
     missing: int = 0  # read before, document file no longer on this machine: kept as it was
+    ocr_kept: int = 0  # read before, OCR failed this time: the earlier reading kept
+    ocr_partial: int = 0  # first reading with a page OCR could not read: held for review, read again later
     seconds: float = 0.0
 
     def __str__(self) -> str:
         return (f"announcements={self.announcements} documents={self.documents} items={self.items} "
                 f"decisions={dict(self.decisions)} errors={self.errors}"
-                + (f" kept_missing_file={self.missing}" if self.missing else "") + f" time={self.seconds:.0f}s")
+                + (f" kept_missing_file={self.missing}" if self.missing else "")
+                + (f" kept_ocr_failed={self.ocr_kept}" if self.ocr_kept else "")
+                + (f" ocr_partial={self.ocr_partial}" if self.ocr_partial else "") + f" time={self.seconds:.0f}s")
 
 
 def jsonable(obj):
@@ -190,14 +194,23 @@ class ExtractStage:
             a.error = f"not re-read: the document file is not on this machine ({doc.path})"
             st.missing += 1
             return
+        out = self._document(a.document, st, tier=a.tier) if doc is not None else None
+        failed = out.doc.ocr_failed if out is not None and out.doc is not None and not out.error else []
+        pages = ", ".join(str(n) for n in failed)
+        if failed and a.status == "processed":
+            # OCR could not run on a page that needs it (a busy or interrupted machine): the reading is
+            # incomplete, so it must not replace the earlier one. The version stays as it was, so a later
+            # run over this day reads the filing again.
+            a.error = f"not re-read: OCR failed on page {pages}; the earlier reading is kept"
+            st.ocr_kept += 1
+            return
         a.items.clear()
         self.session.flush()  # delete the old items before new ones with the same item_index are inserted
         a.error = None
-        if a.document_id is None:
+        if out is None:
             a.status, a.decision, a.decision_kind = "no_document", None, None
             a.pipeline_version = PIPELINE_VERSION
             return
-        out = self._document(a.document, st, tier=a.tier)
         if out.error:
             a.status, a.error = "error", out.error
             a.pipeline_version = PIPELINE_VERSION
@@ -208,12 +221,25 @@ class ExtractStage:
             drafts = self._from_xbrl(a, out.xbrl)
         elif out.doc is not None:
             drafts = self._from_pdf(a, out.doc)
+        if failed:
+            # A first reading with a page missing: nothing from it is accepted, and a filing it calls "not an
+            # order" goes to the review queue instead (the missing page may hold the order).
+            for d in drafts:
+                d.needs_review = True
+                d.review_reasons.append("filing:ocr_failed")
+            if not drafts and a.decision == "not_order":
+                a.decision = "review"
+                a.decision_reasons = [*(a.decision_reasons or []), f"ocr_failed:page {pages}"][:20]
         for idx, d in enumerate(drafts):
             a.items.append(self._item_row(a, d, idx))
         self.session.flush()
         self._apply_overrides(a)
         a.status = "processed"
         a.pipeline_version = PIPELINE_VERSION
+        if failed:  # read again when a later run covers this day
+            a.error = f"OCR failed on page {pages}: read from the other pages and held for review"
+            a.pipeline_version = None
+            st.ocr_partial += 1
         st.decisions[a.decision or "none"] += 1
         st.items += len(drafts)
 
@@ -256,10 +282,14 @@ class ExtractStage:
 
     # -- PDF filings --------------------------------------------------------------------------------
     def _from_pdf(self, a: Announcement, d: DocText) -> list[ItemDraft]:
+        from govorders.ingest.announcements import clean_bse_text
+
         fields = {m.field for kv in d.kv if (m := match_label(kv.label))}
         atext = " ".join(v for kv in d.kv if (m := match_label(kv.label)) and m.field in ("nature", "terms")
                          for v in kv.values[:1])
-        dec = classify_document(subject=a.subject, headline=a.headline, tier=a.tier, text=d.narrative,
+        # headlines stored before "<BR>" tags were stripped at ingestion are read without them as well
+        headline = clean_bse_text(a.headline) if a.headline and "<" in a.headline else a.headline
+        dec = classify_document(subject=a.subject, headline=headline, tier=a.tier, text=d.narrative,
                                 annexure_fields=fields, annexure_text=atext)
         a.decision = {"uncertain": "review"}.get(dec.decision, dec.decision)
         a.decision_kind, a.stage, a.direction = dec.kind, dec.stage, dec.direction
@@ -268,7 +298,7 @@ class ExtractStage:
             return []
         company = a.company
         ctx = ExtractionContext(
-            company_name=a.company_name, subject=a.subject, headline=a.headline, exchange=a.exchange,
+            company_name=a.company_name, subject=a.subject, headline=headline, exchange=a.exchange,
             disseminated=a.ist_date, bands=d.bands,
             profile=profile_for(nse_symbol=company.nse_symbol if company else None,
                                 bse_scrip=company.bse_scrip if company else None),

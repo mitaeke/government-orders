@@ -46,10 +46,10 @@ EVENT_FIELDS = (
     "gst", "band", "undisclosed_reason", "value_inr_min", "value_inr_max", "value_inr_sort", "fx_rate",
     "value_level", "stage", "counts_as_inflow", "nature", "period_months", "on_bse", "on_nse", "has_xbrl",
     "first_exchange", "exchange_lag_s", "n_members", "dedup_rule", "materiality_pct", "sector", "needs_review",
-    "review_reasons", "related_party",
+    "review_reasons", "related_party", "text_only",
 )
-MARKET_FIELDS = ("exchange", "ref_day", "mcap_inr", "mcap_source", "t0", "ret_t0", "ar_t0", "ar_t1", "car_0_5",
-                 "vol_ratio", "benchmark", "complete", "flags", "path")
+MARKET_FIELDS = ("exchange", "ref_day", "mcap_inr", "mcap_source", "mcap_day", "t0", "ret_t0", "ar_t0", "ar_t1",
+                 "car_0_5", "vol_ratio", "benchmark", "complete", "flags", "path")
 
 
 def _enc(obj: Any) -> Any:
@@ -222,16 +222,17 @@ def _remap(s: Session, events: list[dict]) -> None:
 
 
 def build_bundle(s: Session, store: dict[str, list[dict]], *, remap: bool = True, status: dict | None = None,
-                 health_days: int = 800) -> dict:
-    """Everything the static app reads, from the store and this database."""
+                 health_days: int = 800, history: dict[str, list[dict]] | None = None) -> dict:
+    """Everything the static app reads, from the store (and the history walk's part) and this database."""
     from govorders.api.app import SECTION_LABELS
-    from govorders.api.filters import SIZE_BANDS
+    from govorders.api.filters import SIZE_BANDS, fresh_window, history_info
     from govorders.api.insights import (
         awarder_facts,
         company_facts,
         company_list_facts,
         company_prices,
         data_health_dict,
+        price_chart_since,
     )
     from govorders.config import get_settings
     from govorders.db.models import IngestState
@@ -241,9 +242,16 @@ def build_bundle(s: Session, store: dict[str, list[dict]], *, remap: bool = True
     from govorders.review.queue import REASON_LABELS, audit_log
 
     events = [dict(r) for r in store["events"]]
+    details = list(store["details"])
+    if history:
+        known = {r["key"] for r in events}
+        events += [dict(r) for r in history["events"] if r["key"] not in known]
+        details += [d for d in history["details"] if d["key"] not in known]
+        events = _sort_events(events)
     if remap:
         _remap(s, events)
     company_ids = sorted({r["company_id"] for r in events if r["company_id"] is not None and r["company_id"] > 0})
+    since = price_chart_since(s)
     companies = {c.id: c for c in s.scalars(select(Company).where(Company.id.in_(company_ids)))}
     listing = company_list_facts(s, company_ids)
     company_rows = []
@@ -252,7 +260,7 @@ def build_bundle(s: Session, store: dict[str, list[dict]], *, remap: bool = True
         if c is None:
             continue
         company_rows.append(_enc({"id": cid, "facts": company_facts(s, c), "list": listing[cid],
-                                  "prices": company_prices(s, cid)}))
+                                  "prices": company_prices(s, cid, since)}))
     # the awarders of these events, and their parents and children (their pages link to those)
     from govorders.pipeline.resolve.registry import default_registry
 
@@ -282,8 +290,11 @@ def build_bundle(s: Session, store: dict[str, list[dict]], *, remap: bool = True
         "countries": distinct("country"), "fys": distinct("fy"),
         "size_bands": [{"id": b[0], "label": b[1], "min_cr": b[2], "max_cr": b[3]} for b in SIZE_BANDS],
         "sectors": [{"id": k, "label": v} for k, v in tagger.sector_labels.items()],
-        "schemes": [{"id": k, "label": v} for k, v in tagger.scheme_labels.items()],
+        "schemes": [{"id": k, "label": v, "launched": tagger.scheme_launched.get(k)}
+                    for k, v in tagger.scheme_labels.items()],
         "date_range": {"min": min(dates) if dates else None, "max": max(dates) if dates else None},
+        "fresh": fresh_window(date.fromisoformat(max(dates)) if dates else None, get_settings().fresh_days),
+        "history": history_info(s),
         "defaults": {"threshold": get_settings().govt_threshold_pct, "include_fi": False, "review": "accepted"},
         "versions": {"pipeline": PIPELINE_VERSION, "dedup": DEDUP_VERSION,
                      "registry": (reg.value or {}).get("version") if reg else None},
@@ -299,7 +310,7 @@ def build_bundle(s: Session, store: dict[str, list[dict]], *, remap: bool = True
     # the last filing day: the page asks for its last N days of coverage, cut from these in the browser
     health["last_day"] = _enc(s.scalar(select(func.max(Announcement.ist_date))))
     return {
-        "version": BUNDLE_VERSION, "events": events, "details": store["details"], "companies": company_rows,
+        "version": BUNDLE_VERSION, "events": events, "details": details, "companies": company_rows,
         "awarders": awarder_rows, "meta": _enc(meta), "health": health, "review": review,
         "settings": {"govt_threshold_pct": get_settings().govt_threshold_pct}, "status": status,
     }
@@ -339,6 +350,48 @@ def review_data(events: list[dict], filings: list[dict]) -> dict:
     return {"stats": stats, "duplicates": duplicates, "filings": filings}
 
 
+def history_segment(s: Session) -> dict[str, list[dict]] | None:
+    """The history walk's part of the data (govorders.history), from this database: every event of the days it
+    has walked, as a store.  Not committed (the database holds it, and BSE's archive could give it again); the
+    bundle adds it to the store's events each run.  Accepted related-party orders are left out, as the published
+    orders leave them out."""
+    from govorders.history import walk_state
+
+    st = walk_state(s)
+    if not st or not st.get("from"):
+        return None
+    lo, hi = date.fromisoformat(st["from"]), date.fromisoformat(st["to"])
+    events = [ev for ev in s.scalars(select(OrderEvent).where(OrderEvent.ist_date >= lo, OrderEvent.ist_date <= hi))
+              if ev.needs_review or not ev.related_party]
+    return {"events": _sort_events(event_records(s, events)), "details": event_details(s, events), "filings": []}
+
+
+def split_bundle(bundle: dict) -> tuple[dict, dict | None, dict[str, list[dict]]]:
+    """The bundle as the website serves it: ``bundle.json`` with the fresh orders (the fresh window's days, what
+    the page opens on), ``history.json`` with the older orders and their companies, loaded when a page asks for
+    older days, and each year's order details (``history-details-<year>.json``), loaded when one is opened.
+    Returns (main, history or None, {file name: details})."""
+    fresh_from = ((bundle.get("meta") or {}).get("fresh") or {}).get("from")
+    events = bundle["events"]
+    old = [e for e in events if fresh_from and e["ist_date"] < fresh_from]
+    if not old:
+        return {**bundle, "history_parts": None}, None, {}
+    recent = [e for e in events if e["ist_date"] >= fresh_from]
+    recent_keys = {e["key"] for e in recent}
+    recent_companies = {e["company_id"] for e in recent}
+    year_of = {e["key"]: e["ist_date"][:4] for e in old}
+    files: dict[str, list[dict]] = {}
+    for d in bundle["details"]:
+        if d["key"] in year_of:
+            files.setdefault(f"history-details-{year_of[d['key']]}.json", []).append(d)
+    main = {**bundle, "events": recent, "details": [d for d in bundle["details"] if d["key"] in recent_keys],
+            "companies": [c for c in bundle["companies"] if c["id"] in recent_companies],
+            "history_parts": {"events": "history.json", "orders": len(old), "from": min(year_of.values()),
+                              "details": {y: f"history-details-{y}.json" for y in sorted(set(year_of.values()))}}}
+    history = {"events": old, "companies": [c for c in bundle["companies"] if c["id"] not in recent_companies]}
+    return main, history, files
+
+
 def database_store(s: Session) -> dict[str, list[dict]]:
     """This database's events as a store (every event, newest first)."""
     events = list(s.scalars(select(OrderEvent).order_by(OrderEvent.ist_date.desc(), OrderEvent.id.desc())))
@@ -355,5 +408,5 @@ def write_bundle(path: Path, bundle: dict) -> int:
     return len(text.encode())
 
 
-__all__ = ["BUNDLE_VERSION", "build_bundle", "database_store", "event_details", "event_records", "merge_store",
-           "read_store", "review_data", "write_bundle", "write_store"]
+__all__ = ["BUNDLE_VERSION", "build_bundle", "database_store", "event_details", "event_records", "history_segment",
+           "merge_store", "read_store", "review_data", "split_bundle", "write_bundle", "write_store"]

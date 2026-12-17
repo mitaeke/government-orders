@@ -4,9 +4,12 @@ The React app in ``frontend/``, built in its static mode (``npm run build:static
 answers its own API requests in the browser from the exported data (``govorders.export.appdata``). This module
 puts the two together:
 
-* ``site/``: the app with ``data/bundle.json`` beside it, for any static host (GitHub Pages);
-* ``orderwatch-dashboard.html``: the same app as one file, its script, styles and data inside, that opens
-  from a phone's or computer's files with no server and no network.
+* ``site/``: the app with its data beside it, for any static host (GitHub Pages): ``data/bundle.json`` with the
+  fresh orders (what the page opens on), ``data/history.json`` with the older ones and
+  ``data/history-details-<year>.json``, loaded only when a page asks for older days or opens an older order;
+* ``orderwatch-dashboard.html``: the same app as one file, its script, styles and the fresh orders' data inside,
+  that opens from a phone's or computer's files with no server and no network (it says the historical orders
+  are on the website).
 """
 
 from __future__ import annotations
@@ -40,14 +43,24 @@ def build_site(bundle_path: Path, out: Path, *, app_dir: Path = APP_DIR) -> dict
     index = app_dir / "index.html"
     if not index.exists():
         raise FileNotFoundError(f"{index} is missing: build the app first (cd frontend && npm run build:static)")
+    from govorders.export.appdata import split_bundle
+
     bundle = json.loads(bundle_path.read_text(encoding="utf-8"))
+    main, history, details = split_bundle(bundle)
     site = out / "site"
     if site.exists():
         shutil.rmtree(site)
     shutil.copytree(app_dir, site)
-    (site / "data").mkdir()
-    shutil.copyfile(bundle_path, site / "data" / "bundle.json")
+    data_dir = site / "data"
+    data_dir.mkdir()
+    files = {"bundle.json": main, **({"history.json": history} if history else {}), **details}
+    sizes = {}
+    for name, obj in files.items():
+        text = json.dumps(obj, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+        (data_dir / name).write_text(text, encoding="utf-8")
+        sizes[name] = len(text.encode())
     (site / ".nojekyll").write_text("", encoding="utf-8")  # serve the files as they are
+    bundle = main
 
     html = index.read_text(encoding="utf-8")
     m_js, m_css = _SCRIPT.search(html), _STYLE.search(html)
@@ -62,6 +75,7 @@ def build_site(bundle_path: Path, out: Path, *, app_dir: Path = APP_DIR) -> dict
     html = html.replace("</body>", f"{data}\n<script type=\"module\">{_inline_js(js)}</script>\n</body>")
     (out / SINGLE_FILE).write_text(html, encoding="utf-8")
     return {"site": str(site), "file": str(out / SINGLE_FILE), "orders": len(bundle["events"]),
+            "historical_orders": len(history["events"]) if history else 0, "data_bytes": sizes,
             "file_bytes": (out / SINGLE_FILE).stat().st_size}
 
 

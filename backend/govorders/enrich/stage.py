@@ -50,6 +50,9 @@ log = logging.getLogger(__name__)
 
 CRORE = 10_000_000
 MCAP_STALE_DAYS = 7
+# A market cap derived from a share count or a scrip-master figure dated further than this from the news is not
+# used: shares change (issues, splits, bonuses), so a figure from years later would misstate an old order's size.
+MCAP_FALLBACK_DAYS = 60
 
 
 @dataclass
@@ -83,13 +86,19 @@ class _Series:
         self._days = None
 
     def close_on_or_before(self, day: date, max_age: int = MCAP_STALE_DAYS) -> float | None:
+        found = self.dated_close(day, max_age)
+        return found[1] if found else None
+
+    def dated_close(self, day: date, max_age: int = MCAP_STALE_DAYS) -> tuple[date, float] | None:
+        """The latest close on or before ``day`` (at most ``max_age`` days older), with its day."""
         if self._days is None:
             self._days = sorted(self.bars)
         i = bisect.bisect_right(self._days, day)
         if i == 0:
             return None
         d = self._days[i - 1]
-        return self.bars[d].close if (day - d).days <= max_age else None
+        close = self.bars[d].close
+        return (d, close) if (day - d).days <= max_age and close else None
 
     def has_before(self, day: date) -> bool:
         return any(d <= day for d in self.bars)
@@ -201,16 +210,17 @@ class EnrichStage:
             nse, bse = series.get((c.id, "NSE")), series.get((c.id, "BSE"))
             use_ex, use = (("NSE", nse) if nse is not None and t0 is not None and nse.has_before(t0)
                            else ("BSE", bse) if bse is not None else (None, None))
-            mcap, source = self._mcap(c, ref_day, mcaps.get(c.id, []), nse, bse)
+            mcap, source, mcap_day = self._mcap(c, ref_day, mcaps.get(c.id, []), nse, bse, news_day=ev.ist_date)
             row = {"event_id": ev.id, "exchange": use_ex, "ref_day": ref_day, "mcap_inr": mcap, "mcap_source": source,
-                   "t0": t0, "complete": False, "flags": None, "path": None}
+                   "mcap_day": mcap_day, "t0": t0, "complete": False, "flags": None, "path": None}
             if mcap:
                 st.with_mcap += 1
                 st.mcap_sources[source or "?"] += 1
             ev.materiality_pct = materiality_pct(ev.value_inr_sort, mcap)
             if use is not None and t0 is not None:
                 sme = c.is_sme or _is_sme(use, t0)
-                bname = BENCH_SME if sme and bench[BENCH_SME] else BENCH_MAIN
+                # the SME index only from the day it has a level (it started in 2017; before that, Nifty 500)
+                bname = BENCH_SME if sme and t0 in bench[BENCH_SME] else BENCH_MAIN
                 r = price_reaction(t0, cal, use.bars, bench[bname], actions.get(c.id))
                 row.update(ret_t0=r.ret_t0, ar_t0=r.ar_t0, ar_t1=r.ar_t1, car_0_5=r.car_0_5, vol_ratio=r.vol_ratio,
                            benchmark=bname, complete=r.complete, flags=sorted(set(flags + r.flags)) or None,
@@ -227,25 +237,34 @@ class EnrichStage:
 
     @staticmethod
     def _mcap(c: Company, ref_day: date | None, caps: list[tuple[date, int, int | None]],
-              nse: _Series | None, bse: _Series | None) -> tuple[int | None, str | None]:
-        """Market cap at the reference day's close, best source first."""
+              nse: _Series | None, bse: _Series | None, *,
+              news_day: date | None = None) -> tuple[int | None, str | None, date | None]:
+        """Market cap at the reference day's close, best source first, with the day it is as of: the
+        market-cap file's day, the day of the close it was computed from, or (the last resort) the day the
+        scrip master was fetched, which can be after the news.  A share count or scrip-master figure dated
+        more than MCAP_FALLBACK_DAYS from the news is not used (none: better than a wrong size)."""
+        near = ref_day or news_day
+
+        def close_enough(d: date | None) -> bool:
+            return d is not None and near is not None and abs((d - near).days) <= MCAP_FALLBACK_DAYS
+
         if ref_day is not None:
             i = bisect.bisect_right(caps, (ref_day, float("inf"), float("inf")))
             if i > 0 and (ref_day - caps[i - 1][0]).days <= MCAP_STALE_DAYS:
-                return caps[i - 1][1], "nse_mcap"
-            close = ((nse.close_on_or_before(ref_day) if nse else None)
-                     or (bse.close_on_or_before(ref_day) if bse else None))
-            shares = next((sh for _, _, sh in reversed(caps) if sh), None)
-            if close and shares:
-                return round(close * shares), "nse_shares"
-            if close and c.mcap_cr and c.mcap_as_of:
+                return caps[i - 1][1], "nse_mcap", caps[i - 1][0]
+            dated = (nse.dated_close(ref_day) if nse else None) or (bse.dated_close(ref_day) if bse else None)
+            counted = [(abs((d - ref_day).days), d, sh) for d, _, sh in caps if sh and close_enough(d)]
+            shares = min(counted)[2] if counted else None  # the share count nearest the news
+            if dated and shares:
+                return round(dated[1] * shares), "nse_shares", dated[0]
+            if dated and c.mcap_cr and close_enough(c.mcap_as_of):
                 base = (bse.close_on_or_before(c.mcap_as_of) if bse else None) or (
                     nse.close_on_or_before(c.mcap_as_of) if nse else None)
                 if base:
-                    return round(c.mcap_cr * CRORE / base * close), "bse_derived"
-        if c.mcap_cr:
-            return round(c.mcap_cr * CRORE), "scrip_master"
-        return None, None
+                    return round(c.mcap_cr * CRORE / base * dated[1]), "bse_derived", dated[0]
+        if c.mcap_cr and close_enough(c.mcap_as_of):
+            return round(c.mcap_cr * CRORE), "scrip_master", c.mcap_as_of
+        return None, None, None
 
 
 def _is_sme(ser: _Series, t0: date) -> bool:

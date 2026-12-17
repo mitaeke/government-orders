@@ -180,9 +180,15 @@ export function OrdersTable({ filters, qs, update, showSection }: { filters: Fil
               {o.exchange_lag_s !== null && <div className="tnum mt-0.5 text-[11px] text-ink-2">{lag(o.exchange_lag_s)}</div>}
               {o.needs_review && (
                 <div className="mt-0.5">
-                  <Pill tone="warn" title={o.review_reasons.join(", ")}>
-                    needs review
-                  </Pill>
+                  {o.text_only ? (
+                    <Pill title={`Not verified: its value or buyer is read from the filing's sentences, not from a labelled field (${o.review_reasons.join(", ")})`}>
+                      read from text
+                    </Pill>
+                  ) : (
+                    <Pill tone="warn" title={o.review_reasons.join(", ")}>
+                      needs review
+                    </Pill>
+                  )}
                 </div>
               )}
             </div>
