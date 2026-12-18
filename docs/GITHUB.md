@@ -65,7 +65,10 @@ orders** tab, newest days first, from the day before the first published day (7 
   runs read about 300–400 days each (2025–2026 have the most filings); older years go faster, and the whole
   walk takes about 8–10 daily runs;
 - it lists every BSE announcement of each day and reads the filings whose subject or headline names an order
-  (about 2–10 a day), and loads NSE's daily price files around them for the price reaction;
+  (about 2–10 a day), and loads NSE's and BSE's daily price files around them for the price reaction and the
+  market cap. BSE's files cover companies listed only on BSE;
+- when the market data it keeps changes, a run first re-reads the market files of the days already walked,
+  newest first, with at most 40% of its time. The run's summary says how far it got;
 - when the walk reaches 2015 it says so in `dashboard/data/status.json` (`"history": {"complete": true}`) and
   the daily schedule does nothing from then on (a run that finds nothing to do stops in seconds);
 - it never runs at the weekly update's time, and the two never run together (one waits for the other). The

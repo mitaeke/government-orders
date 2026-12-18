@@ -44,7 +44,8 @@ KEEP_FAILED_DAYS = 7  # downloads that failed for good are not retried within th
 # raw day files (BSE listings, NSE bundles, bhavcopies) of days older than this are dropped however new the file:
 # the catch-up reaches back 30 days and the market lookback 45 more; older ones are the history walk's
 KEEP_RAW_DAYS = 90
-_RAW_DAY = (re.compile(r"^(\d{4})-(\d{2})-(\d{2})\.json$"), re.compile(r"^PR(\d{2})(\d{2})(\d{2})\.zip$"),
+_RAW_DAY = (re.compile(r"^(\d{4})-(\d{2})-(\d{2})\.json$"),
+            re.compile(r"^(?:PR|EQ_ISINCODE_)(\d{2})(\d{2})(\d{2})\.zip$"),  # NSE's bundle, BSE's pre-2024 bhavcopy
             re.compile(r"_(\d{4})(\d{2})(\d{2})\.csv$"))
 
 
@@ -420,7 +421,8 @@ class CloudRun:
                     walk = HistoryWalk(s, st.corpus_dir, capturer=_capturer(), client=PoliteClient(st),
                                        ocr=st.enable_ocr, tesseract_cmd=st.tesseract_cmd,
                                        threshold=st.govt_threshold_pct)
-                rep = walk.run(opts)
+                # the market data of the days walked before is re-read from the live data's last day back
+                rep = walk.run(opts, newest=self.today())
             except Exception as exc:  # the published files are still written, and say so
                 log.exception("the history walk failed")
                 return {"job": "history", "ok": False, "seconds": round(time.monotonic() - t0, 1),

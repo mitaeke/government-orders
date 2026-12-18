@@ -1,8 +1,9 @@
 """Fetch the exchanges' daily market files into the corpus and load them into the database.
 
 Files are cached under the corpus (``raw/nse/pr/PRddmmyy.zip`` — shared with the NSE
-announcement history — and ``raw/market/bse/BhavCopy_BSE_CM_YYYYMMDD.csv``), so loading can
-be repeated without fetching again.  Loading one day replaces that day's rows (idempotent).
+announcement history — and ``raw/market/bse/BhavCopy_BSE_CM_YYYYMMDD.csv``, or before UDiFF
+``raw/market/bse/EQ_ISINCODE_DDMMYY.zip``), so loading can be repeated without fetching again.
+Loading one day replaces that day's rows (idempotent).
 """
 
 from __future__ import annotations
@@ -19,11 +20,13 @@ from sqlalchemy import delete, insert, select
 from sqlalchemy.orm import Session
 
 from govorders.db.models import Company, CompanyIsin, CorporateAction, IndexDaily, IngestState, MarketCap, PriceDaily
-from govorders.market.files import DayFiles, parse_bse_bhavcopy, parse_nse_pr
+from govorders.market.files import DayFiles, parse_bse_bhavcopy, parse_bse_old, parse_nse_pr
 
 log = logging.getLogger(__name__)
 
 MISSING_KEY = "market:missing_days"  # weekdays an exchange published no file for (holidays)
+# BSE's UDiFF bhavcopy starts in 2024; before that the day's file is the older EQ_ISINCODE zip
+BSE_UDIFF_FROM = date(2024, 1, 1)
 
 
 def weekdays(start: date, end: date) -> Iterable[date]:
@@ -40,6 +43,10 @@ def nse_pr_path(corpus_dir: Path, day: date) -> Path:
 
 def bse_bhav_path(corpus_dir: Path, day: date) -> Path:
     return corpus_dir / "raw" / "market" / "bse" / f"BhavCopy_BSE_CM_{day.strftime('%Y%m%d')}.csv"
+
+
+def bse_old_path(corpus_dir: Path, day: date) -> Path:
+    return corpus_dir / "raw" / "market" / "bse" / f"EQ_ISINCODE_{day.strftime('%d%m%y')}.zip"
 
 
 @dataclass
@@ -96,15 +103,13 @@ class MarketData:
                 if not enabled or day.isoformat() in missing.get(ex, []):
                     continue
                 path = nse_pr_path(self.corpus_dir, day) if ex == "NSE" else bse_bhav_path(self.corpus_dir, day)
-                if path.exists():
+                if path.exists() or (ex == "BSE" and bse_old_path(self.corpus_dir, day).exists()):
                     continue
                 try:
                     if ex == "NSE":
                         data = NseSource(client).pr_bundle(day)
                     else:
-                        data = BseSource(client).bhavcopy(day)
-                        if not data.lstrip().startswith(b"TradDt"):
-                            data = None
+                        data, path = self._bse_day(BseSource(client), day)
                 except FetchError as exc:
                     if exc.status in (403, 404):
                         data = None
@@ -124,6 +129,17 @@ class MarketData:
         self.s.commit()
         self.progress(f"market fetch {start}..{end}: {st.summary()}")
         return st
+
+    def _bse_day(self, src, day: date) -> tuple[bytes | None, Path]:
+        """BSE's file of a day and where it goes: UDiFF from 2024, the older zip before (and as a fallback)."""
+        if day >= BSE_UDIFF_FROM:
+            data = src.bhavcopy(day)
+            if data.lstrip().startswith(b"TradDt"):
+                return data, bse_bhav_path(self.corpus_dir, day)
+        data = src.bhavcopy_old(day)
+        if data[:2] == b"PK":  # a zip, not the error page BSE answers for a day without trading
+            return data, bse_old_path(self.corpus_dir, day)
+        return None, bse_old_path(self.corpus_dir, day)
 
     # -- loading -------------------------------------------------------------------------------
     def _maps(self) -> tuple[dict[str, int], dict[str, int], dict[str, int]]:
@@ -165,12 +181,15 @@ class MarketData:
                 else:
                     self._store(parse_nse_pr(day, members), "NSE", nse_map, isin_map, st, companies)
                     loaded = True
-            b = bse_bhav_path(self.corpus_dir, day)
+            b, old = bse_bhav_path(self.corpus_dir, day), bse_old_path(self.corpus_dir, day)
+            files = None
             if b.exists():
                 files = parse_bse_bhavcopy(b.read_bytes())
-                if files is not None and files.day == day:
-                    self._store(files, "BSE", bse_map, isin_map, st, companies)
-                    loaded = True
+            elif old.exists():
+                files = parse_bse_old(old.read_bytes(), day)
+            if files is not None and files.day == day:
+                self._store(files, "BSE", bse_map, isin_map, st, companies)
+                loaded = True
             if loaded:
                 st.days += 1
                 self.s.commit()
@@ -191,7 +210,8 @@ class MarketData:
             if prev is not None and _series_rank(prev["series"]) <= _series_rank(p.series):
                 continue
             rows[cid] = {"company_id": cid, "exchange": ex, "day": f.day, "series": p.series[:4], "close": p.close,
-                         "prev_close": p.prev_close, "volume": p.volume, "turnover": p.turnover}
+                         "prev_close": p.prev_close, "volume": p.volume, "turnover": p.turnover, "open": p.open,
+                         "high": p.high, "low": p.low, "band": p.band}
         gone = delete(PriceDaily).where(PriceDaily.exchange == ex, PriceDaily.day == f.day)
         if companies is not None:
             gone = gone.where(PriceDaily.company_id.in_(sorted(companies)))
@@ -202,8 +222,8 @@ class MarketData:
         if ex != "NSE":
             return
         self.s.execute(delete(IndexDaily).where(IndexDaily.day == f.day))
-        idx = {r.name: {"name": r.name[:60], "day": f.day, "close": r.close, "prev_close": r.prev_close}
-               for r in f.indices}
+        idx = {r.name: {"name": r.name[:60], "day": f.day, "close": r.close, "prev_close": r.prev_close,
+                        "open": r.open, "high": r.high, "low": r.low} for r in f.indices}
         if idx:
             self.s.execute(insert(IndexDaily), list(idx.values()))
         st.indices += len(idx)

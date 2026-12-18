@@ -453,6 +453,10 @@ class PriceDaily(Base):
     prev_close: Mapped[float | None] = mapped_column(Float)
     volume: Mapped[int | None] = mapped_column(BigInteger)
     turnover: Mapped[float | None] = mapped_column(Float)  # ₹
+    open: Mapped[float | None] = mapped_column(Float)
+    high: Mapped[float | None] = mapped_column(Float)
+    low: Mapped[float | None] = mapped_column(Float)
+    band: Mapped[str | None] = mapped_column(String(1))  # U: hit its upper price band (circuit) that day; L: lower
 
 
 class IndexDaily(Base):
@@ -464,6 +468,9 @@ class IndexDaily(Base):
     day: Mapped[date] = mapped_column(Date, index=True)
     close: Mapped[float] = mapped_column(Float)
     prev_close: Mapped[float | None] = mapped_column(Float)
+    open: Mapped[float | None] = mapped_column(Float)
+    high: Mapped[float | None] = mapped_column(Float)
+    low: Mapped[float | None] = mapped_column(Float)
 
 
 class MarketCap(Base):

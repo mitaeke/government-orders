@@ -34,6 +34,8 @@ ATTACH_HIS = f"{BSE_WWW}/xml-data/corpfiling/AttachHis/"
 ATTACH_CORP = f"{BSE_WWW}/xml-data/corpfiling/CorpAttachment/"
 RSS_URL = f"{BSE_WWW}/data/xml/announcements.xml"
 BHAVCOPY_URL = f"{BSE_WWW}/download/BhavCopy/Equity/BhavCopy_BSE_CM_0_0_0_{{ymd}}_F_0000.CSV"
+# the bhavcopy before UDiFF (2024): a zip named by the day as DDMMYY
+BHAVCOPY_OLD_URL = f"{BSE_WWW}/download/BhavCopy/Equity/EQ_ISINCODE_{{dmy}}.zip"
 
 ORDER_CATEGORY = "Company Update"
 ORDER_SUBCATEGORY = "Award of Order / Receipt of Order"
@@ -182,6 +184,10 @@ class BseSource:
 
     def bhavcopy(self, day: date) -> bytes:
         return self.client.get(BHAVCOPY_URL.format(ymd=day.strftime("%Y%m%d"))).content
+
+    def bhavcopy_old(self, day: date) -> bytes:
+        return self.client.get(BHAVCOPY_OLD_URL.format(dmy=day.strftime("%d%m%y")),
+                               headers={"Referer": f"{BSE_WWW}/"}).content
 
 
 def announcement_url(row: dict) -> str:

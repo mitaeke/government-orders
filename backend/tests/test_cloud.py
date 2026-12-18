@@ -565,7 +565,7 @@ def test_a_history_run_publishes_the_walked_orders_in_the_app_and_says_how_far_i
         def __init__(self, s):
             self.s = s
 
-        def run(self, opts):
+        def run(self, opts, **kw):
             # the newest day of the walk: the day before the published archive's first day (20 Nov)
             assert opts.to == date(2026, 11, 19) and opts.budget_s == run.history_budget_s
             self.s.add(OrderEvent(key="hist-1", company_name="Old Order Co", ist_date=date(2026, 11, 10), fy="FY27",
@@ -604,7 +604,7 @@ def test_a_history_run_that_fails_still_publishes_and_says_so(cloud):
         def __init__(self, s):
             pass
 
-        def run(self, opts):
+        def run(self, opts, **kw):
             raise RuntimeError("BSE said no")
 
     run._history_factory = Broken

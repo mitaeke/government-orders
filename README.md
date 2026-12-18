@@ -189,9 +189,17 @@ day back to 1 April 2015 (`--floor`), for the Historical orders tab. Each run st
 daily run does this until the walk is complete.
 
 - Per chunk of 7 days: every BSE announcement of each day is listed, the filings whose subject or headline
-  names an order (tiers `order` and `hint`) are downloaded and read, and only those are stored. NSE's daily
-  price files around the chunk are loaded for the companies with orders in it (prices and the index for the
-  reaction; market caps where NSE's files carry them, from 2024).
+  names an order (tiers `order` and `hint`) are downloaded and read, and only those are stored. NSE's and
+  BSE's daily price files around the chunk are loaded for the companies with orders in it:
+  - open, high, low and close, and the index, for the reaction;
+  - the days a stock hit its price band (NSE's circuit list);
+  - market caps where NSE's files carry them (from 2024).
+
+  BSE's files cover companies listed only on BSE. Before 2024 they are read from BSE's older format
+  (`EQ_ISINCODE_DDMMYY.zip`).
+- When the market data a walk keeps changes (`MARKET_VERSION` in `govorders/history.py`), each run first
+  re-reads the market files of the days already walked, newest first, with at most 40% of its time. The
+  cursor is `history:market`, and the run's summary says how far it got.
 - Time: from about 20 seconds per day of archive (2015–2019, 300–500 filings a day) to about a minute
   (results seasons of 2026, up to 3,000 filings a day); the whole walk back to April 2015 is about 30–40 hours.
 - BSE serves filings before about 2018 from `CorpAttachment/<year>/<month>/`; the capture tries it for them.

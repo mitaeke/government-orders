@@ -145,8 +145,8 @@ def test_market_data_is_kept_to_the_chunks_companies(session, tmp_path):
     walk = HistoryWalk(session, tmp_path / "corpus", backfill=bf, clock=clock, progress=lambda _m: None, market=md)
     walk.run(HistoryOptions(to=TO, floor=TO - timedelta(days=13), budget_s=3600))
     first, last = TO - timedelta(days=6), TO
-    # NSE's files only (old BSE bhavcopies use another format), from 45 days before the chunk to 12 after
-    assert md.calls[0] == ("fetch", first - timedelta(days=45), last + timedelta(days=12), True, False)
+    # both exchanges' files (BSE-only companies need BSE's), from 45 days before the chunk to 12 after
+    assert md.calls[0] == ("fetch", first - timedelta(days=45), last + timedelta(days=12), True, True)
     assert md.calls[1] == ("load", first - timedelta(days=45), last + timedelta(days=12), frozenset({co.id}))
     assert len(md.calls) == 2  # the older chunk has no orders: no market data for it
 
@@ -210,5 +210,78 @@ def test_an_old_filing_is_fetched_from_the_month_folder():
 def test_the_walk_state_key_is_its_own():
     # the nightly catch-up's cursor (backfill:cursor) and the history walk's are separate
     from govorders.backfill import CURSOR_KEY
+    from govorders.history import MARKET_KEY
 
-    assert HISTORY_KEY != CURSOR_KEY
+    assert len({HISTORY_KEY, CURSOR_KEY, MARKET_KEY}) == 3
+
+
+def test_market_data_of_days_walked_before_is_read_again_within_its_share_of_the_budget(session, tmp_path,
+                                                                                       monkeypatch):
+    """A new version of the market data re-reads the days walked before, newest first from the live data's last
+    day, with at most MARKET_SHARE of each run; the cursor carries on in the next run, and a version change
+    starts it again."""
+    import govorders.history as history
+    from govorders.db.models import Announcement, Company, IngestState, OrderItem
+
+    co = Company(name="Acme Ltd", bse_scrip="500001")
+    session.add(co)
+    session.flush()
+    newest = TO + timedelta(days=40)  # the live data's last day
+    until = TO - timedelta(days=99)  # the oldest day walked so far (the walk's floor here: it has nothing left)
+    for i, day in enumerate(newest - timedelta(days=k) for k in range(0, 140, 9)):  # an order every 9 days
+        a = Announcement(exchange="BSE", source="bse_api", exch_id=f"a{i}", company_id=co.id, company_name="Acme Ltd",
+                         subject="Award of Order", ist_date=day, tier="order", status="processed")
+        session.add(a)
+        session.flush()
+        session.add(OrderItem(announcement_id=a.id, item_index=0, company_id=co.id))
+    session.add(IngestState(key=HISTORY_KEY, value={"to": TO.isoformat(), "floor": until.isoformat(),
+                                                    "from": until.isoformat(), "complete": True, "runs": 3}))
+    session.commit()
+
+    clock = Clock()
+
+    class Market:  # each fetch takes 10 minutes of the clock
+        def __init__(self):
+            self.calls = []
+
+        def fetch(self, lo, hi, *, nse, bse):
+            assert nse and bse
+            self.calls.append((lo, hi))
+            clock.t += 600
+
+        def load(self, lo, hi, *, companies):
+            assert companies == {co.id}
+
+    def run(md):
+        bf = FakeBackfill(session, tmp_path / "corpus", clock)
+        walk = HistoryWalk(session, tmp_path / "corpus", backfill=bf, clock=clock, progress=lambda _m: None, market=md)
+        clock.t = 0.0
+        rep = walk.run(HistoryOptions(to=TO, floor=until, budget_s=3600), newest=newest)
+        return rep, bf
+
+    md = Market()
+    rep, bf = run(md)
+    # 40% of an hour: blocks start at 0, 10 and 20 minutes; the fourth would start at 30 > 24
+    assert len(md.calls) == 3 and rep.market_days == 3 * history.MARKET_BLOCK_DAYS and not rep.market_done
+    first_block = newest - timedelta(days=history.MARKET_BLOCK_DAYS - 1)
+    assert md.calls[0] == (first_block - timedelta(days=history.MARKET_BEFORE_DAYS),
+                           newest + timedelta(days=history.MARKET_AFTER_DAYS))
+    assert ("finish",) in bf.calls  # orders are enriched again with the new data, though no day was walked
+    assert "market data re-read for 84 days" in rep.summary() and "(more next run)" in rep.summary()
+    st = session.get(IngestState, history.MARKET_KEY).value
+    assert st["version"] == history.MARKET_VERSION and st["until"] == until.isoformat() and not st["done"]
+    assert st["next"] == (newest - timedelta(days=3 * history.MARKET_BLOCK_DAYS)).isoformat()
+
+    md2 = Market()
+    rep, _ = run(md2)  # the next run carries on where it stopped, down to the oldest day walked
+    assert md2.calls[0][1] == date.fromisoformat(st["next"]) + timedelta(days=history.MARKET_AFTER_DAYS)
+    assert rep.market_done and session.get(IngestState, history.MARKET_KEY).value["done"]
+
+    md3 = Market()
+    rep, bf = run(md3)  # done: nothing to read again, nothing to finish
+    assert md3.calls == [] and rep.market_days == 0 and ("finish",) not in bf.calls
+
+    monkeypatch.setattr(history, "MARKET_VERSION", history.MARKET_VERSION + 1)
+    md4 = Market()
+    run(md4)  # a new version starts again from the newest day
+    assert md4.calls[0][1] == newest + timedelta(days=history.MARKET_AFTER_DAYS)
