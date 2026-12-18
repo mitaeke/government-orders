@@ -48,6 +48,9 @@ def build_db(url: str, *, n: int = 140, seed: int = 3, span_days: int = 520, his
                         bse_scrip=500100 + i, mcap_cr=100.0 * (i + 1), is_sme=i % 4 == 0)
             s.add(c)
             companies.append(c)
+        # a company with one order on the first day only: older than the fresh window when the span is long
+        old_co = Company(name="Old Order Co Ltd", isin="INE999A01010", nse_symbol="OLDCO", bse_scrip=500999, mcap_cr=50.0)
+        s.add(old_co)
         s.flush()
         start = date(2025, 7, 1)
         t_shared = datetime(2026, 1, 15, 6, 30, tzinfo=UTC)  # two events filed at the same moment
@@ -82,8 +85,9 @@ def build_db(url: str, *, n: int = 140, seed: int = 3, span_days: int = 520, his
                              rnd.randrange(1, 10**6), tzinfo=UTC)
             fy_year = d.year + 1 if d.month >= 4 else d.year
             ev = OrderEvent(
-                key=f"k{i:04d}", company_id=rnd.choice(companies).id, company_name="", awarder_id=a.id if a else None,
-                first_disseminated_at=t, ist_date=t.date() if i < 2 else d, fy=f"FY{fy_year % 100:02d}",
+                key=f"k{i:04d}", company_id=old_co.id if i == 2 else rnd.choice(companies).id, company_name="",
+                awarder_id=a.id if a else None, first_disseminated_at=t if i != 2 else datetime(2025, 7, 1, 5, tzinfo=UTC),
+                ist_date=t.date() if i < 2 else (start if i == 2 else d), fy=f"FY{fy_year % 100:02d}",
                 fy_q=f"FY{fy_year % 100:02d}-Q{rnd.randrange(1, 5)}",
                 headline=rnd.choice(["Order from Indian Railways", "Rail_way order 50% done", "Receipt of LoA", None]),
                 on_bse=rnd.random() < 0.8, on_nse=rnd.random() < 0.6, has_xbrl=rnd.random() < 0.3,
@@ -106,7 +110,7 @@ def build_db(url: str, *, n: int = 140, seed: int = 3, span_days: int = 520, his
                 text_only=(rnd.random() < 0.4) if held else rnd.choice([None, False]),
                 provenance={"possible_duplicates": [{"event": "k0003", "rule": "same_text"}]} if held and i % 7 == 0 else {},
             )
-            ev.company_name = next(c.name for c in companies if c.id == ev.company_id)
+            ev.company_name = next(c.name for c in [*companies, old_co] if c.id == ev.company_id)
             s.add(ev)
             events.append(ev)
         s.flush()
@@ -140,25 +144,72 @@ def test_the_published_copy_answers_as_the_api_does(tmp_path, span, split):     
     assert problems == [], "\n".join(problems[:10])
 
 
-def test_the_website_splits_the_older_orders_off_and_keeps_every_record():
-    from govorders.export.appdata import split_bundle
+def test_the_website_splits_the_older_orders_off_year_by_year_and_keeps_every_record():
+    from govorders.export.appdata import from_columnar, split_bundle
 
-    ev = [{"key": f"k{i}", "ist_date": d, "company_id": c} for i, (d, c) in
-          enumerate([("2026-12-01", 1), ("2026-10-01", 2), ("2026-06-30", 2), ("2025-01-05", 3)])]
+    rows = [("2026-12-01", 1, False, False), ("2026-10-01", 2, True, False), ("2026-06-30", 2, False, False),
+            ("2026-03-01", 4, True, True), ("2026-02-01", 4, True, False), ("2025-01-05", 3, False, False)]
+    ev = [{"key": f"k{i}", "ist_date": d, "company_id": c, "needs_review": held, "text_only": text}
+          for i, (d, c, held, text) in enumerate(rows)]
     bundle = {"events": ev, "details": [{"key": e["key"]} for e in ev],
-              "companies": [{"id": i} for i in (1, 2, 3)], "meta": {"fresh": {"from": "2026-09-03"}}}
-    main, hist, details = split_bundle(bundle)
-    assert [e["key"] for e in main["events"]] == ["k0", "k1"] and [d["key"] for d in main["details"]] == ["k0", "k1"]
-    assert [e["key"] for e in hist["events"]] == ["k2", "k3"]
-    # a company in both parts travels with the fresh part; one only in the older part with it
-    assert [c["id"] for c in main["companies"]] == [1, 2] and [c["id"] for c in hist["companies"]] == [3]
-    assert {k: [d["key"] for d in v] for k, v in details.items()} == {"history-details-2026.json": ["k2"],
-                                                                       "history-details-2025.json": ["k3"]}
-    assert main["history_parts"] == {"events": "history.json", "orders": 2, "from": "2025",
-                                     "details": {"2025": "history-details-2025.json", "2026": "history-details-2026.json"}}
-    # nothing older than the window: one file, as before
-    only, none, nod = split_bundle({**bundle, "events": ev[:2], "details": bundle["details"][:2]})
-    assert none is None and nod == {} and only["history_parts"] is None and len(only["events"]) == 2
+              "companies": [{"id": i, "facts": {}, "prices": {"rows": [i]}} for i in (1, 2, 3, 4)],
+              "meta": {"fresh": {"from": "2026-09-03"}}}
+
+    def keys(part):
+        return [e["key"] for e in from_columnar(part)]
+
+    main, files = split_bundle(bundle)
+    # the fresh window, every status, without details and price series (files loaded when one is opened)
+    assert keys(main["events"]) == ["k0", "k1"] and main["details"] == []
+    assert [d["key"] for d in files["details-fresh.json"]] == ["k0", "k1"]
+    assert files["prices.json"] == {str(i): {"rows": [i]} for i in (1, 2, 3, 4)}
+    assert [c["id"] for c in main["companies"]] == [1, 2] and all("prices" not in c for c in main["companies"])
+    # older years: verified and read-from-text orders apart from those held for review
+    assert keys(files["history-2026.json"]["events"]) == ["k2", "k3"]
+    assert keys(files["history-2026-held.json"]["events"]) == ["k4"]
+    assert keys(files["history-2025.json"]["events"]) == ["k5"] and keys(files["history-2025-held.json"]["events"]) == []
+    # a company named in the fresh part travels with it; one only older years name, with each year's file naming it
+    assert [c["id"] for c in files["history-2026.json"]["companies"]] == [4]
+    assert [c["id"] for c in files["history-2025.json"]["companies"]] == [3]
+    assert [d["key"] for d in files["history-details-2026.json"]] == ["k2", "k3", "k4"]
+    assert main["parts"] == {"details": "details-fresh.json", "prices": "prices.json", "history": {
+        "orders": 4, "from": "2025", "years": [
+            {"year": "2026", "events": "history-2026.json", "n": 2, "held": "history-2026-held.json", "held_n": 1,
+             "details": "history-details-2026.json"},
+            {"year": "2025", "events": "history-2025.json", "n": 1, "held": "history-2025-held.json", "held_n": 0,
+             "details": "history-details-2025.json"}]}}
+    # the one-file page cannot fetch: details and prices inside, the older years named but not written
+    emb, none = split_bundle(bundle, embedded=True)
+    assert none == {} and [d["key"] for d in emb["details"]] == ["k0", "k1"]
+    assert emb["companies"][0]["prices"] == {"rows": [1]} and emb["parts"]["details"] is None
+    assert emb["parts"]["history"]["orders"] == 4
+    # nothing older than the window: no history files
+    only, files2 = split_bundle({**bundle, "events": ev[:2], "details": bundle["details"][:2]})
+    assert only["parts"]["history"] is None and set(files2) == {"details-fresh.json", "prices.json"}
+
+
+def test_list_records_carry_no_review_entry_and_only_the_paths_abnormal_returns():
+    from govorders.export.appdata import columnar, from_columnar, path_ars, record_entry, slim_record
+
+    path = [[-5, "2026-12-01", 0.01, 0.002, 0.008], [0, "2026-12-08", 0.05, 0.001, 0.049], [1, "2026-12-09", -0.01, 0.0, -0.01]]
+    assert path_ars(path) == [0.008, None, None, None, None, 0.049, -0.01, None, None, None, None]
+    assert path_ars([]) is None and path_ars(None) is None
+    old = {"key": "a", "review_entry": {"key": "a"}, "market": {"t0": "2026-12-08", "path": path}}
+    assert slim_record(old) == {"key": "a", "market": {"t0": "2026-12-08", "ars": path_ars(path)}}
+    r = {"key": "a", "company_name": "Co", "ist_date": "2026-12-08", "first_disseminated_at": "2026-12-08T05:00:00Z",
+         "headline": "h", "value_basis": "exact", "currency": "INR", "amount": "100", "amount_high": None,
+         "value_inr_sort": 100, "value_level": 2, "awarder_name": None, "awarder_descriptor": "a PSU",
+         "awarder_undisclosed": True, "ownership": "GOVERNMENT", "domicile": "DOMESTIC", "stage": "LOA", "on_bse": True,
+         "on_nse": False, "has_xbrl": False, "n_members": 1, "review_reasons": ["value:level_E2", "zz_new:odd_thing"],
+         "possible_duplicates": [{"event": "b"}]}
+    e = record_entry(r)
+    assert e["value"] == {"basis": "exact", "currency": "INR", "amount": "100", "amount_high": None, "inr_sort": 100,
+                          "level": 2}
+    assert e["possible_duplicates"] == 1 and [x["code"] for x in e["reasons"]] == ["value:level_E2", "zz_new:odd_thing"]
+    assert e["reasons"][1]["label"] == "Zz_New: odd thing"  # an unknown head is title-cased, as Python does
+    rows = [{"a": 1, "b": [2]}, {"b": None, "c": "x"}]
+    assert columnar(rows) == {"columns": ["a", "b", "c"], "rows": [[1, [2], None], [None, None, "x"]]}
+    assert from_columnar(columnar(rows)) == [{"a": 1, "b": [2], "c": None}, {"a": None, "b": None, "c": "x"}]
 
 
 # -- the store kept between runs ----------------------------------------------------------------------------------

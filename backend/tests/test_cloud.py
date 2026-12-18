@@ -467,6 +467,8 @@ def test_while_catching_up_the_published_orders_of_later_days_stay(cloud):
 
 # -- the page ---------------------------------------------------------------------------------------------------
 def test_the_page_builds_as_a_folder_and_as_one_file_that_carries_its_data(tmp_path):
+    from govorders.export.appdata import from_columnar
+
     app = tmp_path / "dist-static"
     (app / "assets").mkdir(parents=True)
     (app / "index.html").write_text(
@@ -484,7 +486,7 @@ def test_the_page_builds_as_a_folder_and_as_one_file_that_carries_its_data(tmp_p
     assert 'src="./assets' not in html and 'href="./assets' not in html and "body{color:red}" in html
     blob = html.split('id="ow-bundle">', 1)[1].split("</script>", 1)[0]
     assert "<" not in blob  # nothing in the data can end the script element
-    assert json.loads(blob)["events"][0]["headline"].startswith("</script>")
+    assert from_columnar(json.loads(blob)["events"])[0]["headline"].startswith("</script>")
     script = html.split('<script type="module">', 1)[1].rsplit("</script>", 1)[0]
     assert "</script" not in script and "<!--" not in script and "<\\/script>" in script
     assert html.index('id="ow-bundle"') < html.index('<script type="module">')  # the data before the app

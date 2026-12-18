@@ -5,8 +5,8 @@ answers its own API requests in the browser from the exported data (``govorders.
 puts the two together:
 
 * ``site/``: the app with its data beside it, for any static host (GitHub Pages): ``data/bundle.json`` with the
-  fresh orders (what the page opens on), ``data/history.json`` with the older ones and
-  ``data/history-details-<year>.json``, loaded only when a page asks for older days or opens an older order;
+  fresh orders (what the page opens on), and the files the page loads only when it needs them
+  (``govorders.export.appdata.split_bundle``): order details, price series, and the older orders year by year;
 * ``orderwatch-dashboard.html``: the same app as one file, its script, styles and the fresh orders' data inside,
   that opens from a phone's or computer's files with no server and no network (it says the historical orders
   are on the website).
@@ -15,14 +15,20 @@ puts the two together:
 from __future__ import annotations
 
 import json
+import logging
 import re
 import shutil
 from pathlib import Path
 
 from govorders.config import REPO_ROOT
 
+log = logging.getLogger(__name__)
+
 APP_DIR = REPO_ROOT / "frontend" / "dist-static"
 SINGLE_FILE = "orderwatch-dashboard.html"
+# what the page opens on, and any one file it loads later (bytes, before the web server's compression)
+MAIN_BUDGET = 8_000_000
+FILE_BUDGET = 30_000_000
 _SCRIPT = re.compile(r'<script type="module" crossorigin src="\./(assets/[^"]+\.js)"></script>')
 _STYLE = re.compile(r'<link rel="stylesheet" crossorigin href="\./(assets/[^"]+\.css)">')
 
@@ -46,21 +52,24 @@ def build_site(bundle_path: Path, out: Path, *, app_dir: Path = APP_DIR) -> dict
     from govorders.export.appdata import split_bundle
 
     bundle = json.loads(bundle_path.read_text(encoding="utf-8"))
-    main, history, details = split_bundle(bundle)
+    main, files = split_bundle(bundle)
     site = out / "site"
     if site.exists():
         shutil.rmtree(site)
     shutil.copytree(app_dir, site)
     data_dir = site / "data"
     data_dir.mkdir()
-    files = {"bundle.json": main, **({"history.json": history} if history else {}), **details}
     sizes = {}
-    for name, obj in files.items():
+    for name, obj in {"bundle.json": main, **files}.items():
         text = json.dumps(obj, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
         (data_dir / name).write_text(text, encoding="utf-8")
         sizes[name] = len(text.encode())
     (site / ".nojekyll").write_text("", encoding="utf-8")  # serve the files as they are
-    bundle = main
+    over = {n: b for n, b in sizes.items() if b > (MAIN_BUDGET if n == "bundle.json" else FILE_BUDGET)}
+    if over:  # the page still works, but slowly: the run's log and summary say so
+        log.warning("data files over their size budget: %s", over)
+    history = (main.get("parts") or {}).get("history") or {}
+    bundle, _ = split_bundle(bundle, embedded=True)  # the one-file page: details and prices inside, no history
 
     html = index.read_text(encoding="utf-8")
     m_js, m_css = _SCRIPT.search(html), _STYLE.search(html)
@@ -74,9 +83,9 @@ def build_site(bundle_path: Path, out: Path, *, app_dir: Path = APP_DIR) -> dict
     # the data first, then the app (a module script runs after the document is parsed either way)
     html = html.replace("</body>", f"{data}\n<script type=\"module\">{_inline_js(js)}</script>\n</body>")
     (out / SINGLE_FILE).write_text(html, encoding="utf-8")
-    return {"site": str(site), "file": str(out / SINGLE_FILE), "orders": len(bundle["events"]),
-            "historical_orders": len(history["events"]) if history else 0, "data_bytes": sizes,
-            "file_bytes": (out / SINGLE_FILE).stat().st_size}
+    return {"site": str(site), "file": str(out / SINGLE_FILE), "orders": len(bundle["events"]["rows"]),
+            "historical_orders": history.get("orders", 0), "data_bytes": sizes,
+            "over_budget": over, "file_bytes": (out / SINGLE_FILE).stat().st_size}
 
 
 __all__ = ["APP_DIR", "SINGLE_FILE", "build_site"]

@@ -78,8 +78,9 @@ Kavach, Jal Jeevan Mission, Bharatmala, RDSS, PM-KUSUM, PM Surya Ghar, the India
 PLI are among the 27 schemes. The table covers fresh and historical orders together, so a scheme with no
 new order still shows its latest one. Click a scheme to list its orders. Click its latest order to open it.
 
-Below that come the same charts, filters and orders table as on Fresh orders, over the historical period. A
-financial year or your own dates narrow it.
+Below that come the same charts, filters and orders table as on Fresh orders, over the historical period. The
+tab opens on **the 12 months before the fresh window**. **All years** shows every year read so far, which loads
+more data. A financial year or your own dates narrow it.
 
 **Status:** this tab shows **verified orders and orders "read from text"** by default.
 

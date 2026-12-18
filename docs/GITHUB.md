@@ -103,12 +103,24 @@ each run exports. A test asks the full app and the published copy the same 600 q
 database and fails on any difference (`tests/test_static_parity.py`). A line under the title says when
 the data was last updated, whether BSE and NSE were reached, and what went wrong if anything did.
 
-The page loads the fresh orders first (`data/bundle.json`); the older orders (`data/history.json`) load only
-when a page asks for older days, and an older order's details (`data/history-details-<year>.json`) only when
-it is opened.
+The page loads the fresh orders first (`data/bundle.json`, about 2 KB an order). Everything else loads only
+when a page needs it, so the page stays quick as history grows back to 2015:
+
+| File | Holds | Loaded when |
+|---|---|---|
+| `details-fresh.json` | the fresh orders' details (filings, evidence, price path) | an order is opened |
+| `prices.json` | each company's price series | a company is opened |
+| `history-<year>.json` | that year's older orders that are verified or read from text | a page asks for days of that year (the Historical tab opens on the last 12 months) |
+| `history-<year>-held.json` | that year's older orders held for review | a page counts or lists held orders (the summary's "N more await review", the Review queue) |
+| `history-details-<year>.json` | the details of that year's older orders | one of them is opened |
+
+Lists of orders are written as columns (field names once), which makes the files about a third smaller. The
+parity test answers every question the way the page does: from the main file plus only the files that question
+asks for. A file the page forgets to ask for therefore shows up as a difference. The site build warns in the
+run's log when `bundle.json` passes 8 MB or any other file 30 MB.
 
 **One file, works now.** On the repository's main page, click **Releases** and then **Dashboard
-(latest)**, and download `orderwatch-dashboard.html` (about 7 MB). It opens in any browser on a
+(latest)**, and download `orderwatch-dashboard.html` (5–10 MB). It opens in any browser on a
 phone or computer, without internet, because the app and the fresh orders are inside the file (the
 historical orders are on the website only). It is replaced after every run; the line at the top says when
 the data is from.

@@ -42,8 +42,18 @@ def requests_for(bundle: dict, *, seed: int = 7, n_random: int = 40) -> list[tup
         return rnd.sample(vals, min(k, len(vals)))
 
     companies = pick("company_id", 4)
+    # a company only older orders name (on the website its record comes with their year's file), and an older order
+    fresh_from = ((bundle.get("meta") or {}).get("fresh") or {}).get("from")
+    if fresh_from:
+        recent = {e.get("company_id") for e in ev if e["ist_date"] >= fresh_from}
+        only_old = sorted({e["company_id"] for e in ev if e["ist_date"] < fresh_from and e.get("company_id")
+                           and e["company_id"] not in recent})
+        companies += [c for c in only_old[:1] if c not in companies]
     awarders = [a["key"] for a in bundle["awarders"]][:6]
     keys = pick("key", 6)
+    if fresh_from:
+        older = sorted(e["key"] for e in ev if e["ist_date"] < fresh_from)
+        keys += [k for k in older[:1] if k not in keys]
     dates = sorted({e["ist_date"] for e in ev})
     states, countries, subclasses, stages = pick("state"), pick("country"), pick("subclass"), pick("stage")
     sectors = pick("sector") + ["none"]
@@ -135,7 +145,8 @@ def _walk(get, url: str) -> list:
 def static_answers(server_mjs: Path, bundle_path: Path, requests: list[tuple[str, str]],
                    split_dir: Path | None = None) -> list[dict]:
     """The in-browser API's answers (cursor walks done here, one Node process per walk).  With ``split_dir``,
-    ``bundle_path`` is the website's fresh part and the older parts are added from that folder first."""
+    ``bundle_path`` is the website's main file, and each question is answered as the page answers it: from a
+    fresh copy of it, with only the files that question asks for added from that folder."""
     plain = [(m, u) for m, u in requests if m != "WALK"]
     extra = [str(split_dir)] if split_dir is not None else []
     with tempfile.TemporaryDirectory() as tmp:
@@ -215,13 +226,12 @@ def run_parity(db_url: str, *, work: Path, seed: int = 7, split: bool = False) -
     bundle_path = work / "bundle.json"
     split_dir = None
     if split:
-        main, history, details = split_bundle(bundle)
-        if history is None:
+        main, files = split_bundle(bundle)
+        if not (main.get("parts") or {}).get("history"):
             raise ValueError("split parity needs orders older than the fresh window")
         split_dir = work / "split"
-        write_bundle(split_dir / "history.json", history)
-        for name, rows in details.items():
-            write_bundle(split_dir / name, rows)  # a list, written as the site writes it
+        for name, obj in files.items():
+            write_bundle(split_dir / name, obj)  # as the site writes it
         write_bundle(bundle_path, main)
     else:
         write_bundle(bundle_path, bundle)

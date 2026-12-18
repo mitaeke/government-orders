@@ -12,9 +12,11 @@ const FRESH_PRESETS: { id: DatePreset; label: string; title?: string }[] = [
   { id: "all", label: "All 90 days", title: "The whole fresh window" },
   { id: "custom", label: "Custom" },
 ];
-// historical orders: relative dates mean nothing; a financial year or your own dates narrow them
-const HISTORY_PRESETS: { id: DatePreset; label: string }[] = [
-  { id: "all", label: "All years" },
+// historical orders: the year before the fresh window first (all years are one click away); a financial year or
+// your own dates narrow them
+const HISTORY_PRESETS: { id: DatePreset; label: string; title?: string }[] = [
+  { id: "12m", label: "Last 12 months", title: "The 12 months before the fresh window" },
+  { id: "all", label: "All years", title: "Every year read so far (loads more data)" },
   { id: "custom", label: "Custom dates" },
 ];
 const PERIOD_OPTIONS: { id: Period; label: string; title: string }[] = [

@@ -5,7 +5,9 @@ import type { SectionId } from "./api";
 export type Tab = "overview" | SectionId;
 export const TABS: Tab[] = ["overview", "government", "private", "international", "mixed"];
 
-export type DatePreset = "7d" | "30d" | "90d" | "fytd" | "all" | "custom";
+/** 12m: on historical orders, the 12 months before the fresh window (what the Historical tab opens on); elsewhere
+ *  no bound, like "all" */
+export type DatePreset = "7d" | "30d" | "90d" | "fytd" | "12m" | "all" | "custom";
 /** accepted: verified orders; text: verified and those read from a filing's sentences (unverified, marked) */
 export type Review = "accepted" | "text" | "all" | "review";
 export type Metric = "value" | "count";
@@ -54,7 +56,7 @@ export interface Filters {
 export const DEFAULTS: Filters = {
   tab: "overview",
   period: "fresh",
-  preset: "all",
+  preset: "12m",
   fy: null,
   date_from: null,
   date_to: null,
@@ -155,6 +157,12 @@ export function presetRange(preset: DatePreset, today = new Date()): { from: str
   }
 }
 
+function yearBefore(iso: string): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCFullYear(d.getUTCFullYear() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
 function dayBefore(iso: string): string {
   const d = new Date(`${iso}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() - 1);
@@ -177,7 +185,10 @@ export interface QueryOptions {
  *  nothing among historical orders, so there only a custom range or a financial year narrows them. */
 export function periodRange(f: Filters, period: Period, freshFrom: string | null | undefined): { from: string | null; to: string | null } {
   let r = f.preset === "custom" ? { from: f.date_from, to: f.date_to } : presetRange(f.preset);
-  if (period === "history" && f.preset !== "custom") r = { from: null, to: null };
+  if (period === "history" && f.preset !== "custom") {
+    // the last 12 months before the fresh window, unless all years are asked for (or a financial year)
+    r = { from: f.preset === "12m" && freshFrom && !f.fy ? yearBefore(freshFrom) : null, to: null };
+  }
   if (freshFrom) {
     if (period === "fresh") r = { from: later(r.from, freshFrom), to: r.to };
     else if (period === "history") r = { from: r.from, to: earlier(r.to, dayBefore(freshFrom)) };

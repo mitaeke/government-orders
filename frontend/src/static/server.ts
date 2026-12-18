@@ -6,25 +6,60 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type Rec = Record<string, any>;
 
+/** Records written as columns (govorders.export.appdata.columnar): the field names once, then one row each. */
+export interface Columnar {
+  columns: string[];
+  rows: unknown[][];
+}
+
+export function fromColumnar(part: Rec[] | Columnar): Rec[] {
+  if (Array.isArray(part)) return part;
+  const cols = part.columns;
+  return part.rows.map((row) => {
+    const r: Rec = {};
+    for (let i = 0; i < cols.length; i++) r[cols[i]] = row[i];
+    return r;
+  });
+}
+
+export interface HistoryYear {
+  year: string;
+  /** the year's older orders that are verified or read from text, and those held for review */
+  events: string;
+  n: number;
+  held: string;
+  held_n: number;
+  details: string;
+}
+
+/** The files a website bundle's page loads when it needs them (govorders.export.appdata.split_bundle). */
+export interface Parts {
+  details: string | null;
+  prices: string | null;
+  history: { orders: number; from: string; years: HistoryYear[] } | null;
+}
+
 export interface Bundle {
   version: number;
-  events: Rec[];
+  events: Rec[] | Columnar;
   details: Rec[];
-  companies: { id: number; facts: Rec; list: Rec; prices: Rec }[];
+  companies: { id: number; facts: Rec; list: Rec; prices?: Rec }[];
   awarders: Rec[];
   meta: Rec;
   health: Rec;
-  review: { stats: Rec; duplicates: Rec[]; filings: Rec[]; audit: { total: number; items: Rec[] }; known_families?: string[] };
+  review: {
+    stats: Rec; duplicates: Rec[]; filings: Rec[]; audit: { total: number; items: Rec[] }; known_families?: string[];
+    labels?: Record<string, string>; prefix_labels?: Record<string, string>;
+  };
   settings: { govt_threshold_pct: number };
   status: Rec | null;
-  /** On the website the older orders are separate files, loaded when a question needs them
-   *  (govorders.export.appdata.split_bundle); null or absent: the bundle holds every order. */
-  history_parts?: { events: string; orders: number; from: string; details: Record<string, string> } | null;
+  /** null or absent: the bundle holds every order and everything about them */
+  parts?: Parts | null;
 }
 
-/** The historical part of a split bundle (data/history.json). */
+/** One year's file of older orders (data/history-<year>.json or history-<year>-held.json). */
 export interface HistoryPart {
-  events: Rec[];
+  events: Rec[] | Columnar;
   companies: Bundle["companies"];
 }
 
@@ -493,64 +528,157 @@ function period(iso: string, bucket: string): string {
 /** Endpoints answered from figures the build worked out over all the orders (no order records needed). */
 const FROM_THE_BUNDLE = new Set(["/api/meta", "/api/health/data", "/api/review/status", "/api/review/stats", "/api/review/audit", "/api/review/awarders"]);
 
+/** The bundle's order of events: newest day first, then latest filing time, then key (appdata._sort_events). */
+function eventOrder(a: Rec, b: Rec): number {
+  return cmp(b.ist_date, a.ist_date) || cmp(b.t_sort || "", a.t_sort || "") || cmp(b.key, a.key);
+}
+
 class Api {
   b: Bundle;
   events: Rec[];
   byKey: Map<string, Rec>;
+  /** the main file's orders (their details are in parts.details, not in a year's file) */
+  mainKeys: Set<string>;
   details: Map<string, Rec>;
   companies: Map<number, Bundle["companies"][number]>;
+  /** every company's price series (data/prices.json), once loaded; until then the companies' own */
+  priceMap: Map<string, Rec> | null = null;
   awardersById: Map<number, Rec>;
   awardersByKey: Map<string, Rec>;
+  /** the part files added so far */
+  loaded = new Set<string>();
 
-  /** none: the bundle holds every order; pending: the older orders are a file not loaded yet; loaded; unavailable:
-   *  they cannot be loaded here (the one-file download) */
-  historyState: "none" | "pending" | "loaded" | "unavailable";
+  /** none: the bundle holds every order; available: the older orders are files, loaded as questions need them;
+   *  unavailable: they cannot be loaded here (the one-file download) */
+  historyState: "none" | "available" | "unavailable";
 
   constructor(b: Bundle) {
     this.b = b;
-    this.events = b.events;
-    this.byKey = new Map(b.events.map((e) => [e.key, e]));
+    this.events = fromColumnar(b.events);
+    this.byKey = new Map(this.events.map((e) => [e.key, e]));
+    this.mainKeys = new Set(this.byKey.keys());
     this.details = new Map(b.details.map((d) => [d.key, d]));
     this.companies = new Map(b.companies.map((c) => [c.id, c]));
     this.awardersById = new Map(b.awarders.map((a) => [a.awarder_id, a]));
     this.awardersByKey = new Map(b.awarders.map((a) => [a.key, a]));
-    this.historyState = b.history_parts ? "pending" : "none";
+    this.historyState = b.parts?.history ? "available" : "none";
   }
 
-  /** Add the older orders (data/history.json): after this the answers are those of the whole bundle. */
+  /** Add one of the bundle's part files (named in b.parts) with its content. */
+  addFile(name: string, content: any) {
+    this.loaded.add(name);
+    const parts = this.b.parts;
+    if (!parts) return;
+    if (name === parts.details) return this.addDetails(content as Rec[]);
+    if (name === parts.prices) {
+      this.priceMap = new Map(Object.entries(content as Record<string, Rec>));
+      return;
+    }
+    const y = parts.history?.years.find((x) => x.events === name || x.held === name || x.details === name);
+    if (!y) return;
+    if (name === y.details) return this.addDetails(content as Rec[]);
+    this.addHistory(content as HistoryPart);
+  }
+
+  /** Add a year's older orders; the answers then cover them as if the bundle had held them all along. */
   addHistory(h: HistoryPart) {
-    const known = this.byKey;
-    const add = h.events.filter((e) => !known.has(e.key));
-    // the bundle's order: newest first (both parts are sorted so; the older part comes after)
-    this.events = [...this.events, ...add];
-    for (const e of add) known.set(e.key, e);
+    const add = fromColumnar(h.events).filter((e) => !this.byKey.has(e.key));
+    if (add.length) {
+      this.events = [...this.events, ...add].sort(eventOrder);
+      for (const e of add) this.byKey.set(e.key, e);
+    }
     for (const c of h.companies) if (!this.companies.has(c.id)) this.companies.set(c.id, c);
-    this.historyState = "loaded";
   }
 
-  /** Add order details (a year's data/history-details-<year>.json). */
+  /** Add order details (data/details-fresh.json or a year's data/history-details-<year>.json). */
   addDetails(list: Rec[]) {
     for (const d of list) if (!this.details.has(d.key)) this.details.set(d.key, d);
   }
 
-  /** The details file an order's detail is in, when it is not loaded yet. */
-  detailsFileFor(key: string): string | null {
-    if (this.details.has(key)) return null;
-    const e = this.byKey.get(key);
-    return e ? (this.b.history_parts?.details?.[String(e.ist_date).slice(0, 4)] ?? null) : null;
+  /** A company's price series, from data/prices.json once loaded. */
+  pricesOf(id: number): Rec | null {
+    if (this.priceMap) return this.priceMap.get(String(id)) ?? null;
+    return this.companies.get(id)?.prices ?? null;
   }
 
-  /** Whether answering this request needs the older orders that are not loaded yet. */
-  needsHistory(path: string): boolean {
-    if (this.historyState !== "pending") return false;
+  /** Every order in the bundle and its files, loaded or not (what /api/health counts). */
+  totalEvents(): number {
+    const h = this.b.parts?.history;
+    return h ? this.mainKeys.size + h.years.reduce((a, y) => a + y.n + y.held_n, 0) : this.events.length;
+  }
+
+  /** The part files this request needs that are not loaded yet (ask again after adding them: an order of a shared
+   *  link is found first, then its details). Older orders come year by year, by the request's dates; those held
+   *  for review only when the request counts or lists them. */
+  filesFor(_method: string, path: string): string[] {
+    const parts = this.b.parts;
+    if (!parts) return [];
     const url = new URL(path, "http://local");
     const p = url.pathname.replace(/\/+$/, "");
-    if (FROM_THE_BUNDLE.has(p)) return false; // answered from what the build worked out over every order
-    const m = p.match(/^\/api\/orders\/([^/]+)$/);
-    if (m && m[1] !== "orders.csv") return !this.byKey.has(decodeURIComponent(m[1]));
+    const want: string[] = [];
+    const need = (name: string | null | undefined) => {
+      if (name && !this.loaded.has(name) && !want.includes(name)) want.push(name);
+    };
+    // answered from what the build worked out over every order
+    if (FROM_THE_BUNDLE.has(p) || p === "/api/health") return want;
+    const years = this.historyState === "available" ? parts.history?.years ?? [] : [];
+    const order = p.match(/^\/api\/orders\/([^/]+)$/);
+    if (order && order[1] !== "orders.csv") {
+      const key = decodeURIComponent(order[1]);
+      const e = this.byKey.get(key);
+      if (!e) {
+        // an order not loaded yet (a shared link): the older years' orders, those held for review last
+        for (const y of years) need(y.events);
+        if (!want.length) for (const y of years) need(y.held);
+        return want;
+      }
+      if (!this.details.has(key)) {
+        if (this.mainKeys.has(key)) need(parts.details);
+        else need(years.find((y) => y.year === String(e.ist_date).slice(0, 4))?.details);
+      }
+      return want;
+    }
+    const company = p.match(/^\/api\/companies\/([^/]+)$/);
+    if (company) {
+      need(parts.prices);
+      // a company only older orders name: its record comes with their year's file (held ones last)
+      if (!this.companies.has(Number(decodeURIComponent(company[1])))) {
+        const before = want.length;
+        for (const y of years) need(y.events);
+        if (want.length === before) for (const y of years) need(y.held);
+        if (want.length > before) return want;
+      }
+    }
+    if (!years.length) return want;
+    if (p === "/api/review/queue") {
+      if ((url.searchParams.get("kind") ?? "orders") !== "filings") for (const y of years) { need(y.events); need(y.held); }
+      return want;
+    }
     const from = url.searchParams.get("date_from");
+    const to = url.searchParams.get("date_to");
     const fresh = this.b.meta?.fresh?.from;
-    return !(from && fresh && from >= fresh); // the fresh window is all in the main part
+    if (from && fresh && from >= fresh) return want; // the fresh window is all in the main file
+    // financial years: FY27 runs from April 2026 to March 2027
+    const fyYears = new Set<string>();
+    for (const fy of url.searchParams.getAll("fy")) {
+      const m = fy.match(/^FY(\d{2})/);
+      if (m) {
+        const end = 2000 + Number(m[1]);
+        fyYears.add(String(end - 1));
+        fyYears.add(String(end));
+      }
+    }
+    const review = url.searchParams.get("review") ?? "accepted";
+    // the summary counts the orders held for review beside the ones it shows (app.stats_summary)
+    const held = review === "review" || review === "all" || p === "/api/stats/summary";
+    for (const y of years) {
+      if (from && y.year < from.slice(0, 4)) continue;
+      if (to && y.year > to.slice(0, 4)) continue;
+      if (fyYears.size && !fyYears.has(y.year)) continue;
+      need(y.events);
+      if (held) need(y.held);
+    }
+    return want;
   }
 
   filters(p: URLSearchParams): Filters {
@@ -796,7 +924,7 @@ class Api {
     return {
       company: c.facts,
       events: rows.map((e) => ({ ...orderOut(e, sectionOf(e, f), f), market: marketOut(e.market, false) })),
-      prices: c.prices,
+      prices: this.pricesOf(id),
     };
   }
 
@@ -868,8 +996,10 @@ class Api {
           vol_ratio: m.vol_ratio, complete: m.complete, flags: m.flags || [],
         });
       }
-      if (m.path && m.path.length) {
-        for (const k of [b, "all"]) (paths.get(k) ?? paths.set(k, []).get(k) as any[][]).push(m.path);
+      // the abnormal returns of T-5..T+5 (appdata.path_ars), as [offset, abnormal] pairs
+      if (m.ars && m.ars.length) {
+        const path = (m.ars as (number | null)[]).map((ar, i) => [i - 5, ar]);
+        for (const k of [b, "all"]) (paths.get(k) ?? paths.set(k, []).get(k) as any[][]).push(path);
       }
     }
     const labels: Record<string, string> = Object.fromEntries(MATERIALITY_BUCKETS.map((x) => [x[0], x[1]]));
@@ -878,7 +1008,7 @@ class Api {
     const study = ["all", ...MATERIALITY_BUCKETS.map((x) => x[0]), "unknown"].map((b) => {
       const ps = paths.get(b) ?? [];
       const byK = new Map<number, number[]>();
-      for (const path of ps) for (const [k, , , , ar] of path) if (ar !== null) (byK.get(Math.trunc(k)) ?? byK.set(Math.trunc(k), []).get(Math.trunc(k)) as number[]).push(ar);
+      for (const path of ps) for (const [k, ar] of path) if (ar !== null) (byK.get(k) ?? byK.set(k, []).get(k) as number[]).push(ar);
       const series: Rec[] = [];
       let car = 0;
       for (let k = -5; k <= 5; k++) {
@@ -946,7 +1076,7 @@ class Api {
         const [ka, kb] = pr.keys;
         const a = this.byKey.get(ka);
         const bb = this.byKey.get(kb);
-        if (a && bb) out.push({ ...pr, a: a.review_entry, b: bb.review_entry });
+        if (a && bb) out.push({ ...pr, a: reviewEntry(a), b: reviewEntry(bb) });
       }
       const tStr = (k: string) => this.byKey.get(k)?.t_str ?? "None";
       const tMax = (pr: Rec) => maxStr(tStr(pr.keys[0]), tStr(pr.keys[1]));
@@ -954,7 +1084,7 @@ class Api {
       return { kind, total: out.length, offset, items: out.slice(offset, offset + limit) };
     }
     const rows = held.filter((e) => matchesReason(e.review_reasons, reason));
-    return { kind, total: rows.length, offset, items: rows.slice(offset, offset + limit).map((e) => e.review_entry) };
+    return { kind, total: rows.length, offset, items: rows.slice(offset, offset + limit).map(reviewEntry) };
   }
 
   /** Route one request: (method, path with query) → JSON body, or an HttpError. */
@@ -964,7 +1094,7 @@ class Api {
     const p = u.searchParams;
     if (method !== "GET") throw new HttpError(403, "This is a published copy: review decisions are made in the full app.");
     let m: RegExpMatchArray | null;
-    if (path === "/api/health") return { status: "ok", events: this.events.length, items: null, latest_filing: this.b.health.last_day ?? null };
+    if (path === "/api/health") return { status: "ok", events: this.totalEvents(), items: null, latest_filing: this.b.health.last_day ?? null };
     if (path === "/api/meta") return this.meta();
     if (path === "/api/orders") return this.orders(p);
     if ((m = path.match(/^\/api\/orders\/([^/]+)$/))) return this.order(decodeURIComponent(m[1]), p);
@@ -1044,6 +1174,45 @@ function matchesReason(reasons: string[] | null, reason: string | null): boolean
   return (reasons || []).some((r) => r === reason || reasonFamily(r) === reason || r.startsWith(`${reason.replace(/:+$/, "")}:`));
 }
 const REASON_FAMILIES_KNOWN = new Set<string>();
+const REASON_LABELS = new Map<string, string>();
+const PREFIX_LABELS = new Map<string, string>();
+
+/** Python's str.title(): a letter after a non-letter is upper case, every other letter lower case. */
+function pyTitle(s: string): string {
+  let out = "";
+  let prevLetter = false;
+  for (const ch of s) {
+    const letter = ch.toLowerCase() !== ch.toUpperCase();
+    out += letter ? (prevLetter ? ch.toLowerCase() : ch.toUpperCase()) : ch;
+    prevLetter = letter;
+  }
+  return out;
+}
+
+/** review.queue.reason_label */
+function reasonLabel(r: string): string {
+  const fam = reasonFamily(r);
+  const known = REASON_LABELS.get(fam);
+  if (known !== undefined) return known;
+  const i = fam.indexOf(":");
+  const head = i < 0 ? fam : fam.slice(0, i);
+  const rest = i < 0 ? "" : fam.slice(i + 1);
+  return rest ? `${PREFIX_LABELS.get(head) ?? pyTitle(head)}: ${rest.replace(/_/g, " ")}` : fam;
+}
+
+/** The review queue's entry for an order (appdata.record_entry, review.queue._event_entry). */
+function reviewEntry(e: Rec): Rec {
+  return {
+    key: e.key, company_name: e.company_name, ist_date: e.ist_date, first_disseminated_at: e.first_disseminated_at,
+    headline: e.headline,
+    value: { basis: e.value_basis, currency: e.currency, amount: e.amount, amount_high: e.amount_high, inr_sort: e.value_inr_sort, level: e.value_level },
+    awarder_name: e.awarder_name, awarder_descriptor: e.awarder_descriptor, awarder_undisclosed: e.awarder_undisclosed,
+    ownership: e.ownership, domicile: e.domicile, stage: e.stage, on_bse: e.on_bse, on_nse: e.on_nse, has_xbrl: e.has_xbrl,
+    n_members: e.n_members,
+    reasons: ((e.review_reasons || []) as string[]).map((r) => ({ code: r, family: reasonFamily(r), label: reasonLabel(r) })),
+    possible_duplicates: (e.possible_duplicates || []).length,
+  };
+}
 /** review.queue.reason_family (the "filing:other" fold needs the known families, shipped in the stats) */
 function reasonFamily(r: string): string {
   const fam = r.split(":").slice(0, 2).join(":");
@@ -1065,6 +1234,8 @@ function decodeB64(s: string): string {
 
 export function createApi(b: Bundle): Api {
   for (const f of b.review.known_families ?? []) REASON_FAMILIES_KNOWN.add(f);
+  for (const [k, v] of Object.entries(b.review.labels ?? {})) REASON_LABELS.set(k, v);
+  for (const [k, v] of Object.entries(b.review.prefix_labels ?? {})) PREFIX_LABELS.set(k, v);
   return new Api(b);
 }
 export type StaticApi = Api;

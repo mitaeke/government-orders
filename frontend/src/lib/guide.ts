@@ -40,7 +40,7 @@ export const TAB_GUIDES: TabGuide[] = [
     what: "Orders disclosed before the fresh window, back to the oldest day read from BSE's archive, with every scheme's orders since it began.",
     features: [
       "Schemes since inception: for each government scheme or mission (Kavach, Jal Jeevan Mission, India Semiconductor Mission…), its orders, the value disclosed, the companies, the first order the data has and the most recent one, fresh or historical. Click a scheme to see its orders.",
-      "The same charts, filters and orders table as Fresh orders, over the historical period; a financial year or your own dates narrow it.",
+      "The same charts, filters and orders table as Fresh orders, over the historical period. It opens on the 12 months before the fresh window; “All years” shows every year read so far (it loads more data), and a financial year or your own dates narrow it.",
       "Status: verified orders, plus orders read from the filing's sentences (marked “read from text”). Before 2023 most filings describe an order in a sentence rather than the standard form, so their value or buyer cannot be confirmed from a labelled field; they are shown, marked, and never counted as verified. Choose “Verified” to see only checked orders.",
     ],
     period: [

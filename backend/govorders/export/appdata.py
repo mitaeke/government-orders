@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import UTC, date
 from pathlib import Path
 from typing import Any
@@ -35,7 +35,8 @@ from govorders.db.models import Announcement, Awarder, Company, EventMarket, Eve
 log = logging.getLogger(__name__)
 
 STORE_FILES = ("events", "details", "filings")
-BUNDLE_VERSION = 1
+BUNDLE_VERSION = 2
+PATH_OFFSETS = range(-5, 6)  # the sessions of an event's abnormal-return path (govorders.enrich.market)
 
 # OrderEvent columns the static API reads (order_out, filters, aggregations, the review queue)
 EVENT_FIELDS = (
@@ -48,8 +49,50 @@ EVENT_FIELDS = (
     "first_exchange", "exchange_lag_s", "n_members", "dedup_rule", "materiality_pct", "sector", "needs_review",
     "review_reasons", "related_party", "text_only",
 )
+# the list record's market summary: the daily path stays in the order's details (the drawer shows it); the list
+# keeps only the abnormal returns of T-5..T+5 ("ars"), which the event study averages
 MARKET_FIELDS = ("exchange", "ref_day", "mcap_inr", "mcap_source", "mcap_day", "t0", "ret_t0", "ar_t0", "ar_t1",
-                 "car_0_5", "vol_ratio", "benchmark", "complete", "flags", "path")
+                 "car_0_5", "vol_ratio", "benchmark", "complete", "flags")
+
+
+def path_ars(path: list | None) -> list | None:
+    """The abnormal returns of a market path ([offset, day, return, benchmark, abnormal] rows) by offset -5..+5."""
+    if not path:
+        return None
+    by_k = {int(r[0]): r[4] for r in path}
+    return [by_k.get(k) for k in PATH_OFFSETS]
+
+
+def slim_record(rec: dict) -> dict:
+    """A list record as the bundle carries it: no review entry (the page builds it from the record's own fields)
+    and no daily market path (its abnormal returns only).  Records of the committed store written before this
+    format are brought to it here."""
+    rec.pop("review_entry", None)
+    m = rec.get("market")
+    if m and "path" in m:
+        m = dict(m)
+        m["ars"] = path_ars(m.pop("path"))
+        rec["market"] = m
+    return rec
+
+
+def record_entry(r: dict) -> dict:
+    """The review queue's entry for a record (what govorders.review.queue._event_entry gives for the event)."""
+    from govorders.review.queue import reason_family, reason_label
+
+    return {
+        "key": r["key"], "company_name": r["company_name"], "ist_date": r["ist_date"],
+        "first_disseminated_at": r["first_disseminated_at"], "headline": r["headline"],
+        "value": {"basis": r["value_basis"], "currency": r["currency"], "amount": r["amount"],
+                  "amount_high": r["amount_high"], "inr_sort": r["value_inr_sort"], "level": r["value_level"]},
+        "awarder_name": r["awarder_name"], "awarder_descriptor": r["awarder_descriptor"],
+        "awarder_undisclosed": r["awarder_undisclosed"], "ownership": r["ownership"], "domicile": r["domicile"],
+        "stage": r["stage"], "on_bse": r["on_bse"], "on_nse": r["on_nse"], "has_xbrl": r["has_xbrl"],
+        "n_members": r["n_members"],
+        "reasons": [{"code": x, "family": reason_family(x), "label": reason_label(x)}
+                    for x in (r.get("review_reasons") or [])],
+        "possible_duplicates": len(r.get("possible_duplicates") or []),
+    }
 
 
 def _enc(obj: Any) -> Any:
@@ -63,10 +106,9 @@ def _t_sort(dt) -> str | None:
 
 
 def event_records(s: Session, events: list[OrderEvent]) -> list[dict]:
-    """Full records of these events: their columns, scheme tags, market row, review entry and the references
-    that identify their company and awarder in another database (ISIN and symbols, registry key)."""
+    """Full records of these events: their columns, scheme tags, market summary and the references that identify
+    their company and awarder in another database (ISIN and symbols, registry key)."""
     from govorders.api.app import ann_url
-    from govorders.review.queue import _event_entry
 
     ids = [ev.id for ev in events]
     schemes: dict[int, list[str]] = {}
@@ -89,10 +131,13 @@ def event_records(s: Session, events: list[OrderEvent]) -> list[dict]:
         rec["review_reasons"] = ev.review_reasons or []
         rec["schemes"] = sorted(schemes.get(ev.id, []))
         m = markets.get(ev.id)
-        rec["market"] = {f: getattr(m, f) for f in MARKET_FIELDS} if m is not None else None
+        if m is not None:
+            rec["market"] = {f: getattr(m, f) for f in MARKET_FIELDS}
+            rec["market"]["ars"] = path_ars(m.path)
+        else:
+            rec["market"] = None
         prov = ev.provenance or {}
         rec["possible_duplicates"] = prov.get("possible_duplicates", [])
-        rec["review_entry"] = _event_entry(ev)
         rec["t_sort"] = _t_sort(ev.first_disseminated_at)
         rec["t_str"] = str(ev.first_disseminated_at)  # how the review queue orders duplicate pairs
         c = companies.get(ev.company_id)
@@ -241,11 +286,11 @@ def build_bundle(s: Session, store: dict[str, list[dict]], *, remap: bool = True
     from govorders.pipeline.runner import PIPELINE_VERSION
     from govorders.review.queue import REASON_LABELS, audit_log
 
-    events = [dict(r) for r in store["events"]]
+    events = [slim_record(dict(r)) for r in store["events"]]
     details = list(store["details"])
     if history:
         known = {r["key"] for r in events}
-        events += [dict(r) for r in history["events"] if r["key"] not in known]
+        events += [slim_record(dict(r)) for r in history["events"] if r["key"] not in known]
         details += [d for d in history["details"] if d["key"] not in known]
         events = _sort_events(events)
     if remap:
@@ -302,9 +347,14 @@ def build_bundle(s: Session, store: dict[str, list[dict]], *, remap: bool = True
                   "others voluntarily. Values are as filed; banded and undisclosed values are never summed "
                   "into the disclosed total."],
     }
+    from govorders.review.queue import _PREFIX_LABELS
+
     review = review_data(events, store["filings"])
     review["audit"] = _enc(audit_log(s, limit=500))
     review["known_families"] = list(REASON_LABELS)
+    # the page builds each record's review entry with these (govorders.review.queue.reason_label)
+    review["labels"] = dict(REASON_LABELS)
+    review["prefix_labels"] = dict(_PREFIX_LABELS)
     health = _enc(data_health_dict(s, health_days))
     health["review"] = review["stats"]
     # the last filing day: the page asks for its last N days of coverage, cut from these in the browser
@@ -339,7 +389,7 @@ def review_data(events: list[dict], filings: list[dict]) -> dict:
     duplicates = []
     for (ka, kb), p in pairs.items():
         if ka in by_key and kb in by_key:
-            duplicates.append({**p, "a": by_key[ka]["review_entry"], "b": by_key[kb]["review_entry"]})
+            duplicates.append({**p, "a": record_entry(by_key[ka]), "b": record_entry(by_key[kb])})
     t_str = {r["key"]: r.get("t_str") or "None" for r in events}
     duplicates.sort(key=lambda p: max(t_str[p["keys"][0]], t_str[p["keys"][1]]), reverse=True)
     stats = {
@@ -366,30 +416,87 @@ def history_segment(s: Session) -> dict[str, list[dict]] | None:
     return {"events": _sort_events(event_records(s, events)), "details": event_details(s, events), "filings": []}
 
 
-def split_bundle(bundle: dict) -> tuple[dict, dict | None, dict[str, list[dict]]]:
-    """The bundle as the website serves it: ``bundle.json`` with the fresh orders (the fresh window's days, what
-    the page opens on), ``history.json`` with the older orders and their companies, loaded when a page asks for
-    older days, and each year's order details (``history-details-<year>.json``), loaded when one is opened.
-    Returns (main, history or None, {file name: details})."""
+def columnar(rows: list[dict]) -> dict:
+    """Records as columns: the field names once, then one list of values per record (a missing field is null).
+    About a third smaller than a list of objects, and quicker for the browser to read."""
+    cols: list[str] = []
+    seen: set[str] = set()
+    for r in rows:
+        for k in r:
+            if k not in seen:
+                seen.add(k)
+                cols.append(k)
+    return {"columns": cols, "rows": [[r.get(c) for c in cols] for r in rows]}
+
+
+def from_columnar(part) -> list[dict]:
+    """The records of :func:`columnar` (a plain list is returned as it is)."""
+    if isinstance(part, list):
+        return part
+    cols = part["columns"]
+    return [dict(zip(cols, row, strict=True)) for row in part["rows"]]
+
+
+def split_bundle(bundle: dict, *, embedded: bool = False) -> tuple[dict, dict[str, object]]:
+    """The bundle as the website serves it, in files the page loads as it needs them.  Returns (main, files):
+
+    * ``main`` (``bundle.json``): the fresh window's orders (what the page opens on), without their details and
+      without the companies' price series;
+    * ``details-fresh.json``: those orders' details (loaded when one is opened);
+    * ``prices.json``: every company's price series (loaded when a company is opened);
+    * ``history-<year>.json``: the older orders of a year that are verified or read from text, with the companies
+      only they name, and ``history-<year>-held.json`` the year's orders held for review (loaded when a page asks
+      for those days, or for held orders);
+    * ``history-details-<year>.json``: the details of a year's older orders.
+
+    Event lists are written as columns (:func:`columnar`).  ``embedded``: the one-file page, which cannot fetch
+    anything: its bundle keeps the details and prices inside, and the history files are left out (it says so)."""
     fresh_from = ((bundle.get("meta") or {}).get("fresh") or {}).get("from")
     events = bundle["events"]
+    recent = [e for e in events if not fresh_from or e["ist_date"] >= fresh_from]
     old = [e for e in events if fresh_from and e["ist_date"] < fresh_from]
-    if not old:
-        return {**bundle, "history_parts": None}, None, {}
-    recent = [e for e in events if e["ist_date"] >= fresh_from]
     recent_keys = {e["key"] for e in recent}
-    recent_companies = {e["company_id"] for e in recent}
-    year_of = {e["key"]: e["ist_date"][:4] for e in old}
-    files: dict[str, list[dict]] = {}
-    for d in bundle["details"]:
-        if d["key"] in year_of:
-            files.setdefault(f"history-details-{year_of[d['key']]}.json", []).append(d)
-    main = {**bundle, "events": recent, "details": [d for d in bundle["details"] if d["key"] in recent_keys],
-            "companies": [c for c in bundle["companies"] if c["id"] in recent_companies],
-            "history_parts": {"events": "history.json", "orders": len(old), "from": min(year_of.values()),
-                              "details": {y: f"history-details-{y}.json" for y in sorted(set(year_of.values()))}}}
-    history = {"events": old, "companies": [c for c in bundle["companies"] if c["id"] not in recent_companies]}
-    return main, history, files
+    recent_companies = {e.get("company_id") for e in recent}
+    all_companies = bundle.get("companies") or []
+    all_details = bundle.get("details") or []
+    companies = [{k: v for k, v in c.items() if k != "prices"} for c in all_companies]
+    files: dict[str, object] = {}
+    details_recent = [d for d in all_details if d["key"] in recent_keys]
+    parts: dict = {"details": None, "prices": None, "history": None}
+    if embedded:
+        main_details = details_recent
+        main_companies = [c for c in all_companies if c["id"] in recent_companies]
+    else:
+        main_details = []
+        main_companies = [c for c in companies if c["id"] in recent_companies]
+        files["details-fresh.json"] = details_recent
+        files["prices.json"] = {str(c["id"]): c.get("prices") for c in all_companies}
+        parts["details"], parts["prices"] = "details-fresh.json", "prices.json"
+    if old:
+        details_by_key = {d["key"]: d for d in all_details}
+        by_year: dict[str, list[dict]] = defaultdict(list)
+        for e in old:
+            by_year[e["ist_date"][:4]].append(e)
+        company_by_id = {c["id"]: c for c in companies}
+        years = []
+        for year in sorted(by_year, reverse=True):
+            shown = [e for e in by_year[year] if not e["needs_review"] or e.get("text_only")]
+            held = [e for e in by_year[year] if e["needs_review"] and not e.get("text_only")]
+            entry = {"year": year, "events": f"history-{year}.json", "n": len(shown),
+                     "held": f"history-{year}-held.json", "held_n": len(held),
+                     "details": f"history-details-{year}.json"}
+            years.append(entry)
+            if embedded:
+                continue
+            for name, rows in ((entry["events"], shown), (entry["held"], held)):
+                ids = sorted({e.get("company_id") for e in rows} - recent_companies - {None})
+                files[name] = {"events": columnar(rows),
+                               "companies": [company_by_id[i] for i in ids if i in company_by_id]}
+            files[entry["details"]] = [details_by_key[e["key"]] for e in by_year[year] if e["key"] in details_by_key]
+        parts["history"] = {"orders": len(old), "from": min(by_year), "years": years}
+    main = {**bundle, "events": columnar(recent), "details": main_details, "companies": main_companies,
+            "parts": parts}
+    return main, files
 
 
 def database_store(s: Session) -> dict[str, list[dict]]:
@@ -408,5 +515,6 @@ def write_bundle(path: Path, bundle: dict) -> int:
     return len(text.encode())
 
 
-__all__ = ["BUNDLE_VERSION", "build_bundle", "database_store", "event_details", "event_records", "history_segment",
-           "merge_store", "read_store", "review_data", "split_bundle", "write_bundle", "write_store"]
+__all__ = ["BUNDLE_VERSION", "build_bundle", "columnar", "database_store", "event_details", "event_records",
+           "from_columnar", "history_segment", "merge_store", "read_store", "record_entry", "review_data",
+           "slim_record", "split_bundle", "write_bundle", "write_store"]
