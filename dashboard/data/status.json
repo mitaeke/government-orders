@@ -1,29 +1,35 @@
 {
- "updated_at": "2026-12-17T19:08:40+00:00",
+ "updated_at": "2026-12-18T09:49:19+00:00",
  "ok": true,
  "runs": [
   {
-   "job": "history",
+   "job": "nightly",
    "ok": true,
-   "seconds": 13591.7,
-   "summary": "history: 294 days in 42 chunks back to 2026-01-18; downloads=3795 failures=0 new_filings=3818 extracted=3818 in 226.5 min"
+   "summary": "masters[fetched={'bse': 6419, 'nse_equity_l.csv': 2659, 'nse_sme_equity_l.csv': 589} loaded={'created': 4, 'updated': 9049, 'bse_rows': 5807, 'nse_rows': 3246}] 2026-12-16..2026-12-17: chunks=1 skipped=0 bse_days=2 downloads=259 failures=0 new_filings=2065 extracted=387 through=2026-12-17 in 7.7 min",
+   "seconds": 469.8
+  },
+  {
+   "job": "poll",
+   "ok": true,
+   "summary": "NSE: 703 in the feed, 62 documents downloaded. BSE: 266 filings today, 48 documents downloaded. 967 new filings. Read 110 filings: 56 order items. 7,717 order events after deduplication.",
+   "seconds": 150.4
   }
  ],
  "sources": {
   "nse": {
    "ok": true,
-   "detail": "NSE: 421 in the feed, 16 documents downloaded."
+   "detail": "NSE: 703 in the feed, 62 documents downloaded."
   },
   "bse": {
    "ok": true,
-   "detail": "BSE: 74 filings today, 14 documents downloaded."
+   "detail": "BSE: 266 filings today, 48 documents downloaded."
   }
  },
  "last_ok": {
-  "poll": "2026-12-17T05:45:38+00:00",
-  "nightly": "2026-12-16T09:21:55+00:00"
+  "poll": "2026-12-18T09:49:17+00:00",
+  "nightly": "2026-12-18T09:46:46+00:00"
  },
- "complete_through": "2026-12-15",
+ "complete_through": "2026-12-17",
  "database_from": "2026-12-03",
  "live_from": "2026-12-11",
  "archive": {
@@ -38,23 +44,24 @@
   "confirmed": 286,
   "silent_errors": 0
  },
- "orders": 296,
- "new_orders": 0,
+ "orders": 334,
+ "new_orders": 38,
  "pipeline": "m1.12",
- "run_url": "https://github.com/mitaeke/government-orders/actions/runs/50087120712",
+ "run_url": "https://github.com/mitaeke/government-orders/actions/runs/50268036339",
  "every_hours": 168,
  "history": {
   "floor": "2015-04-01",
-  "from": "2026-01-18",
+  "from": "2024-12-22",
   "to": "2026-11-07",
   "complete": false,
-  "runs": 1,
-  "orders": 2032,
-  "read_from_text": 137,
-  "held": 1561
+  "runs": 2,
+  "last_run": "2026-12-17T22:58:13+00:00",
+  "orders": 3651,
+  "read_from_text": 287,
+  "held": 3374
  },
  "app": {
-  "events": 794,
+  "events": 855,
   "missing_records": 0
  }
 }
