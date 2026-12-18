@@ -63,6 +63,10 @@ def _raw_day(name: str) -> date | None:
     return None
 
 
+REBUILD_ENTRY = {"job": "rebuild", "ok": True, "seconds": None,
+                 "summary": "Orders rebuilt once with this version's rules (new fields reach every order)."}
+
+
 def read_json(path: Path) -> dict | None:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -353,7 +357,10 @@ class CloudRun:
         if fresh:
             log.info("new database: fetching from %s, publishing from %s", cov["database_from"], cov["live_from"])
         if job == "history":
-            return self.publish(previous, [], extra=[self.history(previous, cov)])
+            extra = [self.history(previous, cov)]
+            if self.refresh_events():  # the walk's own finish already rebuilt them when it read anything
+                extra.append(dict(REBUILD_ENTRY))
+            return self.publish(previous, [], extra=extra)
         w = self.worker(cov)
         gap = self.catchup_gap()
         if gap:
@@ -367,10 +374,7 @@ class CloudRun:
         if job == "poll":
             runs.append("poll")
             w.run_job("poll")
-        extra = []
-        if self.refresh_events():
-            extra.append({"job": "rebuild", "ok": True, "seconds": None,
-                          "summary": "Orders rebuilt once with this version's rules (new fields reach every order)."})
+        extra = [dict(REBUILD_ENTRY)] if self.refresh_events() else []
         return self.publish(previous, runs, extra=extra)
 
     def refresh_events(self) -> bool:

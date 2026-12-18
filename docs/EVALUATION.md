@@ -34,6 +34,10 @@ at the end.
   contract value), 1 was an order the company placed (an issued Letter of Intent), and 5 named or classed the
   buyer wrongly. Pipeline m1.12 fixes all nine, each with a test. Expect a similar rate on older filings
   until they are checked the same way; the Historical orders tab says so.
+- **Two years of history, checked at random: 15 of 146 were wrong (10%)**, most of them a government
+  company called private on its name. m1.13 fixes every class found, the filing's own statement of who owns
+  the buyer now decides, and the 145 orders are kept as labels: 0 silent errors after the fixes
+  ([Two years of history](#two-years-of-history-22-dec-2024-to-7-nov-2026-at-m112)).
 - **Deduplication merged nothing wrongly.**
   - All 61 merges are right (95% interval 94–100%). 4 of them come from a rule added after the live
     run: it ended two double counts, where a filing's total was also counted as the XBRL copies that
@@ -281,6 +285,36 @@ right on the check. The audit of a sample week from each of 2017, 2019, 2021–2
 also fixed in m1.12 with tests: a route ("from Wakad bypass to Sangvi Bridge") read as the buyer, a sentence
 in the buyer's field, several buyers run together in one cell, and "ONGC Ltd" (an acronym with a legal
 suffix) missed by the registry and classed private.
+
+#### Two years of history (22 Dec 2024 to 7 Nov 2026), at m1.12
+
+148 verified historical orders were drawn at random, spread over half-years and over where the value came
+from (annexure, letter, words, headline, undisclosed), and each was checked by hand against its filing. Two are
+related-party filings, rightly not published. Of the other 146, **15 were silently wrong (10%, 95% interval
+6–16%)**, and 7 more were shown under Mixed though their class was knowable. The labels are in
+[`backend/eval/labels/audit_history.yaml`](../backend/eval/labels/audit_history.yaml).
+
+| What was wrong | Orders | Fix in m1.13 / d1.3 |
+|---|---|---|
+| A state or central company called private because its name ends in "Limited" (Webel Technology, Pawan Hans, Kerala Minerals and Metals, Bengaluru's rail SPV) | 5 | 75 more bodies in the registry (DRDO's laboratories, ISRO's centres, state companies); **the filing's own words decide**: "a Government of Kerala undertaking", "(A Govt. of West Bengal Undertaking)", "a laboratory of the DRDO", "(Domestic-Private)"; a state's name on a development, water, metro or utility corporation is no longer called private on its suffix |
+| Private called government: "Munish Sharma Govt Cont[ractor]"; wagon makers described as "Railway wagons manufacturing Industry" | 2 | a government contractor is private; makers for the railways are not the railways |
+| TCS's Belgian subsidiary called Indian | 1 | a registry name inside a foreign company's name, with the filing's "International", is a foreign subsidiary |
+| The company: "(unknown)" — BSE lists some filings twice, the second copy under the company's code minus 400000 with no name | 1 (25 companies, 84 orders, ₹2,748 Cr counted twice) | the copy is left out at ingestion; copies stored before are folded into the real company |
+| The stage: firm orders worth ₹1,381 Cr staged as a rate contract (a framework agreement was signed with them); a Letter of Award staged L1 ("in continuation to our intimation … L-1 status") | 2 | a framework agreement next to firm orders with a value is not their stage; a clause that refers back to an earlier filing does not give this one's stage |
+| The value: a loan-agreement row's "NA" taken as the order's value (Seamec, USD 16.72 million); "462 lakh units" of electricity read as ₹4.62 Cr (EMROCK) | 2 | the rows of SEBI's annexure for agreements are not order fields; a count in lakhs or crores of units, meters or tonnes is not money |
+| The buyer: Gail Gas's orders credited to Adani Total Gas from a headline that also mentions Adani's LOI; one total for a GAIL order and an IOCL order credited to GAIL | 2 | the buyer named in the letter with the order's own value wins; one total for two buyers is a basket of both |
+
+Also fixed: "Highest Bidder (H-1) Status" is a bid result, not a work order; a filing with an order the
+company placed and one it received keeps each table's direction; names broken by the layout ("Governme nt",
+"MinistryOfExternalAffairs"), an officer's designation shown as the buyer ("Executive Engineer, Public Works
+Division, Nashik" is that division), "Navi Mumbai, Municipal Corporation" and descriptions in the buyer's place
+("In the state of Telangana household").
+
+Read again with m1.13 (the audited filings re-read in a copy of the cloud database, then resolved and
+deduplicated as the cloud does), the 145 labelled orders give **0 silent errors** (95% upper bound 2.6%); one,
+Desco's, is held for review. The 286 labels of the development corpus stay at 0 silent errors. Because the cloud
+keeps documents for two days, each history run now downloads and reads again the filings of the days already
+done, newest first, when the reading rules change (docs/GITHUB.md), so the fixes reach the whole history.
 
 ### Fields outside the labels
 

@@ -711,6 +711,9 @@ def eval_labels(
     with session_scope() as session:
         for p in paths:
             rep = evaluate(session, p)
+            if rep.absent:
+                typer.echo(f"{p.name}: skipped, none of its {rep.labels} filings is in this database")
+                continue
             typer.echo(f"{p.name}: {rep.summary()}")
             for key, diffs in rep.silent_errors:
                 typer.echo(f"  SILENT ERROR {key}\n    " + "\n    ".join(diffs))

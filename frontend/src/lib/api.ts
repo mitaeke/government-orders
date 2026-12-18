@@ -283,6 +283,8 @@ export interface CompanyDetail {
     bse_scrip: string | null;
     isin: string | null;
     is_sme: boolean;
+    /** "active", "suspended" or "delisted" (BSE's scrip master); null when no master lists it */
+    listing_status?: string | null;
     mcap_cr: number | null;
     mcap_as_of: string | null;
     mcap_source: string;

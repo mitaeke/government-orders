@@ -222,6 +222,7 @@ def test_market_data_of_days_walked_before_is_read_again_within_its_share_of_the
     starts it again."""
     import govorders.history as history
     from govorders.db.models import Announcement, Company, IngestState, OrderItem
+    from govorders.pipeline.runner import PIPELINE_VERSION
 
     co = Company(name="Acme Ltd", bse_scrip="500001")
     session.add(co)
@@ -230,7 +231,8 @@ def test_market_data_of_days_walked_before_is_read_again_within_its_share_of_the
     until = TO - timedelta(days=99)  # the oldest day walked so far (the walk's floor here: it has nothing left)
     for i, day in enumerate(newest - timedelta(days=k) for k in range(0, 140, 9)):  # an order every 9 days
         a = Announcement(exchange="BSE", source="bse_api", exch_id=f"a{i}", company_id=co.id, company_name="Acme Ltd",
-                         subject="Award of Order", ist_date=day, tier="order", status="processed")
+                         subject="Award of Order", ist_date=day, tier="order", status="processed",
+                         pipeline_version=PIPELINE_VERSION)  # read with today's rules: nothing to read again
         session.add(a)
         session.flush()
         session.add(OrderItem(announcement_id=a.id, item_index=0, company_id=co.id))
@@ -285,3 +287,59 @@ def test_market_data_of_days_walked_before_is_read_again_within_its_share_of_the
     md4 = Market()
     run(md4)  # a new version starts again from the newest day
     assert md4.calls[0][1] == newest + timedelta(days=history.MARKET_AFTER_DAYS)
+
+
+def test_filings_of_days_done_before_are_read_again_when_the_reading_rules_change(session, tmp_path, monkeypatch):
+    """A new PIPELINE_VERSION re-reads (downloads, ingests, extracts) the days already done, newest first from the
+    live data's last day, skipping days with nothing stale and stopping at REREAD_SHARE of the budget; the cursor
+    carries on in the next run, and the next version starts again."""
+    import govorders.history as history
+    import govorders.pipeline.runner as runner
+    from govorders.db.models import Announcement, Company, IngestState
+
+    co = Company(name="Acme Ltd", bse_scrip="500001")
+    session.add(co)
+    session.flush()
+    newest = TO + timedelta(days=40)
+    until = TO - timedelta(days=99)
+    stale_days = [newest - timedelta(days=k) for k in (0, 8, 15, 22, 29, 36, 43)]  # one stale filing a week
+    fresh_day = newest - timedelta(days=60)  # already read with this version: its week is skipped
+    for i, day in enumerate([*stale_days, fresh_day]):
+        session.add(Announcement(exchange="BSE", source="bse_api", exch_id=f"r{i}", company_id=co.id,
+                                 company_name="Acme Ltd", subject="Award of Order", ist_date=day, tier="order",
+                                 status="processed", pipeline_version="old" if day != fresh_day else
+                                 runner.PIPELINE_VERSION))
+    session.add(IngestState(key=HISTORY_KEY, value={"to": TO.isoformat(), "floor": until.isoformat(),
+                                                    "from": until.isoformat(), "complete": True, "runs": 3}))
+    session.add(IngestState(key=history.MARKET_KEY, value={"version": history.MARKET_VERSION, "next": "2000-01-01",
+                                                           "until": until.isoformat(), "done": True}))
+    session.commit()
+
+    def run():
+        walk, bf = _walk(session, tmp_path)
+        walk.clock.t = 0.0
+        return walk.run(HistoryOptions(to=TO, floor=until, budget_s=3600), newest=newest), bf
+
+    rep, bf = run()
+    captured = [c for c in bf.calls if c[0] == "capture"]
+    # 60% of an hour, 10 minutes a week with something stale: weeks start at 0, 10, 20 and 30 minutes
+    assert len(captured) == 4 and captured[0] == ("capture", newest - timedelta(days=6), newest)
+    assert [c[0] for c in bf.calls[:3]] == ["capture", "ingest", "extract"] and ("finish",) in bf.calls
+    assert not rep.reread_done and "(more next run)" in rep.summary() and "read again" in rep.summary()
+    st = session.get(IngestState, history.REREAD_KEY).value
+    assert st["version"] == runner.PIPELINE_VERSION and st["next"] == (newest - timedelta(days=28)).isoformat()
+
+    for a in session.query(Announcement).filter(Announcement.ist_date > newest - timedelta(days=28)):
+        a.pipeline_version = runner.PIPELINE_VERSION  # what the extract step did
+    session.commit()
+    rep, bf = run()  # carries on; the week of the day already read is skipped without a download
+    captured = [c for c in bf.calls if c[0] == "capture"]
+    assert captured and all(not (first <= fresh_day <= last) for _c, first, last in captured)
+    assert rep.reread_done and session.get(IngestState, history.REREAD_KEY).value["done"]
+
+    rep, bf = run()  # done: nothing read again
+    assert not [c for c in bf.calls if c[0] == "capture"] and rep.reread_days == 0
+
+    monkeypatch.setattr(runner, "PIPELINE_VERSION", "next")
+    rep, bf = run()  # new rules: from the newest day again
+    assert next(c for c in bf.calls if c[0] == "capture") == ("capture", newest - timedelta(days=6), newest)

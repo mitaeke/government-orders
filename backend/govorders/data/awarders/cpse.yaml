@@ -11,6 +11,8 @@ entries:
   - {key: nhpc, name: NHPC Limited, parent: mop, sector: Power, verified: true, aliases: [NHPC, National Hydroelectric Power Corporation]}
   - {key: sjvn, name: SJVN Limited, parent: mop, sector: Power, verified: true, aliases: [SJVN, Satluj Jal Vidyut Nigam, Satluj Jal Vidyut Nigam Limited]}
   - {key: sgel, name: SJVN Green Energy Limited, parent: sjvn, sector: Renewables, verified: true, aliases: [SGEL, SJVN Green]}
+  - {key: sjvn-thermal, name: SJVN Thermal Private Limited, parent: sjvn, state: Bihar, sector: Power, verified: true,
+     notes: "A wholly owned subsidiary of SJVN (Buxar thermal power project): 'Private Limited' does not mean private."}
   - {key: thdc, name: THDC India Limited, parent: ntpc, sector: Power, verified: true, aliases: [THDC, THDCIL, Tehri Hydro Development Corporation]}
   - {key: neepco, name: North Eastern Electric Power Corporation Limited, parent: ntpc, sector: Power, verified: true, aliases: [NEEPCO]}
   - {key: nlc, name: NLC India Limited, parent: mocoal, sector: Power, verified: true, aliases: [NLCIL, NLC India, Neyveli Lignite Corporation, Neyveli Lignite Corporation Limited]}
@@ -54,6 +56,8 @@ entries:
   - {key: hrrl, name: HPCL Rajasthan Refinery Limited, kind: govt_jv, parent: hpcl, state: Rajasthan, sector: Oil & Gas, aliases: [HRRL],
      holdings: [{holder: hpcl, pct: 74}, {holder: gov-rajasthan, pct: 26}]}
   - {key: bcpl, name: Brahmaputra Cracker and Polymer Limited, parent: gail, state: Assam, sector: Oil & Gas, aliases: [BCPL]}
+  - {key: hpoil, name: HPOIL Gas Private Limited, kind: govt_jv, parent: hpcl, sector: Oil & Gas, aliases: [HPOIL Gas, HPOIL],
+     holdings: [{holder: hpcl, pct: 50}, {holder: oil, pct: 50}], notes: "City gas distribution joint venture of HPCL and Oil India."}
 
   # coal, mining and metals
   - {key: cil, name: Coal India Limited, parent: mocoal, sector: Mining, verified: true, aliases: [CIL, Coal India]}
@@ -105,6 +109,11 @@ entries:
   - {key: tcil, name: Telecommunications Consultants India Limited, parent: dot, sector: Telecom, verified: true, aliases: [TCIL]}
   - {key: becil, name: Broadcast Engineering Consultants India Limited, parent: mib, verified: true, aliases: [BECIL]}
   - {key: nsil, name: NewSpace India Limited, parent: dos, sector: Space, verified: true, aliases: [NSIL]}
+  - {key: cel, name: Central Electronics Limited, parent: goi, sector: Electronics, verified: true, aliases: [CEL],
+     notes: "A CPSE of the Department of Scientific and Industrial Research; its 2021 sale was called off."}
+  - {key: pawanhans, name: Pawan Hans Limited, parent: moca, sector: Aviation, verified: true, aliases: [Pawan Hans, Pawan Hans Ltd],
+     holdings: [{holder: goi, pct: 51}, {holder: ongc, pct: 49}],
+     notes: "Helicopter operator; the strategic sale approved in 2022 did not go through."}
   - {key: antrix, name: Antrix Corporation Limited, parent: dos, sector: Space, verified: true}
   - {key: npcil, name: Nuclear Power Corporation of India Limited, parent: dae, sector: Power, verified: true, aliases: [NPCIL]}
   - {key: bhavini, name: Bharatiya Nabhikiya Vidyut Nigam Limited, parent: dae, sector: Power, verified: true, aliases: [BHAVINI]}

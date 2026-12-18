@@ -318,6 +318,8 @@ _ORDER_DATED_RE = re.compile(
     re.I)
 _REGULATORY_REF_RE = re.compile(r"\b(?:circulars?|notifications?|regulations?|sebi|gazette|act|rules|clause|schedule|"
                                 r"listing\s+obligations|lodr)\b", re.I)
+# one figure for several orders: "… from GAIL, and … from IOCL, aggregating to INR 360 Crores"
+_AGGREGATE_RE = re.compile(r"\b(?:aggregat\w*|totall?ing|in\s+total|together|combined|cumulative(?:ly)?|collectively)\b", re.I)
 MAX_ORDER_DATE_AGE_DAYS = 400
 
 
@@ -549,9 +551,16 @@ def assemble_items(kv: list[KeyValue], narrative: str, ctx: ExtractionContext, *
             item_cols = [_best_columns(b).get(0, {}) for b in blocks]
     n_items = len(item_cols)
     text = trim_boilerplate(prose if prose is not None else narrative, ctx.company_name)
+    # a filing with one table per direction (EMROCK: the procurement order it placed, and the PPA it received):
+    # each table keeps its own direction
+    placed = [("outbound_party" in col and "awarder" not in col) for col in item_cols]
+    both = any(placed) and not all(placed)
     items: list[ItemDraft] = []
     for idx, col in enumerate(item_cols):
-        items.append(_assemble_one(idx, col, text, ctx, stage=stage, direction=direction,
+        d = direction
+        if both:
+            d = "outbound" if placed[idx] else ("inbound" if direction == "outbound" else direction)
+        items.append(_assemble_one(idx, col, text, ctx, stage=stage, direction=d,
                                    multi=n_items > 1, unit_default=unit_default, cur_default=cur_default))
     if n_items > 1:
         _check_headline_total(items, f"{ctx.subject}. {ctx.headline}".strip(". "))
@@ -614,7 +623,9 @@ def stacked_blocks(kv: list[KeyValue]) -> list[list[tuple[int, KeyValue]]]:
     seen = False
     for i, row in enumerate(kv):
         m = match_label(row.label)
-        if m and m.field == "awarder" and strip_label_echo((row.values or [""])[0], row.label, "awarder").strip():
+        # an order the company placed ("Name of the entity with whom order is placed") starts its own table too
+        if m and m.field in ("awarder", "outbound_party") and strip_label_echo(
+                (row.values or [""])[0], row.label, m.field).strip():
             if seen:
                 blocks.append([])
             seen = True
@@ -807,11 +818,14 @@ def _assemble_one(idx, col, narrative, ctx: ExtractionContext, *, stage, directi
         if ac.cin:
             it.counterparty_cin = ac.cin
     nar_mentions = ent.find_awarders(narrative[:6000]) if narrative and not multi else []
+    near_name: dict[int, str] = {}  # the words right after each name in the letter (its value, if stated)
     for m in nar_mentions[:6]:
         if ent.is_generic_descriptor(m.text):
             descriptors.append(m.text)
             continue
-        aw_cands.append((Candidate(m.text, E2, Evidence("narrative", m.sentence[:300] or m.text, E2)), m.start))
+        c = Candidate(m.text, E2, Evidence("narrative", m.sentence[:300] or m.text, E2))
+        near_name[id(c)] = narrative[m.end:m.end + 120]  # "from Gail Gas Limited of Rs. 2,83,88,143.03"
+        aw_cands.append((c, m.start))
         if m.appositive:
             _merge_hints(hints, ent.awarder_hints(m.appositive))
             hints.reasons.append(f"appositive:{m.appositive[:60]}")
@@ -821,6 +835,13 @@ def _assemble_one(idx, col, narrative, ctx: ExtractionContext, *, stage, directi
             descriptors.append(m.text)
             continue
         aw_cands.append((Candidate(m.text, E2, Evidence("headline", head[:240], E2)), 10_000 + m.start))
+    head_names = list(dict.fromkeys(m.text for m in head_mentions if not ent.is_generic_descriptor(m.text)))
+    if len(head_names) >= 2 and _AGGREGATE_RE.search(head or "") and "awarder" not in col and not multi:
+        # "a DBO order from GAIL, and an O&M order from IOCL, aggregating to INR 360 Crores": one total for two
+        # awarders is a basket of both, never the first one's order
+        letter = [c.value for c, _ in aw_cands if c.evidence.source == "narrative"]
+        lvl = E3 if all(any(names_agree(n, v) for v in letter) for n in head_names) else E2
+        aw_cands = [(Candidate(", ".join(head_names), lvl, Evidence("headline", head[:240], lvl)), 0)]
     if xb and xb.get("awarder"):
         xa = xb["awarder"]
         xc = ent.parse_awarder_cell(xa)
@@ -864,8 +885,23 @@ def _assemble_one(idx, col, narrative, ctx: ExtractionContext, *, stage, directi
         def support(c: Candidate) -> int:
             return sum(1 for o, _ in aw_cands if o is not c and o.evidence.source != c.evidence.source
                        and names_agree(c.value, o.value))
+
+        def states_the_value(c: Candidate) -> bool:
+            """The letter's sentence names this awarder with the order's own value ("received new orders from Gail
+            Gas Limited of Rs. 2,83,88,143.03"): the value is theirs, whoever else a headline names ("New Orders
+            totaling Rs. 2.84 Cr and LOI Received from Adani Total Gas")."""
+            lo = it.value.inr_bounds()[0] if it.value is not None else None
+            if c.evidence.source != "narrative" or lo is None or id(c) not in near_name:
+                return False
+            return any(a.currency == "INR" and abs(a.value - lo) <= max(Decimal(1), Decimal(lo) / 100)
+                       for a in find_amounts(near_name[id(c)]))
+
         src_rank = {"annexure": 3, "xbrl": 2, "headline": 1, "narrative": 0}
-        best, _pos = max(aw_cands, key=lambda cp: (cp[0].level, src_rank.get(cp[0].evidence.source, 0), support(cp[0]), -cp[1]))
+        names = [c.value for c, _ in aw_cands]
+        # two different awarders named ("CIDCO" and its full name are one)
+        named_twice = any(not names_agree(x, y) for i, x in enumerate(names) for y in names[i + 1:])
+        best, _pos = max(aw_cands, key=lambda cp: (cp[0].level, named_twice and states_the_value(cp[0]),
+                                                   src_rank.get(cp[0].evidence.source, 0), support(cp[0]), -cp[1]))
         level = best.level
         independent = [c for c, _ in aw_cands if c is not best and c.evidence.source != best.evidence.source]
         agree = [c for c in independent if names_agree(best.value, c.value)]

@@ -145,7 +145,7 @@ export const CALCULATIONS: Calculation[] = [
   },
   {
     name: "Section and government holding",
-    how: "The awarder is matched to a registry of about 760 government bodies, PSUs and known buyers (with their aliases and parents), or classed by rules (ministries, departments, officer titles, CIN codes, foreign suffixes). A company counts as Government when governments and PSUs together hold at least 24% (set in the filter bar; 51% or more is always government); holdings of LIC, banks, insurers and mutual funds are left out unless you include them. The holding is the one in force on the order's date. Names classed by rule rather than the registry carry an “inferred” mark.",
+    how: "The awarder is matched to a registry of about 840 government bodies, PSUs and known buyers (with their aliases and parents, DRDO's laboratories and ISRO's centres), or classed by rules (ministries, departments, officer titles, CIN codes, foreign suffixes). Where the registry does not decide, the filing's own words do: “a Government of Kerala undertaking”, “a laboratory of the DRDO”, “(Domestic-Private)”. A name that only looks private (a state's name on a development, water, metro or utility corporation) stays under Mixed rather than being called private. A company counts as Government when governments and PSUs together hold at least 24% (set in the filter bar; 51% or more is always government); holdings of LIC, banks, insurers and mutual funds are left out unless you include them. The holding is the one in force on the order's date. Names classed by rule rather than the registry carry an “inferred” mark.",
   },
   {
     name: "Verified, read from text, held",

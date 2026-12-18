@@ -123,6 +123,8 @@ function CompanyPanel({ id, scope, onClose }: { id: number; scope: Scope; onClos
             {codes(d.company)}
             {d.company.isin ? ` · ${d.company.isin}` : ""}
             {d.company.is_sme ? " · SME platform" : ""}
+            {d.company.listing_status === "delisted" ? " · delisted (its orders stay in history)" : ""}
+            {d.company.listing_status === "suspended" ? " · trading suspended" : ""}
           </span>
         ) : null
       }

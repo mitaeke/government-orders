@@ -55,6 +55,11 @@ entries:
   - {key: ncrtc, name: National Capital Region Transport Corporation, kind: govt_jv, parent: mohua, sector: Metro & Regional Rail, verified: true, aliases: [NCRTC]}
   - {key: krail, name: Kerala Rail Development Corporation Limited, kind: govt_jv, parent: gov-kerala, state: Kerala, aliases: [K-Rail, KRDCL]}
   - {key: kride, name: Rail Infrastructure Development Company (Karnataka) Limited, kind: govt_jv, parent: gov-karnataka, state: Karnataka, aliases: [K-RIDE]}
+  - {key: bride, name: Bengaluru Integrated Rail Infrastructure Development Enterprise Limited, kind: govt_jv, parent: kride, state: Karnataka,
+     aliases: [B-RIDE, Bengaluru Rail Infrastructure Development Enterprise Limited],
+     notes: "Named in filings as the awarder of Corridor-4 of the Bengaluru Suburban Rail Project, a project of K-RIDE (Karnataka 51%, Railways 49%)."}
+  - {key: remc, name: Railway Energy Management Company Limited, kind: govt_jv, parent: rites, sector: Power, verified: true, aliases: [REMC, REMCL],
+     holdings: [{holder: rites, pct: 51}, {holder: mor, pct: 49}]}
   - {key: hridc, name: Haryana Rail Infrastructure Development Corporation Limited, kind: govt_jv, parent: gov-haryana, state: Haryana, aliases: [HRIDC]}
   - {key: mridc, name: Maharashtra Rail Infrastructure Development Corporation Limited, kind: govt_jv, parent: gov-maharashtra, state: Maharashtra, aliases: [MahaRail, MRIDC]}
 

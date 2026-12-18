@@ -20,15 +20,20 @@ STAGES = (
 INFLOW_STAGES = {"LOA", "LOI", "WORK_ORDER", "PO", "CONTRACT", "ADDITIONAL"}
 
 _STAGE_RULES: list[tuple[str, re.Pattern]] = [
-    ("TERMINATION", re.compile(r"\b(terminat\w+|cancell?ation|cancell?ed|foreclos\w+|short[\s-]?clos\w+|withdrawn)\b.{0,60}\b(order|contract|loa|agreement|work)", re.I)),
+    ("TERMINATION", re.compile(r"\b(terminat\w+|cancell?ation|cancell?ed|foreclos\w+|short[\s-]?clos\w+|withdrawn)\b.{0,60}\b(order|contract|loa|agreement|work)|"
+                               r"\b(?:order|contract|loa|letter\s+of\s+award|agreement|work\s+order|purchase\s+order)\s+"
+                               r"(?:\w+\s+){0,3}?(?:has|have|had|is|was|stands|stood)\s+(?:been\s+)?"
+                               r"(?:terminated|cancell?ed|foreclosed|short[\s-]?closed|withdrawn|annulled|revoked)\b", re.I)),
     ("ORDER_BOOK_UPDATE", re.compile(r"\border\s+book\s+(?:stands|position|as\s+(?:on|at)|of|is|at)\b|\b(?:outstanding|unexecuted|total)\s+order\s+book\b", re.I)),
     ("AGGREGATE_UPDATE", re.compile(r"\b(?:order\s+inflows?|orders?\s+received)\s+(?:during|in|for)\s+(?:the\s+)?(?:month|quarter|year|period|fy|q[1-4]|h[12])\b|"
                                     r"\b(?:order\s+inflows?|(?:orders|order\s*\(s\))\s+(?:received|bagged|secured|won))\s+(?:during|in|for)\s+"
                                     r"(?:the\s+)?(?:month\s+of\s+)?(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|"
                                     r"aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b|"
                                     r"\bmonthly\s+business\s+update\b|\b(?:ytd|year\s+to\s+date)\b.{0,40}\border|\bcumulative\s+order", re.I)),
-    ("L1", re.compile(r"\b(?:declared|emerged|been\s+declared|identified|stood|being|is|as)\s+(?:as\s+)?(?:the\s+)?(?:L-?1|lowest\s+bidder|lowest\s+\(L-?1\))\b|"
-                      r"\bL-?1\s+(?:bidder|position|status)\b|\blowest\s+bidder\b", re.I)),
+    # the bid stage: lowest bidder (L1), or highest bidder (H1) where the best bid pays the most (toll, revenue share)
+    ("L1", re.compile(r"\b(?:declared|emerged|been\s+declared|identified|stood|being|is|as)\s+(?:as\s+)?(?:the\s+)?"
+                      r"(?:L-?1|H-?1|lowest\s+bidder|highest\s+bidder|lowest\s+\(L-?1\))\b|"
+                      r"\b[LH]-?1\s+(?:bidder|position|status)\b|\b(?:lowest|highest)\s+bidder\b", re.I)),
     ("AMENDMENT", re.compile(r"\b(?:amendment|modification)s?\s+(?:to|in|of)\s+(?:the\s+)?(?:existing\s+|earlier\s+|original\s+)?"
                              r"(?:order|contract|loa|letter\s+of\s+award|work\s+order|purchase\s+order|po|agreement)\b|"
                              r"\b(?:order|contract|loa|po)\s+amendment\b|\bamended\s+(?:order|contract|loa|work\s+order|purchase\s+order|po)\b|"
@@ -61,6 +66,44 @@ def detect_stage(text: str, *, only: set[str] | None = None) -> tuple[str, str]:
     return "UNKNOWN", ""
 
 
+# "In continuation to our intimation dated 17 August regarding the L-1 status …; we are pleased to inform …": the
+# clause that refers back to an earlier filing names that filing's stage, not this one's
+_BACK_REF_OPENER_RE = re.compile(
+    r"\b(?:in\s+continuation\s+(?:to|of|with)|further\s+to|with\s+reference\s+to|in\s+reference\s+to|"
+    r"in\s+furtherance\s+(?:to|of)|referring\s+to|reference\s*:?)\s+(?:our|the\s+company'?s?|its)\s+"
+    r"(?:earlier\s+|previous\s+|prior\s+)?(?:intimations?|disclosures?|letters?|announcements?|communications?|"
+    r"filings?)\b", re.I)
+_NEW_NEWS_RE = re.compile(r"\b(?:we\s+(?:are|wish|would|hereby)|pleased\s+to|(?:has|have)\s+(?:now\s+)?(?:received|been\s+"
+                          r"awarded|bagged|secured|signed|executed))\b", re.I)
+# a firm order with its value ("marquee orders worth ~INR 1,381 cr ... signs a framework agreement"): a framework
+# agreement signed with it does not make the order one
+_FIRM_ORDERS_RE = re.compile(
+    r"\b(?:purchase\s+|work\s+|supply\s+|marquee\s+|new\s+|firm\s+)?orders?\s+(?:\w+\s+){0,3}?(?:worth|valued\s+at|"
+    r"aggregating(?:\s+to)?|amounting\s+to|of\s+(?:value|worth))\s+(?:approx\w*\.?\s+|~\s*|about\s+|around\s+|over\s+|"
+    r"nearly\s+)?(?:inr|rs\.?|₹|usd|us\$|\$|eur|€)", re.I)
+
+
+def in_back_reference(text: str, pos: int) -> bool:
+    """``pos`` lies in a clause that refers back to an earlier filing: an opener ("in continuation to our
+    intimation", "further to our earlier disclosure") within 300 characters before it, and no new news since."""
+    window = text[max(0, pos - 300):pos]
+    last = None
+    for last in _BACK_REF_OPENER_RE.finditer(window):  # noqa: B007 - the last opener counts
+        pass
+    return last is not None and not _NEW_NEWS_RE.search(window[last.end():])
+
+
+def _detect_current(text: str, only: set[str]) -> tuple[str, str]:
+    """:func:`detect_stage`, skipping what a back-reference clause says about an earlier filing."""
+    for stage, rx in _STAGE_RULES:
+        if stage not in only:
+            continue
+        for m in rx.finditer(text or ""):
+            if not in_back_reference(text, m.start()):
+                return stage, m.group(0)
+    return "UNKNOWN", ""
+
+
 def detect_stage_scoped(*, meta: str, focus: str = "", body: str = "", exclude: frozenset[str] = frozenset()
                         ) -> tuple[str, str]:
     """Stage from the parts of a filing that describe *this* order.
@@ -68,15 +111,26 @@ def detect_stage_scoped(*, meta: str, focus: str = "", body: str = "", exclude: 
     Special stages (amendment, L1, empanelment, order-book update …) count only when they appear
     in the subject/headline (``meta``) or in ``focus`` (the sentence announcing the order and the
     annexure's nature/terms cells) — letters routinely say "Regulations, 2015, as amended" or
-    mention the order book in passing.  The base stage (LoA, LoI, work order, PO, contract) comes
-    from the first scope that names one.
+    mention the order book in passing — and not in a clause that refers back to an earlier filing.
+    A rate contract or framework agreement mentioned next to firm orders with a value is not their
+    stage.  The base stage (LoA, LoI, work order, PO, contract) comes from the first scope that names one.
     """
+    special = SPECIAL_STAGES - exclude
+    firm = bool(_FIRM_ORDERS_RE.search(meta or "") or _FIRM_ORDERS_RE.search(focus or ""))
     for scope in (meta, focus):
-        st, txt = detect_stage(scope, only=SPECIAL_STAGES - exclude)
+        st, txt = _detect_current(scope, special)
+        if st == "RATE_CONTRACT" and firm and re.search(r"framework", txt, re.I):
+            # a framework agreement signed next to firm orders: the orders' stage ("on an ARC basis" stays a rate
+            # contract: it says what the order itself is)
+            st, txt = _detect_current(scope, special - {"RATE_CONTRACT"})
         if st != "UNKNOWN":
             return st, txt
     base = set(STAGES) - SPECIAL_STAGES - {"UNKNOWN"}
-    for scope in (meta, focus, body):
+    for scope in (meta, focus):
+        st, txt = _detect_current(scope, base - {"CONTRACT"})
+        if st != "UNKNOWN":
+            return st, txt
+    for scope in (body,):
         st, txt = detect_stage(scope, only=base - {"CONTRACT"})
         if st != "UNKNOWN":
             return st, txt

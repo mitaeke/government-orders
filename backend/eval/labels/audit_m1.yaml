@@ -1040,10 +1040,11 @@ items:
     decision: order
     stage: LOA
     counts_as_inflow: true
-    awarder: {name: "AndhraPradeshTechnologyServices"}
+    awarder: {name: "Andhra Pradesh Technology Services"}
     class: {domicile: DOMESTIC, ownership: GOVERNMENT, subclass: spse}
     value: {basis: approx, currency: INR, amount: "270256350", inr_min: 270256350, inr_max: 270256350}
     verdict: confirmed
+    note: "name repaired Dec 2026: the filing ran the words together (AndhraPradeshTechnologyServices)"
   - exchange: BSE
     exch_id: "c3dbda7d-adae-4993-9c76-bc7e43b12ae1"
     item: 0
@@ -3356,10 +3357,11 @@ items:
     stage: CONTRACT
     counts_as_inflow: true
     awarder: {name: "Elbit Systems Electro Optics"}
-    class: {domicile: INTERNATIONAL, ownership: UNKNOWN, subclass: unknown}
+    class: {domicile: INTERNATIONAL, ownership: PRIVATE, subclass: foreign_private}
     value: {basis: exact, currency: INR, amount: "226003017", inr_min: 226003017, inr_max: 226003017}
     verdict: confirmed
-    note: "XBRL copy of the 'International Customer' order"
+    note: "XBRL copy of the 'International Customer' order. Class refined Dec 2026: Elbit Systems Electro-Optics is a
+      subsidiary of Elbit Systems Ltd (Israel, listed, privately held); the registry did not know Elbit when labelled."
   - exchange: NSE
     exch_id: "REG30_PARA_B_22447_WebXMLFile_20261211_132141154.xml"
     item: 0

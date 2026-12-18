@@ -124,13 +124,32 @@ _STATE_PSU = _rx(r"\b(?:state\s+(?:\w+\s+){0,4}(?:corporation|company|board|agen
                  r"(?:industrial|infrastructure|road|housing|tourism|mineral|agro|forest|police\s+housing|medical\s+services|"
                  r"irrigation|water\s+resources|urban\s+infrastructure|skill)\s+(?:\w+\s+){0,2}development\s+corporation|"
                  r"medical\s+services\s+corporation|vikas\s+nigam|rajya|energy\s+development\s+agency)\b")
-_COOP = _rx(r"\b(?:co[\s-]?operative|cooperative|sahakari|federation\s+of\s+co)\w*\b")
+# "... Warana SSK Ltd": a Sahakari Sakhar Karkhana (co-operative sugar factory); initials alone ("SSK Infra") are not
+_COOP = _rx(r"\b(?:co[\s-]?operative|cooperative|sahakari|federation\s+of\s+co|sakhar\s+karkhana)\w*\b|"
+            r"\bs\.?\s?s\.?\s?k\.?\s+(?:ltd|limited)\b")
 _GRAMIN = _rx(r"\b(?:gramin\s+bank|grameen\s+bank|gramya\s+bank|regional\s+rural\s+bank)\b")
 _BANK = _rx(r"\bbank\b")
 _FOREIGN_SUFFIX = _rx(
     r"(?:\b(?:l\.?l\.?c|w\.?l\.?l|p\.?j\.?s\.?c|q\.?p\.?s\.?c|q\.?s\.?c|s\.?a\.?o\.?g|s\.?a\.?o\.?c|gmbh|g\.?m\.?b\.?h|"
     r"s\.?p\.?a|s\.?r\.?l|s\.?a\.?s|b\.?v|n\.?v|a\.?/?s|a\.?b|o\.?y\.?j|pte\.?\s*ltd|pte|sdn\.?\s*bhd|bhd|pty\.?\s*ltd|pty|"
-    r"k\.?k|co\.,?\s*ltd|inc|corp|fze|fzco|fz[\s-]?llc|fzc|dmcc|e\.?s\.?t|s\.?a\.?r\.?l|kft|s\.?a)\b\.?)\s*$")
+    r"k\.?k|co\.,?\s*ltd|inc|corp|fze|fzco|fz[\s-]?llc|fzc|dmcc|e\.?s\.?t|s\.?a\.?r\.?l|kft|s\.?a)\b\.?|\(pty\)\s*ltd\b\.?)\s*$")
+# a short parenthesis closing a name: its acronym or brand ("Visa Worldwide Pte. Ltd (Visa)", "... Limited (VPPL)")
+_TRAILING_PAREN = re.compile(r"\s*\((?:[^()]{1,24})\)\s*$")
+# "Govt contractor" is a private business that works for the government, not the government
+_GOVT_TRADE = _rx(r"\b(?:govt\.?|government)\s+(?:approved\s+|registered\s+|class[\s-]?[a-z0-9]{1,3}\s+)?"
+                  r"(?:contractors?|cont\b\.?|suppliers?|vendors?|licensee)")
+# a state named by its short form at the start of a name: "U.P. Power Transmission Corporation", "MP Jal Nigam"
+# ("UK" is left out: it is the United Kingdom more often than Uttarakhand)
+_STATE_ABBREV = {"up": "Uttar Pradesh", "mp": "Madhya Pradesh", "ap": "Andhra Pradesh", "hp": "Himachal Pradesh",
+                 "tn": "Tamil Nadu", "wb": "West Bengal", "jk": "Jammu and Kashmir"}
+_STATE_ABBREV_RE = _rx(r"^(?:the\s+)?(?P<ab>u\.?\s?p|m\.?\s?p|a\.?\s?p|h\.?\s?p|t\.?\s?n|w\.?\s?b|j\s?&\s?k)\.?\s+(?=\w)")
+# what a state's own companies are called: "Rajasthan Water Grid Corporation Limited", "Gujarat Urban Development
+# Company Limited", "Maha Mumbai Metro Operation Corporation Limited" — a private company rarely is
+_GOVT_LIKE_BODY = _rx(r"\b(?:corporation|nigam|vikas|udyog|mandal|metro|smart\s+city|port\s+project|water\s+grid|"
+                      r"(?:urban|industrial|infrastructure|rail\s+infrastructure|tourism|mineral|housing|area|electronics\s+"
+                      r"industry|agro\w*|forest|fisheries|handlooms?|handicrafts?|warehousing|seeds?)\s+development|"
+                      r"(?:power|energy)\s+(?:transmission|distribution|generation|development)|technology\s+services|"
+                      r"civil\s+supplies|transport\s+(?:corporation|services))\b")
 _INDIAN_SUFFIX = _rx(r"\b(?:limited|ltd|private\s+limited|pvt\.?\s*ltd|pvt|llp)\b\.?\s*$")
 # a legal form anywhere in the name; "Corporation" alone is not one (statutory corporations, municipal corporations)
 _ANY_COMPANY = _rx(r"\b(?:limited|ltd|pvt|private\s+limited|llp|llc|inc|plc|gmbh|company|co\.)(?:\b|$)")
@@ -151,7 +170,16 @@ def classify_name(text: str, *, gaz: Gazetteer | None = None) -> RuleClass | Non
     if not t or _UNIT_ONLY.match(t):
         return None
     gaz = gaz or gazetteer()
+    if _GOVT_TRADE.search(t):  # "M/s Munish Sharma Govt Cont[ractor]": a contractor to the government
+        return RuleClass("DOMESTIC", "PRIVATE", "private_company", "rule:govt_contractor", "medium",
+                         reasons=["class:inferred_private"])
     states = gaz.states_in(t)
+    ab = _STATE_ABBREV_RE.match(t)
+    if not states and ab is not None and not gaz.countries_in(t):
+        rest = t[ab.end():]
+        named = gaz.state(_STATE_ABBREV.get(re.sub(r"[^a-z]", "", ab.group("ab").lower())))
+        if named is not None and any(p.search(rest) for p in (_STATE_PSU, _GOVT_LIKE_BODY, _GOVT_BODY, _LOCAL, _STATUTORY)):
+            states = [named]  # "UP Power Transmission Corporation": the state's own body
     state = states[0].name if len(states) == 1 else None
     countries = gaz.countries_in(t)
     country = countries[0].name if len(countries) == 1 else None
@@ -214,13 +242,16 @@ def classify_name(text: str, *, gaz: Gazetteer | None = None) -> RuleClass | Non
         return RuleClass("DOMESTIC", "PRIVATE", "private_company", "rule:bank", "low", state=state,
                          reasons=["class:inferred_private"])
     # 10. company suffixes
-    if _FOREIGN_SUFFIX.search(t) and not states:
+    core = _TRAILING_PAREN.sub("", t) or t  # "Visa Worldwide Pte. Ltd (Visa)": the suffix before the brand
+    if (_FOREIGN_SUFFIX.search(t) or _FOREIGN_SUFFIX.search(core)) and not states:
         return RuleClass("INTERNATIONAL", "PRIVATE", "foreign_private", "rule:foreign_suffix", "medium", country=country,
                          reasons=["class:inferred_private"])
     if countries and not states and company:
         return RuleClass("INTERNATIONAL", "PRIVATE", "foreign_private", "rule:foreign_country", "low", country=country,
                          reasons=["class:inferred_private"])
-    if _GOVT_LIKE_COMPANY.search(t):
+    if _GOVT_LIKE_COMPANY.search(t) or (states and _GOVT_LIKE_BODY.search(t)):
+        # "Corporation of India Limited", or a state's name on a development / utility / metro corporation: the
+        # registry knows the state companies it has; any other such name is not called private on its suffix
         return RuleClass("DOMESTIC", "UNKNOWN", "unknown", "rule:govt_like_company", "low", state=state,
                          reasons=["class:govt_like_name"])
     if _INDIAN_SUFFIX.search(t) or re.search(r"\b(?:limited|ltd\.?|pvt\.?|llp)\b", t, re.I):
@@ -264,12 +295,16 @@ _D_PRIVATE_WEAK = _rx(
     r"telecom\w*\s+(?:services\s+)?(?:provider|operator)|logistics\s+company|tyre|furniture|automobile|automotive|"
     r"pharma\w*|steel\s+(?:company|major|manufacturer|producer)|cement\s+(?:company|major|manufacturer)|"
     r"data\s+cent(?:re|er)|hospital\s+chain|retail\w*|foundation\s+model|software\s+company)\b")
+# government words that also name a sector: a customer described by them may be a maker or contractor in it
+_SECTOR_GOVT_TERMS = {"railway", "railways"}
+_D_MAKER = _rx(r"\b(?:manufactur\w*|makers?|producers?|industry|industries|oems?|suppliers?|vendors?|contractors?|"
+               r"builders?|fabricators?)\b")
 _D_INTL = _rx(r"\b(?:overseas|foreign|international|abroad|offshore|middle[\s-]east(?:ern)?|gcc|gulf|asean|"
               r"latin\s+america(?:n)?|north\s+america(?:n)?|south[\s-]east\s+asia(?:n)?|europe(?:an)?|africa(?:n)?)\b")
 _D_GLOBAL = _rx(r"\bglobal\b")
 _D_DOMESTIC = _rx(r"\b(?:indian|india[\s-]based|domestic|india)\b")
-_D_INDIAN_ARM = _rx(r"\b(?:indian\s+(?:arm|subsidiary|unit|affiliate)|india\s+(?:arm|subsidiary|unit)|"
-                    r"subsidiary\s+in\s+india)\b")
+_D_INDIAN_ARM = _rx(r"\b(?:indian\s+(?:arm|subsidiary|unit|affiliate|counterpart|entity|partner)|"
+                    r"india\s+(?:arm|subsidiary|unit|counterpart|entity)|subsidiary\s+in\s+india)\b")
 _D_MIXED = _rx(r"\b(?:domestic|indian)\s+(?:and|&|as\s+well\s+as)\s+(?:international|overseas|foreign|export)|"
                r"(?:international|overseas)\s+(?:and|&)\s+domestic|multiple\s+(?:clients|customers)|various\s+(?:clients|customers)")
 
@@ -303,9 +338,14 @@ def classify_descriptor(text: str, *, gaz: Gazetteer | None = None) -> RuleClass
     countries = gaz.countries_in(scope, demonyms=True)
     region = gaz.foreign_region_in(scope)
     boiler = bool(_BOILERPLATE_RE.search(head))
-    govt = bool(_D_GOVT.search(scope))
+    govt_terms = {re.sub(r"\s+", " ", m.group(0).lower()) for m in _D_GOVT.finditer(scope)}
+    govt = bool(govt_terms)
+    if govt and govt_terms <= _SECTOR_GOVT_TERMS and _D_MAKER.search(head):
+        govt = False  # "Railway wagons manufacturing Industry": makers for the railways, not the railways
     private = bool(_D_PRIVATE.search(head))
     weak_private = bool(_D_PRIVATE_WEAK.search(head))
+    if govt and private and govt_terms <= _SECTOR_GOVT_TERMS:
+        govt = False  # "a private railway contractor": the sector word does not make the customer government
     if govt and private:
         return RuleClass("UNKNOWN", "UNKNOWN", "unknown", "descriptor:conflict", "low", reasons=["class:descriptor_conflict"])
     based_india = (bool(re.search(r"\b[\w.]+[\s-]based\b", head, re.I)) and bool(states)) or bool(re.search(

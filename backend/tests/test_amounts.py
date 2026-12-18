@@ -171,3 +171,12 @@ def test_rounded_conversion_in_brackets_keeps_the_stated_figure_exact(text):
 def test_periodic_values(text, periodic):
     ams = find_amounts(text)
     assert ams and ams[-1].periodic == periodic
+
+
+def test_a_count_in_lakhs_is_not_rupees():
+    # EMROCK: "462 lakh units generation @2.76 per unit" was read as Rs 4.62 crore
+    found = [(a.text, a.value) for a in find_amounts("approximate minimum 462 lakh units generation @2.76 per unit "
+                                                     "will generate approx. Rs. 1275.12 lakh per annum")]
+    assert found[-1][1] == Decimal("127512000.00") and all(v != Decimal("46200000") for _, v in found)
+    assert not find_amounts("supply of 15 lakh smart meters") and not find_amounts("2 crore households")
+    assert find_amounts("order value 45 crore")[0].value == Decimal("450000000")

@@ -39,10 +39,11 @@ class Report:
     missing: list[str] = field(default_factory=list)
     corrections: int = 0
     regressions: list[tuple[str, str]] = field(default_factory=list)
+    absent: bool = False  # none of the file's filings is in this database (another corpus): nothing was checked
 
     @property
     def ok(self) -> bool:
-        return not self.silent_errors and not self.regressions
+        return self.absent or (not self.silent_errors and not self.regressions)
 
     def silent_rate(self) -> tuple[float, float, float, int]:
         """Silent errors among the labelled orders the pipeline published: rate and 95% Wilson interval."""
@@ -124,6 +125,11 @@ def evaluate(session: Session, labels_path: str | Path) -> Report:
     data = yaml.safe_load(Path(labels_path).read_text(encoding="utf-8"))
     rep = Report()
     ann_ids = {(a.exchange, a.exch_id): a for a in session.scalars(select(Announcement))}
+    listed = [*(data.get("items") or []), *(data.get("corrections") or [])]
+    wanted = [(x["exchange"], str(x["exch_id"])) for x in listed]
+    if wanted and not any(w in ann_ids for w in wanted):
+        rep.labels, rep.absent = len(data.get("items") or []), True  # labels of a corpus this database does not hold
+        return rep
     items: dict[int, dict[int, OrderItem]] = {}
     for it in session.scalars(select(OrderItem)):
         items.setdefault(it.announcement_id, {})[it.item_index] = it

@@ -265,3 +265,92 @@ def test_an_acronym_with_a_legal_suffix_is_the_registered_entity():
         hit = M.match(name)
         assert hit is not None and hit.key == key, name
     assert M.match("ABC Ltd") is None
+
+
+# -- the history audit (Dec 2026): what the filing says, and names that only look private -----------------
+def _res(name, **kw):
+    return R.resolve(name=name, on=D, **kw)
+
+
+def test_the_filing_s_own_ownership_statement_decides_an_awarder_the_registry_does_not_know():
+    """"Acme Widgets Limited, a Government of Tripura undertaking": the statement right after the name decides; the
+    same words after another body's name ("for NHAI, a Government of India undertaking") say nothing of the awarder."""
+    r = _res("Acme Widgets Limited", texts=["order from acme widgets limited awl a government of tripura undertaking"])
+    assert (r.ownership, r.subclass, r.state, r.source) == ("GOVERNMENT", "spse", "Tripura", "filing:stated")
+    r = _res("Acme Widgets Limited", texts=["order from acme widgets limited for nhai a government of india undertaking"])
+    assert (r.ownership, r.source) == ("PRIVATE", "rule:company_suffix")
+    r = _res("Acme Widgets Limited", texts=["acme widgets limited a non government organisation"])
+    assert r.ownership == "PRIVATE"
+    assert _res("Acme Widgets Ltd", texts=["acme widgets ltd a navratna cpse"]).subclass == "cpse"
+    assert _res("Acme Widgets Ltd", texts=["acme widgets ltd a state public sector undertaking"]).subclass == "spse"
+    # texts may be a function, called only when the registry has not decided
+    called = []
+    r = _res("NTPC Limited", texts=lambda: called.append(1) or [])
+    assert r.key == "ntpc" and not called
+
+
+def test_a_unit_or_laboratory_of_a_registry_body_takes_its_class():
+    r = _res("Foo Labs", texts=["received from foo labs a laboratory of the defence research and development "
+                                "organisation drdo for the design"])
+    assert (r.ownership, r.subclass, r.source) == ("GOVERNMENT", "central_govt", "filing:stated")
+    assert "class:part_of:drdo" in r.reasons
+    # a wholly owned subsidiary of a government-linked company is government-linked too, not a CPSE
+    r = _res("Foo Exploration Services Pvt Ltd", raw="Foo Exploration Services Pvt Ltd, a wholly owned subsidiary of "
+                                                     "Hindustan Zinc Ltd")
+    assert r.ownership == reg_class("hzl").ownership and r.subclass != "cpse"
+
+
+def reg_class(k):
+    return entity_class(REG, k, D)
+
+
+def test_a_disclosure_table_s_own_tag_decides():
+    r = _res("M/s. Gawar Construction Limited", raw="M/s. Gawar Construction Limited (Domestic-Private)")
+    assert (r.ownership, r.domicile) == ("PRIVATE", "DOMESTIC")
+    r = R.resolve(name=None, raw="Major Power Producer (PSU)", undisclosed=True, descriptor="Major Power Producer (PSU)",
+                  on=D)
+    assert r.ownership == "GOVERNMENT"
+    r = _res("HQ 50 BRTF", raw="HQ 50 BRTF (Domestic-Government)")
+    assert r.ownership == "GOVERNMENT"
+
+
+def test_names_that_only_look_government_or_private():
+    # a contractor to the government is a private business
+    rc = classify_name("M /s. Munish Sharma Govt Cont")
+    assert (rc.ownership, rc.rule) == ("PRIVATE", "rule:govt_contractor")
+    assert classify_name("Stanzin Tsultim Govt. Contractor").ownership == "PRIVATE"
+    # a state's name on a development / water / metro corporation is not called private on its suffix
+    rc = classify_name("Rajasthan Widget Grid Corporation Limited")
+    assert (rc.ownership, rc.rule) == ("UNKNOWN", "rule:govt_like_company")
+    assert classify_name("Maharashtra Seamless Limited").ownership == "PRIVATE"
+    # a state's short form at the start of a state body's name
+    rc = classify_name("UP Widget Transmission Corporation Limited")
+    assert (rc.ownership, rc.subclass, rc.state) == ("GOVERNMENT", "spse", "Uttar Pradesh")
+    rc = classify_name("UK Public Service Department")  # the United Kingdom, not Uttarakhand
+    assert (rc.domicile, rc.ownership) == ("INTERNATIONAL", "GOVERNMENT")
+    # a co-operative sugar factory (Sahakari Sakhar Karkhana), not initials of a private firm
+    assert classify_name("Shree Tatyasaheb Kore Warana SSK Ltd").subclass == "cooperative"
+    assert classify_name("SSK Constructions Private Limited").ownership == "PRIVATE"
+    # a foreign legal form before a brand in brackets, and South Africa's "(Pty) Ltd"
+    assert classify_name("Visa Worldwide Pte. Ltd (Visa)").domicile == "INTERNATIONAL"
+    assert classify_name("Tsiko Africa Logistics (Pty) Ltd").domicile == "INTERNATIONAL"
+
+
+def test_registry_units_named_with_a_place_and_foreign_subsidiaries():
+    assert key("BSF Jammu") == "bsf" and key("BHEL JHANSI") == "bhel"
+    assert key("Vikram Sarabhai Space Centre (VSSC)") == "isro-vssc"
+    assert key("Armament Research & Development Establishment (ARDE)") == "drdo-arde"
+    assert key("Webel Technology Limited") == "wb-webeltech" and key("Pawan Hans Ltd") == "pawanhans"
+    assert reg_class("pawanhans").ownership == "GOVERNMENT"
+    assert reg_class("elta").domicile == "INTERNATIONAL" and reg_class("elta").ownership == "GOVERNMENT"
+    # "Tata Consultancy Services N.V, Belgium" with the filing's "International": TCS's Belgian subsidiary
+    r = R.resolve(name="Tata Consultancy Services N.V", unit="Belgium", stated_domicile="INTERNATIONAL",
+                  stated_country="Belgium", on=D)
+    assert (r.domicile, r.ownership, r.subclass, r.country, r.key) == (
+        "INTERNATIONAL", "PRIVATE", "foreign_private", "Belgium", None)
+
+
+def test_makers_for_the_railways_are_not_the_railways():
+    assert classify_descriptor("Railway wagons manufacturing Industry") is None
+    assert classify_descriptor("Indian Railways").ownership == "GOVERNMENT"
+    assert classify_descriptor("a zonal railway").ownership == "GOVERNMENT"

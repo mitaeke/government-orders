@@ -15,7 +15,10 @@ country) > CIN > rules > description.  A disagreement adds ``class:domicile_conf
 from __future__ import annotations
 
 import logging
+import re
 import time
+from collections import OrderedDict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -27,11 +30,15 @@ from govorders.pipeline.resolve.matcher import Match, Matcher
 from govorders.pipeline.resolve.ownership import DEFAULT_THRESHOLD, entity_class
 from govorders.pipeline.resolve.registry import Registry, default_registry, sync_registry
 from govorders.pipeline.resolve.rules import RuleClass, classify_cin, classify_descriptor, classify_name
+from govorders.pipeline.resolve.stated import Statement, cell_tag, find_statement, gov_level
 
 log = logging.getLogger(__name__)
 
 GOVT_OWNERSHIPS = ("GOVERNMENT", "GOVT_LINKED")
 _HIGH_METHODS = {"exact", "compact", "acronym", "segment", "segment_acronym"}
+# classes the filing's own statement does not override: a curated registry entry, the registrar's CIN, a reviewer
+_DECIDED_SOURCES = ("registry", "review", "cin:")
+_CENTRAL_PSU_WORDS = re.compile(r"\b(?:central|union|defence|defense|cpse|navratna|navaratna|maharatna|miniratna|mini ratna)\b")
 
 
 @dataclass
@@ -217,10 +224,83 @@ class Resolver:
         r.match = {"key": None, "method": "xbrl_group", "group": group, "relation": facts.get("group_relation")}
         return r
 
+    # -- the filing's own statement ---------------------------------------------------------------------
+    def from_statement(self, st: Statement, on: date) -> Resolution | None:
+        """The class a statement gives ("a Government of Kerala undertaking", "a laboratory of the DRDO",
+        "(Domestic-Private)"), or None when it names nothing the registry or gazetteer knows."""
+        reasons = [f"class:filing_states:{st.phrase[:80]}"]
+        if st.kind == "private":
+            return Resolution(domicile=st.domicile or "UNKNOWN", ownership="PRIVATE",
+                              subclass="foreign_private" if st.domicile == "INTERNATIONAL" else "private_company",
+                              source="filing:stated", confidence="high", reasons=reasons)
+        if st.kind in ("part_of", "ministry"):
+            words = (st.parent or "").split()
+            for n in range(len(words), 0, -1):  # the longest run of words that names a registry body
+                m = self.matcher.match(" ".join(words[:n]))
+                if m is not None and m.key:
+                    p = self._from_entry(m.key, on, m)
+                    if p.ownership == "UNKNOWN":
+                        return None
+                    sub = p.subclass
+                    if p.ownership == "GOVERNMENT" and st.kind == "part_of" and st.company and sub in (
+                            "central_govt", "state_govt", "government", "statutory_body", "local_body"):
+                        sub = "spse" if p.state else "cpse"  # a company of a government body is a government company
+                    rel = " ".join(words[:n])
+                    return Resolution(domicile=p.domicile, ownership=p.ownership, subclass=sub, govt_pct=p.govt_pct,
+                                      govt_pct_fi=p.govt_pct_fi, source="filing:stated", confidence="high",
+                                      state=p.state, country=p.country, path=[m.key, *p.path],
+                                      reasons=[f"class:filing_states:{st.phrase.split(' of ')[0][:40]} of {rel}",
+                                               f"class:part_of:{m.key}"])
+            return None
+        if st.kind == "psu":
+            text = st.psu or st.phrase
+            sub = "cpse" if _CENTRAL_PSU_WORDS.search(text) else ("spse" if "state" in text else "government")
+            return Resolution(domicile="DOMESTIC", ownership="GOVERNMENT", subclass=sub, source="filing:stated",
+                              confidence="high", reasons=reasons)
+        level = gov_level(st.gov) if st.gov else None
+        if level is None:
+            sub, state = ("government", None)
+        elif level[0] == "central":
+            sub, state = ("cpse" if st.company else "central_govt"), None
+        else:
+            sub, state = ("spse" if st.company else "state_govt"), level[1]
+        return Resolution(domicile=st.domicile or "DOMESTIC", ownership="GOVERNMENT", subclass=sub,
+                          source="filing:stated", confidence="high", state=state, reasons=reasons)
+
+    def _with_statement(self, r: Resolution | None, name: str | None, raw: str | None,
+                        texts: list[str | None] | Callable[[], list[str | None]] | None, on: date) -> Resolution | None:
+        """Apply what the filing says about the awarder where neither the registry, a CIN nor a reviewer decided."""
+        if r is not None and r.ownership != "UNKNOWN" and (r.source or "").startswith(_DECIDED_SOURCES):
+            return r
+        st = cell_tag(raw)
+        if st is None and name:
+            more = texts() if callable(texts) else (texts or [])
+            st = find_statement(name, [raw, *more])
+        s = self.from_statement(st, on) if st is not None else None
+        if s is None:
+            return r
+        if r is not None and r.ownership == s.ownership:  # they agree: keep the rule's detail, note the statement
+            r.reasons += s.reasons
+            r.confidence = "high"
+            if r.subclass in ("government", "unknown") and s.subclass not in ("government", "unknown"):
+                r.subclass, r.state = s.subclass, r.state or s.state
+            return r
+        if r is not None and r.ownership != "UNKNOWN":
+            s.reasons.append(f"class:stated_overrides:{r.source}")
+        s.match = (r.match if r is not None else None) or {"key": None, "method": "stated"}
+        if r is not None and s.domicile == "UNKNOWN":
+            s.domicile, s.country = r.domicile, r.country
+        if r is not None and not s.state and r.state and s.domicile == "DOMESTIC":
+            s.state = r.state
+        return s
+
     def resolve(self, *, name: str | None, unit: str | None = None, undisclosed: bool = False,
                 descriptor: str | None = None, raw: str | None = None, cin: str | None = None,
                 stated_domicile: str | None = None, stated_country: str | None = None,
-                hints: dict | None = None, on: date | None = None) -> Resolution:
+                hints: dict | None = None, on: date | None = None,
+                texts: list[str | None] | Callable[[], list[str | None]] | None = None) -> Resolution:
+        """``texts``: the filing's subject, headline and letter text (or a function giving them, called only when
+        the registry has not decided), searched for what the filing says about the awarder's owner."""
         on = on or date.today()
         facts = (hints or {}).get("counterparty") if hints else None
         r: Resolution | None = None
@@ -244,6 +324,8 @@ class Resolver:
             if rc is not None:
                 r = _from_rule(rc, source=rc.rule)
                 r.match = {"key": None, "method": "descriptor"}
+        if name or raw:
+            r = self._with_statement(r, name, raw, texts, on)
         if r is None:
             r = Resolution(source=None, confidence=None, match={"key": None, "method": "none"})
             if name:
@@ -261,6 +343,15 @@ class Resolver:
         if said is None and (c is not None or india):
             said = "INTERNATIONAL" if c is not None else "DOMESTIC"
         if said is None:
+            return
+        if (r.source == "registry" and said == "INTERNATIONAL" and r.domicile == "DOMESTIC" and r.ownership == "PRIVATE"
+                and (r.match or {}).get("method") == "contained"):
+            # "Tata Consultancy Services N.V, Belgium" with the filing's "International": a foreign subsidiary of
+            # the Indian company whose name it contains, not that company
+            r.reasons.append(f"class:foreign_subsidiary_of:{r.key}")
+            r.key, r.source, r.confidence = None, "registry:foreign_subsidiary", "medium"
+            r.domicile, r.subclass, r.state = "INTERNATIONAL", "foreign_private", None
+            r.country = c.name if c is not None else None
             return
         if r.source in ("registry", "registry:umbrella", "registry:basket"):
             if r.domicile not in ("UNKNOWN", said):
@@ -338,6 +429,22 @@ class ResolveStage:
         from govorders.db.models import Awarder
 
         self.ids = dict(session.execute(select(Awarder.key, Awarder.id)).all())
+        self._bodies: OrderedDict[int, str] = OrderedDict()  # letter texts read recently (twins share one)
+
+    def _body(self, doc_id: int | None) -> str:
+        """The stored text of a filing's document (lower-case words), read when a statement is looked for."""
+        from govorders.db.models import Document
+
+        if doc_id is None:
+            return ""
+        if doc_id in self._bodies:
+            self._bodies.move_to_end(doc_id)
+            return self._bodies[doc_id]
+        body = self.session.scalar(select(Document.body_text).where(Document.id == doc_id)) or ""
+        self._bodies[doc_id] = body
+        while len(self._bodies) > 64:
+            self._bodies.popitem(last=False)
+        return body
 
     def _ensure_registry(self) -> None:
         from govorders.db.models import IngestState
@@ -356,14 +463,15 @@ class ResolveStage:
         self.session.execute(update(OrderItem).where(OrderItem.stated_country.is_(None), OrderItem.awarder_match.is_(None),
                                                      OrderItem.country.is_not(None))
                              .values(stated_country=OrderItem.country))
-        q = select(OrderItem, Announcement.ist_date).join(Announcement, OrderItem.announcement_id == Announcement.id)
+        q = (select(OrderItem, Announcement.ist_date, Announcement.subject, Announcement.headline,
+                    Announcement.document_id).join(Announcement, OrderItem.announcement_id == Announcement.id))
         if ids:
             q = q.where(OrderItem.announcement_id.in_(ids))
         sections: dict[str, int] = {}
         from govorders.review.overrides import awarder_overrides
 
         reviewed = awarder_overrides(self.session, ids)
-        for it, ist_date in self.session.execute(q):
+        for it, ist_date, subject, headline, doc_id in self.session.execute(q).all():
             on = it.order_date or ist_date
             r = None
             ov = reviewed.get((it.announcement_id, it.item_index))
@@ -374,7 +482,8 @@ class ResolveStage:
                                           undisclosed=it.awarder_undisclosed, descriptor=it.awarder_descriptor,
                                           raw=it.awarder_raw, cin=it.counterparty_cin,
                                           stated_domicile=it.domestic_intl, stated_country=it.stated_country,
-                                          hints=it.awarder_hints, on=on)
+                                          hints=it.awarder_hints, on=on,
+                                          texts=lambda s=subject, h=headline, d=doc_id: [s, h, self._body(d)])
             self.apply(it, r, on)
             st.items += 1
             if r.source and r.source.startswith("registry"):

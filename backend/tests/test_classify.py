@@ -321,3 +321,44 @@ def test_dates_never_take_the_day_from_today():
     assert parse_date("15/03/2027") == date(2027, 3, 15) and parse_date("15/03/2027", end=True) == date(2027, 3, 15)
     p = parse_period("To be completed by September, 2027", date(2026, 11, 16))
     assert p.end_date == date(2027, 9, 30) and p.months == round((date(2027, 9, 30) - date(2026, 11, 16)).days / 30.44, 2)
+
+
+def test_a_clause_that_refers_back_to_an_earlier_filing_does_not_give_the_stage():
+    # EMS: "In continuation to our Intimation dated August 17th, 2026, regarding … Lowest bidder (L-1) Status …":
+    # this filing is the Letter of Award
+    st, _ = detect_stage_scoped(
+        meta="In continuation to our intimation dated August 17th, 2026, we are pleased to inform about receipt of "
+             "Letter of Award from Municipal Corporation Jodhpur for Sewerage Work",
+        focus="In continuation to our Intimation dated August 17 th , 2026, regarding intimation of receipt of Lowest "
+              "bidder (L-1) Status for the tender awarded by Municipal Corporation Jodhpur and Pursuant to Regulation 30")
+    assert st == "LOA"
+    st, _ = detect_stage_scoped(meta="Further to our intimation dated 2 Sep regarding receipt of LoA, we wish to inform "
+                                     "that the contract has been terminated")
+    assert st == "TERMINATION"
+    # a new L1 filing is still an L1
+    assert detect_stage_scoped(meta="Intimation regarding L-1 status for tender of NHAI")[0] == "L1"
+
+
+def test_highest_bidder_status_is_a_bid_stage_and_h1_alone_is_not():
+    assert detect_stage_scoped(meta="Intimation of Receipt of Highest Bidder (H-1) Status received from National "
+                                    "Highways Authority of India")[0] == "L1"
+    assert detect_stage_scoped(meta="H1 FY26 results", focus="received a work order")[0] == "WORK_ORDER"
+
+
+def test_firm_orders_next_to_a_framework_agreement_are_orders():
+    # Sterling and Wilson: "marquee orders worth ~INR 1,381 cr from Adani Green Energy; Signs a 5-year Strategic
+    # Partnership Framework Agreement"
+    st, _ = detect_stage_scoped(meta="Press Release", focus="SWREL announces marquee orders worth ~INR 1,381 cr from "
+                                                            "Adani Green Energy Signs a 5-year Strategic Partnership "
+                                                            "Framework Agreement")
+    assert st != "RATE_CONTRACT"
+    assert detect_stage_scoped(meta="Received a rate contract worth Rs 50 crore from IOCL")[0] == "RATE_CONTRACT"
+
+
+def test_an_order_on_a_rate_contract_basis_stays_a_rate_contract():
+    # Vectras: "secured a contract order amounting to approximately ₹13.93 crores" whose terms say "on an ARC basis":
+    # the order itself is a rate contract (only a framework agreement signed beside firm orders is set aside)
+    st, _ = detect_stage_scoped(meta="Intimation for receipt of Order", focus="the company has secured a contract order "
+                                "amounting to approximately ₹13.93 crores. Construction of steel pipelines in CGD "
+                                "projects in the western region on an ARC basis")
+    assert st == "RATE_CONTRACT"

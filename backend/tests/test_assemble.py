@@ -277,3 +277,61 @@ def test_amount_errors_found_in_the_history_walk_of_october_2026():
                             "proposed procurement of ten (10) linear accelerator systems")[0] == "outbound"
     assert detect_direction("The Company has received Letter of Intent from Vidarbha Irrigation Development "
                             "Corporation")[0] == "inbound"
+
+
+# -- the history audit (Dec 2026) ---------------------------------------------------------------------------
+def test_a_loan_agreement_row_is_not_the_order_value():
+    """Seamec printed SEBI's annexure for agreements next to the order table: the row "In case of loan agreements,
+    … total amount of loan …: NA" made the order look undisclosed though its consideration cell gives the value."""
+    rows = [kv(AWARDER, "M/s. G R Infraprojects Limited"), kv(DOMESTIC, "Domestic"),
+            kv("In case of loan agreements, details of lender/ borrower, nature of the loan, total amount of loan "
+               "granted/taken, total amount outstanding", "NA"),
+            kv(VALUE, "The total value of the subcontract is approximately USD 16.72 million exclusive of GST.")]
+    it = assemble_items(rows, "", ctx(), stage="CONTRACT", direction="inbound")[0]
+    assert (it.value.basis, it.value.currency, it.value.amount) == ("approx", "USD", "16720000.00")
+
+
+def test_a_filing_with_an_order_placed_and_an_order_received_keeps_each_direction():
+    """EMROCK: a procurement order it placed with a supplier, then the PPA it received from UGVCL, whose value cell
+    counts electricity units ("462 lakh units") next to a yearly revenue: the supplier's table is outbound, and the
+    PPA is held (a rate per year, not a contract value), never "Rs 4.62 Cr"."""
+    rows = [kv("Name of the entity with whom order/contract is placed", "Greenpill Renewable Energy Limited"),
+            kv(NATURE, "Procurement Order"), kv(VALUE, "Approx. Rs. 104.52Crores"),
+            kv(AWARDER, "UTTAR GUJARAT VIJ COMPANY LIMITED (UGVCL)"), kv(NATURE, "Power Purchase Agreement"),
+            kv(VALUE, "Approx minimum 77 lakhs unit generation @ Rs. 2.76 per unit will generate approx. Rs. 212.52 lakhs "
+                      "Revenue per annum at each of six location aggregating Approximate minimum 462 lakh units "
+                      "generation @2.76 per unit will generate approx. Rs. 1275.12 lakh per annum.")]
+    placed, ppa = assemble_items(rows, "", ctx(), stage="CONTRACT", direction="outbound")
+    assert placed.direction == "outbound" and "direction:outbound" in placed.review_reasons
+    assert ppa.awarder_name.startswith("UTTAR GUJARAT") and ppa.direction == "inbound"
+    assert ppa.needs_review and ppa.value.amount != "46200000"
+
+
+def test_the_awarder_named_with_the_order_s_value_beats_a_headline_naming_another():
+    """Desco: "New Orders totaling Rs. 2.84 Cr and LOI Received from Adani Total Gas" — the letter: "received new
+    orders from Gail Gas Limited of Rs. 2,83,88,143.03"; the LOI is Adani's, the orders Gail Gas's."""
+    text = ("we are pleased to inform you that the Company has received new orders from Gail Gas Limited of "
+            "Rs. 2,83,88,143.03/- (Two Crore Eighty-Three Lakh Eighty-Eight Thousand One Hundred Forty-Three Rupees). "
+            "Additionally, the company has also received Letter of Intent (LOI) from Adani Total Gas Limited for new "
+            "orders, with a basic order value capped at Rs. 1.20 Crores.")
+    it = assemble_items([], text, ctx("Intimation to BSE for New Orders totaling Rs. 2.84 Cr and LOI Received from "
+                                      "Adani Total Gas Limited"), stage="CONTRACT", direction="inbound")[0]
+    assert it.awarder_name == "Gail Gas Limited"
+
+
+def test_one_total_for_orders_from_two_awarders_is_a_basket():
+    """Wabag: "a ZLD DBO Order from GAIL, and O&M order of Industrial TTRO Plant from IOCL, aggregating to INR 360
+    Crores approx." — the total belongs to both, not to GAIL."""
+    head = ("WABAG Secures a Zero Liquid Discharge (ZLD) DBO Order from GAIL, and O&M order of Industrial TTRO Plant "
+            "from IOCL, aggregating to INR 360 Crores approx.")
+    it = assemble_items([], "", ctx(head), stage="CONTRACT", direction="inbound")[0]
+    assert it.awarder_name == "GAIL, IOCL" and it.value.amount == "3600000000"
+
+
+def test_a_name_and_its_acronym_are_one_awarder_not_two():
+    # Capacite: the annexure's full name and the letter's "CIDCO" are one awarder; the full name stays
+    rows = [kv(AWARDER, "City And Industrial Development Corporation Of Maharashtra Limited (CIDCO)"),
+            kv(VALUE, "Rs. 100 Crores")]
+    text = "The Company has received a Letter of Award from CIDCO of Rs. 100 Crores for the construction of housing."
+    it = assemble_items(rows, text, ctx("Receipt of LoA from CIDCO"), stage="LOA", direction="inbound")[0]
+    assert it.awarder_name.startswith("City And Industrial Development Corporation")

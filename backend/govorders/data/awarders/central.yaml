@@ -59,6 +59,21 @@ entries:
   - {key: dst, name: Department of Science and Technology, kind: department, verified: true, aliases: [DST]}
   - {key: dos, name: Department of Space, kind: department, sector: Space, verified: true}
   - {key: isro, name: Indian Space Research Organisation, kind: department, parent: dos, sector: Space, verified: true, aliases: [ISRO, Indian Space Research Organization]}
+  # ISRO's centres (filings name the centre: "Vikram Sarabhai Space Centre (VSSC), a key centre of ISRO")
+  - {key: isro-vssc, name: Vikram Sarabhai Space Centre, kind: department, parent: isro, state: Kerala, sector: Space, verified: true, aliases: [VSSC]}
+  - {key: isro-ursc, name: U R Rao Satellite Centre, kind: department, parent: isro, state: Karnataka, sector: Space, verified: true,
+     aliases: [URSC, U. R. Rao Satellite Centre, UR Rao Satellite Centre, ISRO Satellite Centre, ISAC]}
+  - {key: isro-sdsc, name: Satish Dhawan Space Centre, kind: department, parent: isro, state: Andhra Pradesh, sector: Space, verified: true,
+     aliases: [SDSC, SDSC SHAR, SDSC-SHAR, "Satish Dhawan Space Centre SHAR", Sriharikota Range]}
+  - {key: isro-lpsc, name: Liquid Propulsion Systems Centre, kind: department, parent: isro, sector: Space, verified: true, aliases: [LPSC]}
+  - {key: isro-iprc, name: ISRO Propulsion Complex, kind: department, parent: isro, state: Tamil Nadu, sector: Space, verified: true, aliases: [IPRC]}
+  - {key: isro-sac, name: Space Applications Centre, kind: department, parent: isro, state: Gujarat, sector: Space, verified: true}
+  - {key: isro-nrsc, name: National Remote Sensing Centre, kind: department, parent: isro, state: Telangana, sector: Space, verified: true, aliases: [NRSC]}
+  - {key: isro-hsfc, name: Human Space Flight Centre, kind: department, parent: isro, state: Karnataka, sector: Space, verified: true, aliases: [HSFC]}
+  - {key: isro-iisu, name: ISRO Inertial Systems Unit, kind: department, parent: isro, state: Kerala, sector: Space, verified: true, aliases: [IISU]}
+  - {key: isro-istrac, name: "ISRO Telemetry, Tracking and Command Network", kind: department, parent: isro, state: Karnataka, sector: Space, verified: true,
+     aliases: [ISTRAC, ISRO Telemetry Tracking and Command Network]}
+  - {key: isro-leos, name: Laboratory for Electro-Optics Systems, kind: department, parent: isro, state: Karnataka, sector: Space, verified: true, aliases: [LEOS]}
   - {key: dae, name: Department of Atomic Energy, kind: department, verified: true, aliases: [DAE]}
   - {key: barc, name: Bhabha Atomic Research Centre, kind: department, parent: dae, verified: true, aliases: [BARC]}
   - {key: dpsdae, name: "Directorate of Purchase and Stores, Department of Atomic Energy", kind: department, parent: dae, verified: true, aliases: [Directorate of Purchase and Stores, Directorate of Purchase & Stores]}
@@ -68,6 +83,39 @@ entries:
      notes: "Grant-in-aid institution of the Department of Atomic Energy despite the name.",
      aliases: [Tata Memorial Hospital, ACTREC, "Advanced Centre for Treatment, Research and Education in Cancer", "Advanced Centre for Treatment, Research & Education in Cancer"]}
   - {key: drdo, name: Defence Research and Development Organisation, kind: department, parent: mod, sector: Defence, verified: true, aliases: [DRDO, Defence Research & Development Organisation]}
+  # DRDO's laboratories and establishments (filings name the laboratory: "ARDE, a laboratory of the DRDO")
+  - {key: drdo-arde, name: Armament Research and Development Establishment, kind: department, parent: drdo, sector: Defence, verified: true, aliases: [ARDE, Armament Research & Development Establishment]}
+  - {key: drdo-drdl, name: Defence Research and Development Laboratory, kind: department, parent: drdo, state: Telangana, sector: Defence, verified: true, aliases: [DRDL, Defence Research & Development Laboratory]}
+  - {key: drdo-rci, name: Research Centre Imarat, kind: department, parent: drdo, state: Telangana, sector: Defence, verified: true}
+  - {key: drdo-asl, name: Advanced Systems Laboratory, kind: department, parent: drdo, state: Telangana, sector: Defence, verified: true}
+  - {key: drdo-dlrl, name: Defence Electronics Research Laboratory, kind: department, parent: drdo, state: Telangana, sector: Defence, verified: true, aliases: [DLRL]}
+  - {key: drdo-dmrl, name: Defence Metallurgical Research Laboratory, kind: department, parent: drdo, state: Telangana, sector: Defence, verified: true, aliases: [DMRL]}
+  - {key: drdo-lrde, name: Electronics and Radar Development Establishment, kind: department, parent: drdo, state: Karnataka, sector: Defence, verified: true, aliases: [LRDE, Electronics & Radar Development Establishment]}
+  - {key: drdo-cair, name: Centre for Artificial Intelligence and Robotics, kind: department, parent: drdo, state: Karnataka, sector: Defence, verified: true, aliases: [CAIR]}
+  - {key: drdo-cabs, name: Centre for Airborne Systems, kind: department, parent: drdo, state: Karnataka, sector: Defence, verified: true}
+  - {key: drdo-gtre, name: Gas Turbine Research Establishment, kind: department, parent: drdo, state: Karnataka, sector: Defence, verified: true, aliases: [GTRE]}
+  - {key: drdo-ade, name: Aeronautical Development Establishment, kind: department, parent: drdo, state: Karnataka, sector: Defence, verified: true}
+  - {key: drdo-dare, name: Defence Avionics Research Establishment, kind: department, parent: drdo, state: Karnataka, sector: Defence, verified: true}
+  - {key: drdo-cvrde, name: Combat Vehicles Research and Development Establishment, kind: department, parent: drdo, state: Tamil Nadu, sector: Defence, verified: true, aliases: [CVRDE, Combat Vehicles Research & Development Establishment]}
+  - {key: drdo-vrde, name: Vehicles Research and Development Establishment, kind: department, parent: drdo, state: Maharashtra, sector: Defence, verified: true, aliases: [VRDE, Vehicles Research & Development Establishment]}
+  - {key: drdo-rdee, name: Research and Development Establishment (Engineers), kind: department, parent: drdo, state: Maharashtra, sector: Defence, verified: true, aliases: ["R&DE(E)", "R&DE (Engineers)", "Research & Development Establishment (Engineers)"]}
+  - {key: drdo-hemrl, name: High Energy Materials Research Laboratory, kind: department, parent: drdo, state: Maharashtra, sector: Defence, verified: true, aliases: [HEMRL]}
+  - {key: drdo-tbrl, name: Terminal Ballistics Research Laboratory, kind: department, parent: drdo, sector: Defence, verified: true, aliases: [TBRL]}
+  - {key: drdo-pxe, name: Proof and Experimental Establishment, kind: department, parent: drdo, state: Odisha, sector: Defence, verified: true, aliases: [PXE]}
+  - {key: drdo-itr, name: Integrated Test Range, kind: department, parent: drdo, state: Odisha, sector: Defence, verified: true}
+  - {key: drdo-irde, name: Instruments Research and Development Establishment, kind: department, parent: drdo, state: Uttarakhand, sector: Defence, verified: true, aliases: [IRDE, Instruments Research & Development Establishment]}
+  - {key: drdo-nstl, name: Naval Science and Technological Laboratory, kind: department, parent: drdo, state: Andhra Pradesh, sector: Defence, verified: true, aliases: [NSTL]}
+  - {key: drdo-npol, name: Naval Physical and Oceanographic Laboratory, kind: department, parent: drdo, state: Kerala, sector: Defence, verified: true, aliases: [NPOL]}
+  - {key: drdo-nmrl, name: Naval Materials Research Laboratory, kind: department, parent: drdo, state: Maharashtra, sector: Defence, verified: true, aliases: [NMRL]}
+  - {key: drdo-sspl, name: Solid State Physics Laboratory, kind: department, parent: drdo, state: Delhi, sector: Defence, verified: true}
+  - {key: drdo-adrde, name: Aerial Delivery Research and Development Establishment, kind: department, parent: drdo, state: Uttar Pradesh, sector: Defence, verified: true, aliases: [ADRDE]}
+  - {key: drdo-debel, name: Defence Bioengineering and Electromedical Laboratory, kind: department, parent: drdo, state: Karnataka, sector: Defence, verified: true, aliases: [DEBEL]}
+  - {key: drdo-deal, name: Defence Electronics Applications Laboratory, kind: department, parent: drdo, state: Uttarakhand, sector: Defence, verified: true}
+  - {key: drdo-drde, name: Defence Research and Development Establishment, kind: department, parent: drdo, state: Madhya Pradesh, sector: Defence, verified: true, aliases: [DRDE]}
+  - {key: drdo-cfees, name: "Centre for Fire, Explosive and Environment Safety", kind: department, parent: drdo, state: Delhi, sector: Defence, verified: true, aliases: [CFEES]}
+  - {key: drdo-cemilac, name: Centre for Military Airworthiness and Certification, kind: department, parent: drdo, state: Karnataka, sector: Defence, verified: true, aliases: [CEMILAC]}
+  - {key: ada, name: Aeronautical Development Agency, kind: autonomous, parent: mod, state: Karnataka, sector: Defence, verified: true,
+     notes: "A society of the Ministry of Defence (the Tejas programme), funded through DRDO."}
   - {key: army, name: Indian Army, kind: armed_force, parent: mod, sector: Defence, verified: true}
   - {key: navy, name: Indian Navy, kind: armed_force, parent: mod, sector: Defence, verified: true}
   - {key: iaf, name: Indian Air Force, kind: armed_force, parent: mod, sector: Defence, verified: true, aliases: [IAF]}
@@ -105,6 +153,8 @@ entries:
   - {key: iit, name: Indian Institute of Technology, kind: autonomous, parent: moe, verified: true,
      aliases: [IIT Bombay, IIT Delhi, IIT Madras, IIT Kanpur, IIT Kharagpur, IIT Roorkee, IIT Guwahati, IIT Hyderabad, IIT Indore, IIT Jodhpur, IIT Patna, IIT Bhubaneswar, IIT Gandhinagar, IIT Ropar, IIT Mandi, IIT Tirupati, IIT Palakkad, IIT Dharwad, IIT Bhilai, IIT Goa, IIT Jammu, "IIT (ISM) Dhanbad"]}
   - {key: csir, name: Council of Scientific and Industrial Research, kind: autonomous, verified: true, aliases: [CSIR, Council of Scientific & Industrial Research]}
+  - {key: iicc, name: India International Convention and Exhibition Centre Limited, kind: cpse, parent: mocai, state: Delhi, verified: true,
+     aliases: [IICC], notes: "Yashobhoomi, Dwarka: a company wholly owned by the Government of India."}
   - {key: prasarbharati, name: Prasar Bharati, kind: statutory, parent: mib, verified: true, aliases: [Doordarshan, All India Radio]}
 
   # statutory bodies, regulators and development finance institutions
@@ -145,5 +195,7 @@ entries:
   - {key: vocport, name: V.O. Chidambaranar Port Authority, kind: statutory, parent: mopsw, state: Tamil Nadu, sector: Ports & Shipping, verified: true, aliases: [VO Chidambaranar Port Authority, V.O.Chidambaranar Port Authority, Tuticorin Port Trust, V.O. Chidambaranar Port Trust]}
   - {key: cochinport, name: Cochin Port Authority, kind: statutory, parent: mopsw, state: Kerala, sector: Ports & Shipping, verified: true, aliases: [Cochin Port Trust]}
   - {key: nmpa, name: New Mangalore Port Authority, kind: statutory, parent: mopsw, state: Karnataka, sector: Ports & Shipping, verified: true, aliases: [New Mangalore Port Trust, NMPA, NMPT]}
+  - {key: vppl, name: Vadhvan Port Project Limited, kind: govt_jv, parent: jnpa, state: Maharashtra, sector: Ports & Shipping, verified: true,
+     aliases: [VPPL, Vadhavan Port Project Limited], holdings: [{holder: jnpa, pct: 74}, {holder: mh-mmb, pct: 26}]}
   - {key: mormugaoport, name: Mormugao Port Authority, kind: statutory, parent: mopsw, state: Goa, sector: Ports & Shipping, verified: true, aliases: [Mormugao Port Trust]}
   - {key: deendayalport, name: Deendayal Port Authority, kind: statutory, parent: mopsw, state: Gujarat, sector: Ports & Shipping, verified: true, aliases: [Deendayal Port Trust, Kandla Port Trust, Kandla Port]}

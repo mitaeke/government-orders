@@ -69,6 +69,11 @@ orders** tab, newest days first, from the day before the first published day (7 
   market cap. BSE's files cover companies listed only on BSE;
 - when the market data it keeps changes, a run first re-reads the market files of the days already walked,
   newest first, with at most 40% of its time. The run's summary says how far it got;
+- when the rules that read filings change (a new pipeline version), a run then downloads and reads again the
+  filings of the days already done, newest first from the latest published day, until 60% of its time is
+  spent (counted from its start), so a fix reaches the whole history and the published weeks too: the state
+  keeps documents for only two days, and a filing whose document is gone otherwise keeps its earlier reading.
+  The run's summary says how many filings it read again and whether more are left ("… (more next run)");
 - when the walk reaches 2015 it says so in `dashboard/data/status.json` (`"history": {"complete": true}`) and
   the daily schedule does nothing from then on (a run that finds nothing to do stops in seconds);
 - it never runs at the weekly update's time, and the two never run together (one waits for the other). The
@@ -219,7 +224,7 @@ The rules a run follows:
   days, XBRL copies within a week) find the order instead of becoming new ones.
 - Orders before that day stay as published.
 - The state keeps the database and the documents of the last 48 hours. A filing whose document was
-  dropped keeps what it was read as and is not read again.
+  dropped keeps what it was read as until the history job reads it again with new rules (above).
 - A poll reaches each exchange on its own: one exchange failing does not stop the other.
 - The app's store keeps every order event as a full record, with the same rule: events before
   `live_from` from the previous store, later ones from this database, and published orders this

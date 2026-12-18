@@ -21,6 +21,13 @@ fields:
       - '\b(industry|turnover|net ?worth) of\b'
       - '\bwhether (the )?counter ?party\b'
       - '\b(ordinary|normal) course of business\b'
+      # rows of SEBI's annexure for *agreements* (Para B 5) that a filing may print next to the order table: the
+      # loan row's "total amount of loan" is not the order's value (Seamec: "... nature of the loan, total ...: NA")
+      - '^in case of (loan|issuance|termination|amendment)\b'
+      - '\b(details of lender|lender s? borrower|nature of the loan|amount of loan)\b'
+      - '\bany other disclosures related to such agreements\b'
+      - '\bspecial rights like right to appoint\b'
+      - '\bshareholding if any in the entity\b'
     variants: []
 
   outbound_party:
@@ -28,6 +35,8 @@ fields:
     rules:
       - '\bname\b.*\b(to whom|awarded to|vendor|supplier|contractor|sub contractor|service provider)\b'
       - '\b(order|contract)s?\b.*\b(placed|given|issued) (on|to)\b'
+      # "Name of the entity with whom order/contract is placed" (EMROCK's procurement order); "by whom" is the awarder
+      - '\b(with|to|on) whom\b.*\b(placed|given|issued|awarded)\b'
     variants:
       - Name of the entity to whom the order is awarded
       - Name of the vendor / contractor

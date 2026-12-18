@@ -127,12 +127,43 @@ class AwarderHints:
     reasons: list[str] = field(default_factory=list)
 
 
+# Words that table cells break in two when a name wraps ("Governme nt of Andhra Pradesh", "Corporatio n"): rejoined.
+_SPLIT_WORDS = (
+    "government", "corporation", "limited", "private", "development", "department", "authority", "infrastructure",
+    "municipal", "international", "engineering", "construction", "electricity", "distribution", "transmission",
+    "organisation", "organization", "administration", "directorate", "commissioner", "maharashtra", "telangana",
+    "karnataka", "rajasthan", "gujarat", "uttarakhand", "chhattisgarh", "jharkhand", "pradesh",
+    "railway", "railways", "industries", "industrial", "projects", "technologies", "technology", "solutions",
+    "services", "systems", "energy", "renewable", "highways", "national", "kalyan", "nigam", "vidyut", "company",
+)
+_SPLIT_WORD_RE = re.compile(
+    r"\b(?:" + "|".join(re.escape(w[:i]) + " " + re.escape(w[i:]) for w in _SPLIT_WORDS
+                        for i in range(1, len(w)) if min(i, len(w) - i) >= 1 and not (i == 1 and w[1:] in _SPLIT_WORDS))
+    + r")\b", re.I)
+# words run together without spaces ("MinistryOfExternalAffairs")
+_GLUED_RE = re.compile(r"\b(?:[A-Z][a-z]+){3,}\b")
+_SMALL_WORDS = {"Of": "of", "And": "and", "The": "the", "For": "for", "In": "in", "On": "on", "To": "to", "At": "at"}
+
+
+def repair_name(name: str) -> str:
+    """Undo layout damage in a name: a word broken across a cell line ("Governme nt", "K ALYAN"), or words run
+    together ("MinistryOfExternalAffairs")."""
+    t = _SPLIT_WORD_RE.sub(lambda m: m.group(0).replace(" ", ""), name or "")
+
+    def unglue(m: re.Match) -> str:
+        parts = re.findall(r"[A-Z][a-z]+", m.group(0))
+        if len(parts) < 4 and not any(p in _SMALL_WORDS for p in parts[1:]):
+            return m.group(0)  # a brand ("MakeMyTrip"), not words run together
+        return " ".join([parts[0], *(_SMALL_WORDS.get(p, p) for p in parts[1:])])
+    return _GLUED_RE.sub(unglue, t)
+
+
 def clean_entity(text: str) -> str:
     t = re.sub(r"\s+", " ", text or "").strip(" .,:;-–\"'")
     t = re.sub(r"^(?:m/s\.?|messrs\.?|m/s)\s*", "", t, flags=re.I)
     t = re.sub(r"^(?:the\s+)(?=[A-Z])", "", t)
     t = re.sub(r"\s*\(\s*(?:the\s+)?[\"']?(?:client|customer|employer|purchaser|buyer|owner|authority)[\"']?\s*\)\s*$", "", t, flags=re.I)
-    return t.strip(" .,:;-–\"'")
+    return repair_name(t.strip(" .,:;-–\"'"))
 
 
 ACRONYM_PAREN_RE = re.compile(r"^\s*\(\s*([A-Z][A-Za-z0-9&.\-]{1,14})\s*\)")
@@ -342,6 +373,9 @@ _DESCRIPTOR_RULES = (
     re.compile(r"^(?:public[\s-]+sector|state[\s-]+owned|government[\s-]+owned|govt\.?[\s-]+owned|central[\s-]+psu|psu|"
                r"cpse)\s+(?:[A-Za-z&]+[\s-]+){0,3}(?:company|companies|undertaking|enterprise|entity|utility|"
                r"utilities|corporation|bank|refiner(?:y|ies)|omc)s?$", re.I),
+    # "Canadian Company's Indian counterpart", "a European OEM's Indian subsidiary": a relation, not a name
+    re.compile(r"\b(?:company|companies|client|customer|oem|group|firm|player)['’]s?\s+(?:[\w-]+\s+){0,2}"
+               r"(?:counterpart|subsidiary|arm|affiliate|unit|entity|partner)\b", re.I),
 )
 _LEGAL_ONLY_RE = re.compile(r"^(?:(?:private|public|pvt\.?|limited|ltd\.?|company|co\.?|llp|corporation|corp\.?|"
                             r"incorporated|inc\.?)\s*)+$", re.I)
@@ -511,6 +545,18 @@ _UNIT_HEAD_RE = re.compile(
     r"^(?:[\w&.\-]+\s+){0,4}(?:division|sub[\s-]?division|office|depot|circle|workshop|shop|section|branch|cell|wing|"
     r"plant|works|unit)$", re.I)
 _OFFICE_OF_RE = re.compile(r"^office\s+of\s+(?:the\s+)?\S", re.I)  # "Office of the PCMM", "Office of the Chief Engineer"
+# an officer's designation alone ("The Superintending Engineer", "Executive Engineer"): the office follows it
+_OFFICER_HEAD_RE = re.compile(
+    r"^(?:the\s+)?(?:(?:executive|superintending|chief|assistant|asst\.?|deputy|dy\.?|additional|addl\.?|junior|senior|"
+    r"divisional|general|principal|district|project)\s+)*(?:engineer(?:[\s-]in[\s-]chief)?|manager|officer|director|"
+    r"commissioner|secretary|collector|controller)$", re.I)
+# a place, then the kind of body it names: "Navi Mumbai, Municipal Corporation, C.B.D. Belapur"
+_BODY_OF_PLACE_RE = re.compile(
+    r"^(?:municipal\s+(?:corporation|council|committee)|nagar\s+(?:nigam|palika|panchayat|parishad)|"
+    r"(?:metropolitan\s+(?:region\s+)?)?development\s+authority|zil?la\s+(?:parishad|panchayat)|cantonment\s+board|"
+    r"smart\s+city(?:\s+limited)?|port\s+(?:trust|authority))$", re.I)
+# a cell that describes the customers instead of naming one ("In the state of Telangana household")
+_DESCRIBES_RE = re.compile(r"^(?:in|at|across|within|throughout)\s+(?:the\s+|various\s+|several\s+|multiple\s+)?\w", re.I)
 # a tail after a complete name that is itself a business name, not an office or address of the first
 _ORG_TAIL_RE = re.compile(
     r"\b(?:international|industries|enterprises?|exports?|imports?|traders?|trading|overseas|foods?|agro|pharma\w*|"
@@ -625,6 +671,12 @@ def entity_list(text: str | None) -> list[str] | None:
 _MASK_RE = re.compile(r"^[\s*#xX•.\-]*[*#xX•]{2,}[\s*#xX•.\-]*$")
 
 
+def _is_place(text: str) -> bool:
+    from govorders.pipeline.resolve.geo import gazetteer
+
+    return gazetteer().is_place(text)
+
+
 def parse_awarder_cell(cell: str) -> AwarderCell:
     out = AwarderCell(raw=cell or "")
     t = re.sub(r"\s+", " ", cell or "").strip()
@@ -642,6 +694,10 @@ def parse_awarder_cell(cell: str) -> AwarderCell:
                r"(?:order|contract|loa|loi|work\s+order|purchase\s+order)s?\s+from|(?:order|contract)s?\s+received\s+from|from)\s+",
                "", t, flags=re.I)
     if not t:
+        return out
+    if _DESCRIBES_RE.match(t):
+        out.undisclosed = True  # "In the state of Telangana household": who the customers are, not a name
+        out.descriptor = t[:200]
         return out
     if EXPLICIT_UNDISCLOSED_RE.search(t):
         out.undisclosed = True
@@ -692,6 +748,9 @@ def parse_awarder_cell(cell: str) -> AwarderCell:
             # ", a QAR 42 billion Qatari Public Shareholding Company": an appositive, not part of the name
             out.appositives.append(", ".join(parts[k:]))
             break
+        if k == 1 and _BODY_OF_PLACE_RE.match(ptxt) and _is_place(head):
+            head = head + " " + ptxt  # "Navi Mumbai" + "Municipal Corporation"
+            continue
         if _KEEP_AFTER_COMMA_RE.match(ptxt):
             head = head + ", " + ptxt
             continue
@@ -710,10 +769,14 @@ def parse_awarder_cell(cell: str) -> AwarderCell:
     # organisation is the next part
     # (an organisation, not a town: "Office of the Superintending Engineer Kataka (R&B) Division No.1, Kataka"
     # keeps the office; a single word moves only when it is an acronym such as NHAI)
-    if rest and (_UNIT_HEAD_RE.match(head.strip()) or _OFFICE_OF_RE.match(head.strip())) \
-            and re.search(r"[A-Z][a-z]+|[A-Z]{2,}", rest[0]) and not _UNIT_HEAD_RE.match(rest[0].strip()) \
+    officer = bool(_OFFICER_HEAD_RE.match(head.strip()))
+    if rest and (_UNIT_HEAD_RE.match(head.strip()) or _OFFICE_OF_RE.match(head.strip()) or officer) \
+            and re.search(r"[A-Z][a-z]+|[A-Z]{2,}", rest[0]) \
+            and (officer or not _UNIT_HEAD_RE.match(rest[0].strip())) \
             and not _ADDRESS_TAIL_RE.search(rest[0]) and not re.search(r"\d", rest[0]) \
             and (len(rest[0].split()) >= 2 or re.fullmatch(r"[A-Z][A-Z&.\-]{2,}", rest[0].strip())):
+        # an officer's designation alone names nobody: "Executive Engineer, Public Works Division, Nashik" is that
+        # division's officer, so the division is the name and the designation goes to the unit
         head, rest = rest[0], [head, *rest[1:]]
     head = _QUAL_TAIL_RE.sub("", head).strip()
     head, tail, dropped = _split_legal_tail(head)

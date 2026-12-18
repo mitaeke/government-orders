@@ -16,7 +16,10 @@ Each chunk of days runs the same steps as :mod:`govorders.backfill`, on BSE only
    from 2024), kept only for the companies with orders in the chunk, so years of history stay small.
 
 When the market data a walk keeps changes (``MARKET_VERSION``), each run first re-reads the market files of the
-days already walked, newest first, with at most ``MARKET_SHARE`` of its time (cursor ``history:market``).
+days already walked, newest first, with at most ``MARKET_SHARE`` of its time (cursor ``history:market``).  When the
+rules that read filings change (``PIPELINE_VERSION``), each run then downloads and reads again the filings of the days
+already done, newest first from the live data's last day, until ``REREAD_SHARE`` of its time is spent (cursor
+``history:reread``): the cloud keeps documents for two days, so without this a fix would never reach the past.
 
 NSE's documents of past days cannot be fetched (its archive keeps the text of announcements, not the files),
 so an order filed only on NSE is not in history.  The cursor (``ingest_state`` key ``history:walk``) records
@@ -51,6 +54,9 @@ MARKET_AFTER_DAYS = 12  # T0 to T+5, with holidays
 MARKET_VERSION = 2
 MARKET_BLOCK_DAYS = 28  # days of orders re-read at a time
 MARKET_SHARE = 0.4  # of a run's time budget, at most, for re-reading days walked before
+REREAD_KEY = "history:reread"
+REREAD_BLOCK_DAYS = 7  # days of filings downloaded and read again at a time
+REREAD_SHARE = 0.6  # of a run's time budget (counted from its start, the market re-read included), at most
 
 
 @dataclass
@@ -75,6 +81,9 @@ class HistoryReport:
     oldest: str | None = None  # the oldest day the walk has done, after this run
     market_days: int = 0  # days walked before whose market files were read again
     market_done: bool = True  # every day walked has its market data at MARKET_VERSION
+    reread_days: int = 0  # days whose filings were downloaded and read again with this version's rules
+    reread_filings: int = 0
+    reread_done: bool = True  # every filing of the days walked has been read with this version's rules
     complete: bool = False
     stopped: str | None = None
     finish: dict = field(default_factory=dict)
@@ -87,6 +96,9 @@ class HistoryReport:
         if self.market_days or not self.market_done:
             parts.append(f"market data re-read for {self.market_days} days walked before"
                          + ("" if self.market_done else " (more next run)"))
+        if self.reread_days or not self.reread_done:
+            parts.append(f"{self.reread_filings} filings of {self.reread_days} days read again with the current rules"
+                         + ("" if self.reread_done else " (more next run)"))
         if self.complete:
             parts.append("the walk is complete")
         if self.stopped:
@@ -220,14 +232,69 @@ class HistoryWalk:
             self.progress(f"history: market data re-read back to {st['next']}"
                           + (" (done)" if st.get("done") else ""))
 
-    def _save_market(self, st: dict) -> None:
-        row = self.s.get(IngestState, MARKET_KEY)
+    def _save_market(self, st: dict, key: str = MARKET_KEY) -> None:
+        row = self.s.get(IngestState, key)
         if row is None:
-            row = IngestState(key=MARKET_KEY)
+            row = IngestState(key=key)
             self.s.add(row)
         row.value = dict(st)
         row.updated_at = datetime.now(UTC)
         self.s.commit()
+
+    def stale_filings(self, first: date, last: date, tiers: tuple[str, ...]) -> int:
+        """Filings of these days read by an earlier version of the reading rules (or never read)."""
+        from sqlalchemy import func, or_
+
+        from govorders.pipeline.runner import PIPELINE_VERSION
+
+        return self.s.scalar(select(func.count()).select_from(Announcement).where(
+            Announcement.exchange == "BSE", Announcement.ist_date >= first, Announcement.ist_date <= last,
+            Announcement.tier.in_(tiers), or_(Announcement.pipeline_version.is_(None),
+                                              Announcement.pipeline_version != PIPELINE_VERSION))) or 0
+
+    def reread_backfill(self, opts: HistoryOptions, rep: HistoryReport, t0: float, *, newest: date) -> None:
+        """When the reading rules change (``PIPELINE_VERSION``), download and read again the filings of the days
+        already done, newest first from ``newest`` (the live data's last day), until REREAD_SHARE of the run's
+        budget is spent (cursor ``history:reread``).  A machine that keeps documents for two days could otherwise
+        never apply a fix to the past: a filing whose file is gone keeps its earlier reading."""
+        from govorders.backfill import BackfillOptions, BackfillReport, BackfillStop
+        from govorders.pipeline.runner import PIPELINE_VERSION
+
+        walk = self.state()
+        if not walk or not walk.get("from"):
+            return
+        row = self.s.get(IngestState, REREAD_KEY)
+        st = dict(row.value) if row is not None and row.value else {}
+        if st.get("version") != PIPELINE_VERSION:
+            st = {"version": PIPELINE_VERSION, "next": newest.isoformat(), "until": walk["from"], "done": False}
+            self._save_market(st, REREAD_KEY)
+        nxt, until = date.fromisoformat(st["next"]), date.fromisoformat(st["until"])
+        tiers = tuple(opts.tiers)
+        while not st.get("done") and nxt >= until:
+            if self.clock() - t0 > opts.budget_s * REREAD_SHARE:
+                break
+            first = max(until, nxt - timedelta(days=REREAD_BLOCK_DAYS - 1))
+            if self.stale_filings(first, nxt, tiers):
+                bopts = BackfillOptions(start=first, end=nxt, chunk_days=REREAD_BLOCK_DAYS, tiers=tiers, bse=True,
+                                        nse=False, market=False, extract=True, finish=False, store_tiers=tiers)
+                brep = BackfillReport()
+                try:
+                    self.bf.check_disk(bopts)
+                    self.bf.capture(first, nxt, bopts, brep)
+                except BackfillStop as exc:
+                    self.progress(f"history: reading {first}..{nxt} again stopped: {exc}")
+                    break
+                self.bf.ingest(first, nxt, bopts, brep)
+                self.bf.extract(first, nxt, bopts, brep)
+                rep.reread_filings += brep.extracted
+                rep.reread_days += (nxt - first).days + 1
+            nxt = first - timedelta(days=1)
+            st["next"] = nxt.isoformat()
+            st["done"] = nxt < until
+            self._save_market(st, REREAD_KEY)
+        rep.reread_done = bool(st.get("done"))
+        if rep.reread_days:
+            self.progress(f"history: filings read again back to {st['next']}" + (" (done)" if st.get("done") else ""))
 
     # -- the run --------------------------------------------------------------------------------------------
     def run(self, opts: HistoryOptions, *, newest: date | None = None) -> HistoryReport:
@@ -241,6 +308,7 @@ class HistoryWalk:
         if state is None:
             self.progress(f"history: a new walk back from {opts.to} to {opts.floor}")
         self.market_backfill(opts, rep, t0, newest=newest or opts.to)
+        self.reread_backfill(opts, rep, t0, newest=newest or opts.to)
         longest = 0.0
         while True:
             nxt = next_chunk(state, opts)
@@ -269,7 +337,7 @@ class HistoryWalk:
             else state
         rep.oldest = state.get("from") if state else None
         rep.complete = bool(state and state.get("complete"))
-        if opts.finish and (rep.chunks or rep.market_days):
+        if opts.finish and (rep.chunks or rep.market_days or rep.reread_days):
             from govorders.backfill import BackfillOptions, BackfillReport
 
             brep = BackfillReport()
@@ -279,5 +347,5 @@ class HistoryWalk:
         return rep
 
 
-__all__ = ["FLOOR", "HISTORY_KEY", "MARKET_KEY", "MARKET_VERSION", "HistoryOptions", "HistoryReport", "HistoryWalk",
-           "next_chunk", "walk_state"]
+__all__ = ["FLOOR", "HISTORY_KEY", "MARKET_KEY", "MARKET_VERSION", "REREAD_KEY", "HistoryOptions", "HistoryReport",
+           "HistoryWalk", "next_chunk", "walk_state"]

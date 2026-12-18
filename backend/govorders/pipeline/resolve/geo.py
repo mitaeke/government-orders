@@ -84,6 +84,11 @@ class Gazetteer:
             return None
         return self._state_names.get(name.strip().lower()) or self.by_name.get(name.strip())
 
+    def is_place(self, text: str | None) -> bool:
+        """``text`` is nothing but the name of an Indian state or city ("Jammu", "Navi Mumbai")."""
+        t = " ".join((text or "").lower().replace(",", " ").split())
+        return bool(t) and (t in self._state_names or t in self._city_names)
+
     # -- other countries -------------------------------------------------------------------------
     def countries_in(self, text: str, *, demonyms: bool = False) -> list[Country]:
         """Foreign countries named in ``text``; demonyms ("Danish") only on request."""

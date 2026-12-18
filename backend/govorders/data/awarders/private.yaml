@@ -42,6 +42,8 @@ entries:
   - {key: industowers, name: Indus Towers Limited, sector: Telecom, aliases: [Indus Towers]}
   - {key: infosys, name: Infosys Limited, sector: IT, aliases: [Infosys]}
   - {key: wipro, name: Wipro Limited, sector: IT, aliases: [Wipro]}
+  - {key: bec, name: Bhilai Engineering Corporation Limited, sector: Capital Goods, aliases: [Bhilai Engineering Corporation Ltd, BEC],
+     notes: "A private engineering company despite the city-and-corporation name."}
   - {key: siemensindia, name: Siemens Limited, sector: Capital Goods, notes: "Indian listed subsidiary; Siemens AG is a separate, foreign entry.", aliases: [Siemens Ltd]}
   - {key: creditaccess, name: CreditAccess Grameen Limited, sector: Finance, aliases: [CreditAccess Grameen]}
   - {key: saraswatbank, name: Saraswat Co-operative Bank Limited, kind: cooperative, ownership: PRIVATE, sector: Banking, aliases: [Saraswat Bank, Saraswat Cooperative Bank Limited]}

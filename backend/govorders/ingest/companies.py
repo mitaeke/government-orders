@@ -35,6 +35,7 @@ class MasterRow:
     bse_group: str | None = None
     mcap_cr: float | None = None
     industry: str | None = None
+    status: str | None = None  # active | suspended | delisted
 
 
 def parse_bse_scrips(rows: list[dict]) -> list[MasterRow]:
@@ -48,6 +49,8 @@ def parse_bse_scrips(rows: list[dict]) -> list[MasterRow]:
             mcap = float(str(r.get("Mktcap") or "").replace(",", "")) if r.get("Mktcap") else None
         except ValueError:
             mcap = None
+        if mcap is not None and mcap <= 0:
+            mcap = None  # a delisted scrip's "0.00" is no market cap
         group = (r.get("GROUP") or "").strip() or None
         isin = (r.get("ISIN_NUMBER") or "").strip()
         # rights entitlements (group R, ISIN INE…2…) and partly paid shares (IN9…) are not companies
@@ -59,6 +62,7 @@ def parse_bse_scrips(rows: list[dict]) -> list[MasterRow]:
             bse_symbol=(r.get("scrip_id") or "").strip() or None, bse_group=group,
             is_sme=bool(group and group.upper().startswith("M")), mcap_cr=mcap,
             industry=(r.get("INDUSTRY") or "").strip() or None,
+            status=(str(r.get("Status") or "").strip().lower() or None),
         ))
     return out
 
@@ -72,7 +76,7 @@ def parse_nse_equity_csv(raw: bytes, *, sme: bool = False) -> list[MasterRow]:
         if not sym:
             continue
         out.append(MasterRow(name=rec.get("NAME OF COMPANY", ""), isin=rec.get("ISIN NUMBER") or None,
-                             nse_symbol=sym, is_sme=sme))
+                             nse_symbol=sym, is_sme=sme, status="active"))
     return out
 
 
@@ -133,6 +137,8 @@ def upsert_companies(
             c.mcap_cr, c.mcap_as_of = row.mcap_cr, as_of
         if row.industry:
             c.industry = row.industry
+        if row.status:  # NSE's rows come after BSE's: a company listed on NSE ends up active, whatever BSE says
+            c.listing_status = row.status
     session.flush()
     return stats
 
@@ -157,11 +163,15 @@ class CompanyResolver:
 
     def _unique_name(self, name: str, prefer: str | None = None) -> Company | None:
         """The company with this normalised name, if there is exactly one plausible candidate."""
-        hits = self.by_name.get(norm_name(name, drop_legal=True), [])
+        key = norm_name(name, drop_legal=True)
+        if not key:  # a blank name names no company
+            return None
+        hits = self.by_name.get(key, [])
         if len(hits) <= 1:
             return hits[0] if hits else None
         for pick in (
             (lambda c: bool(c.nse_symbol)) if prefer == "nse" else (lambda c: bool(c.bse_scrip)),
+            lambda c: c.listing_status != "delisted",  # a name a delisted company shared: the one still listed
             lambda c: c.isin is not None and c.isin.startswith("INE"),  # equity ISIN over funds/debt
             lambda c: c.source == "master",
         ):
@@ -246,7 +256,7 @@ def fetch_masters(corpus, bse_source=None, nse_source=None) -> dict[str, int | s
         try:
             bse_source.warm_up()
             rows: list[dict] = []
-            for status in ("Active", "Suspended"):
+            for status in ("Active", "Suspended", "Delisted"):  # delisted: history keeps the companies that left
                 resp = bse_source.client.get(BSE_SCRIPS_URL, headers=API_HEADERS, params={
                     "Group": "", "Scripcode": "", "industry": "", "segment": "Equity", "status": status})
                 data = resp.json()

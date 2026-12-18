@@ -200,6 +200,10 @@ daily run does this until the walk is complete.
 - When the market data a walk keeps changes (`MARKET_VERSION` in `govorders/history.py`), each run first
   re-reads the market files of the days already walked, newest first, with at most 40% of its time. The
   cursor is `history:market`, and the run's summary says how far it got.
+- When the reading rules change (`PIPELINE_VERSION` in `govorders/pipeline/runner.py`), each run then downloads
+  and reads again the filings of the days already done, newest first from the latest published day, until 60%
+  of its time is spent (cursor `history:reread`). The cloud keeps documents for two days, so without this a fix
+  would never reach a filing read before.
 - Time: from about 20 seconds per day of archive (2015–2019, 300–500 filings a day) to about a minute
   (results seasons of 2026, up to 3,000 filings a day); the whole walk back to April 2015 is about 30–40 hours.
 - BSE serves filings before about 2018 from `CorpAttachment/<year>/<month>/`; the capture tries it for them.

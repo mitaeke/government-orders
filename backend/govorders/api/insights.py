@@ -99,7 +99,7 @@ def company_facts(s: Session, c: Company) -> dict:
     mcap = s.execute(select(MarketCap.day, MarketCap.mcap_inr).where(MarketCap.company_id == c.id)
                      .order_by(MarketCap.day.desc()).limit(1)).first()
     return {"id": c.id, "name": c.name, "nse_symbol": c.nse_symbol, "bse_scrip": c.bse_scrip,
-            "isin": c.isin, "is_sme": bool(c.is_sme),
+            "isin": c.isin, "is_sme": bool(c.is_sme), "listing_status": c.listing_status,
             "mcap_cr": _cr(mcap[1]) if mcap else c.mcap_cr,
             "mcap_as_of": mcap[0] if mcap else c.mcap_as_of,
             "mcap_source": "NSE market-cap file" if mcap else "BSE scrip master"}

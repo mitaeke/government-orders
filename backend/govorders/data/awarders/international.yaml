@@ -47,6 +47,14 @@ entries:
   - {key: zesco, name: ZESCO Limited, kind: foreign_soe, country: Zambia, sector: Power, verified: true, aliases: [ZESCO]}
   - {key: ecg, name: Electricity Company of Ghana Limited, kind: foreign_soe, country: Ghana, sector: Power, verified: true, aliases: [Electricity Company of Ghana]}
   - {key: tcn, name: Transmission Company of Nigeria, kind: foreign_soe, country: Nigeria, sector: Transmission, verified: true}
+  # Israel's state-owned defence companies (orders to Indian companies often name them without a country)
+  - {key: rafael, name: Rafael Advanced Defense Systems Ltd., kind: foreign_soe, country: Israel, sector: Defence, verified: true,
+     aliases: [Rafael Advanced Defense Systems Ltd, Rafael Advanced Defence Systems Ltd, Rafael Advanced Defence Systems Limited,
+               Rafael Advanced Defense Systems Limited, Rafael Advanced Defense Systems]}
+  - {key: iai, name: Israel Aerospace Industries Ltd., kind: foreign_soe, country: Israel, sector: Defence, verified: true,
+     aliases: [Israel Aerospace Industries, Israel Aerospace Industries Limited, IAI]}
+  - {key: elta, name: ELTA Systems Ltd., kind: foreign_soe, parent: iai, country: Israel, sector: Defence, verified: true,
+     aliases: [ELTA Systems, ELTA Systems Limited], notes: "A subsidiary of Israel Aerospace Industries."}
   - {key: edm, name: Electricidade de Mocambique, kind: foreign_soe, country: Mozambique, sector: Power, verified: true, aliases: [Electricidade de Moçambique]}
 
   # multilateral institutions
@@ -67,6 +75,12 @@ entries:
   - {key: nisource, name: NiSource Inc., kind: foreign_company, country: United States, sector: Power, aliases: [NiSource, Nisource Generation Company LLC, NiSource Generation Company LLC]}
   - {key: dangote, name: Dangote Petroleum Refinery & Petrochemicals, kind: foreign_company, country: Nigeria, sector: Oil & Gas, aliases: [Dangote Petroleum Refinery, Dangote Group, Dangote Petroleum Refinery and Petrochemicals FZE]}
   - {key: siemensag, name: Siemens AG, kind: foreign_company, country: Germany, sector: Capital Goods}
+  - {key: elbit, name: Elbit Systems Ltd., kind: foreign_company, country: Israel, sector: Defence, verified: true,
+     aliases: [Elbit Systems, Elbit Systems Limited]}
+  - {key: elbit-land, name: Elbit Systems Land Ltd., kind: foreign_company, parent: elbit, country: Israel, sector: Defence, verified: true,
+     aliases: [Elbit Systems Land, Elbit Systems Land Limited]}
+  - {key: elbit-security, name: Elbit Security Systems Ltd., kind: foreign_company, parent: elbit, country: Israel, sector: Defence,
+     aliases: [Elbit Security Systems, Elbit Security Systems Limited]}
   - {key: siemensenergy, name: Siemens Energy AG, kind: foreign_company, country: Germany, sector: Capital Goods, aliases: [Siemens Energy]}
   - {key: gevernova, name: GE Vernova Inc., kind: foreign_company, country: United States, sector: Capital Goods, aliases: [GE Vernova]}
   - {key: hitachienergy, name: Hitachi Energy Ltd, kind: foreign_company, country: Switzerland, sector: Capital Goods, aliases: [Hitachi Energy]}

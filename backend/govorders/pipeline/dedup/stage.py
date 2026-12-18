@@ -36,7 +36,7 @@ from govorders.pipeline.twins import shingles
 
 log = logging.getLogger(__name__)
 
-DEDUP_VERSION = "d1.2"
+DEDUP_VERSION = "d1.3"  # d1.3: BSE ghost copies folded; buyer class rules of the history audit
 CRORE = Decimal(10) ** 7
 _VALUE_COLS = ("value_basis", "currency", "amount", "amount_high", "amount_inr_stated", "gst", "band",
                "undisclosed_reason", "value_inr_min", "value_inr_max", "value_inr_sort", "fx_rate", "value_level",
@@ -74,6 +74,7 @@ class DedupStats:
     refused: int = 0
     redirects: int = 0
     nse_listings: int = 0
+    ghosts: dict | None = None  # BSE ghost-code companies folded into the real company before clustering
     enrich: dict | None = None  # sector/scheme tags, materiality and price reaction (rebuilt with the events)
 
     def as_dict(self) -> dict:
@@ -132,10 +133,15 @@ class DedupStage:
 
     # -- run ----------------------------------------------------------------------------------------
     def run(self, *, enrich: bool = True) -> DedupStats:
+        from govorders.ingest.announcements import repair_bse_ghosts
+
+        # one company, one set of filings: BSE's ghost copies stored before they were recognised are folded in first
+        ghosts = repair_bse_ghosts(self.s)
         views, items, anns = self.load()
         must, cannot = self.constraints(views)
         res = cluster(views, related=self.reg.related, must_link=must, cannot_link=cannot)
         stats = self.write(views, items, anns, res)
+        stats.ghosts = ghosts if ghosts["companies"] else None
         if enrich:  # events were rebuilt: their tags and market context are rebuilt with them
             from govorders.enrich.stage import EnrichStage
 

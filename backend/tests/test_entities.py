@@ -379,3 +379,30 @@ def test_buyer_names_from_the_october_2026_walk():
     assert name_problem("Welspun USA facility during FY29")
     assert name_problem("PGCIL ~Largest-ever single order in India T&D")
     assert name_problem("Bank of Maharashtra") is None and name_problem("Pune Municipal Corporation") is None
+
+
+# -- the history audit (Dec 2026): names damaged by layout, and cells that name no one ------------------------
+def test_names_broken_by_the_layout_are_repaired():
+    from govorders.pipeline.extract.entities import repair_name
+
+    assert repair_name("Governme nt of Andhra Pradesh Samagra Shiksha") == "Government of Andhra Pradesh Samagra Shiksha"
+    assert repair_name("K ALYAN TOLL INFRASTRUCTURE LTD") == "KALYAN TOLL INFRASTRUCTURE LTD"
+    assert repair_name("MinistryOfExternalAffairs") == "Ministry of External Affairs"
+    # what is not damaged stays as it is
+    for ok in ("MakeMyTrip India Pvt Ltd", "Tamil Nadu Generation and Distribution Corporation", "Rail Vikas Nigam Limited"):
+        assert repair_name(ok) == ok
+
+
+def test_awarder_cells_with_an_officer_a_place_or_a_description():
+    from govorders.pipeline.extract.entities import parse_awarder_cell
+
+    a = parse_awarder_cell("Executive Engineer, Public Works Division, Nashik, Government of Maharashtra")
+    assert (a.name, a.unit) == ("Public Works Division", "Executive Engineer, Nashik, Government of Maharashtra")
+    a = parse_awarder_cell("The Superintending Engineer, Contracts & Monitoring Chennai Metropolitan Water Supply and "
+                           "Sewerage Board")
+    assert a.name.endswith("Chennai Metropolitan Water Supply and Sewerage Board")
+    assert parse_awarder_cell("Navi Mumbai, Municipal Corporation, C.B.D. Belapur").name == "Navi Mumbai Municipal Corporation"
+    a = parse_awarder_cell("In the state of Telangana household")
+    assert a.name is None and a.undisclosed and a.descriptor == "In the state of Telangana household"
+    assert parse_awarder_cell("Indian Railways").name == "Indian Railways"
+    assert parse_awarder_cell("Canadian Company's Indian counterpart").undisclosed

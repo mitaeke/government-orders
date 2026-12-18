@@ -400,6 +400,14 @@ def find_amounts(text: str, *, default_unit: str | None = None, default_currency
     return out
 
 
+# "462 lakh units generation @2.76 per unit", "15 lakh smart meters": a count of things, not rupees
+_QUANTITY_AFTER_RE = re.compile(
+    r"\s*(?:units?|kwh|kw|mwh|mw|gwh|kva|mva|nos\b\.?|numbers?|pieces?|pcs|tonnes?|tons?|mt\b|metric|kgs?\b|kilograms?|"
+    r"litres?|liters?|kl\b|sq\.?\s*(?:ft|m|mtrs?)|square|cubic|cum\b|km\b|kms\b|kilomet\w*|households?|connections?|"
+    r"(?:smart\s+)?meters?|metres?|beneficiar\w*|people|persons|students|seats|beds|cylinders|vehicles|trees|"
+    r"saplings|doses|kits|consumers|customers|subscribers|passengers|man[\s-]?days|man[\s-]?hours)\b", re.I)
+
+
 def _mention_from_match(text, m, origin, default_unit, default_currency) -> AmountMention | None:
     num = m.group("num")
     if not num or not _grouping_ok(num):
@@ -407,6 +415,8 @@ def _mention_from_match(text, m, origin, default_unit, default_currency) -> Amou
     cur_tok = m.groupdict().get("cur")
     unit_tok = m.groupdict().get("unit") or m.groupdict().get("unit2")
     if origin == "post" and not unit_tok:
+        return None
+    if not cur_tok and _QUANTITY_AFTER_RE.match(text, m.end()):
         return None
     unit = unit_name(unit_tok) if unit_tok else None
     if unit_tok and unit is None:

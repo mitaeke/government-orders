@@ -60,6 +60,8 @@ class Company(TimestampMixin, Base):
     mcap_as_of: Mapped[date | None] = mapped_column(Date)
     name_norm: Mapped[str | None] = mapped_column(String(300), index=True)
     source: Mapped[str] = mapped_column(String(40), default="master")  # master | announcement | xbrl
+    # active | suspended | delisted (BSE's scrip master; listed on NSE counts as active); None: not in a master
+    listing_status: Mapped[str | None] = mapped_column(String(16))
 
     isins: Mapped[list[CompanyIsin]] = relationship(back_populates="company", cascade="all, delete-orphan")
 

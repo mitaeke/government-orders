@@ -244,6 +244,12 @@ class Matcher:
                 key = self._acronym(words[0])
                 if key:
                     return Hit(key, "acronym", words[0].strip(_EDGE_PUNCT))
+            # an acronym and the place of the unit: "BSF Jammu", "NTPC Dadri", "BHEL Haridwar"
+            if len(words) > 1 and _letters(words[0]) >= 3 and is_acronym(words[0].strip(_EDGE_PUNCT)) \
+                    and self.reg.gaz.is_place(" ".join(words[1:])):
+                key = self._acronym(words[0])
+                if key:
+                    return Hit(key, "acronym_place", words[0].strip(_EDGE_PUNCT))
         return None
 
     def segments(self, text: str) -> list[tuple[str, bool]]:
