@@ -572,7 +572,8 @@ def test_a_history_run_publishes_the_walked_orders_in_the_app_and_says_how_far_i
             self.s.add(OrderEvent(key="hist-2", company_name="Prose Co", ist_date=date(2026, 11, 12), fy="FY27",
                                   fy_q="FY27-Q3", needs_review=True, text_only=True, review_reasons=["value:level_E2"]))
             self.s.add(IngestState(key=HISTORY_KEY, value={"to": "2026-11-19", "floor": "2015-04-01",
-                                                           "from": "2026-11-06", "complete": False, "runs": 1}))
+                                                           "from": "2026-11-06", "complete": False, "runs": 1,
+                                                           "updated_at": "2026-12-14T14:05:00+00:00"}))
             self.s.commit()
             return HistoryReport(chunks=2, days=14, oldest="2026-11-06", seconds=3600.0)
 
@@ -580,7 +581,8 @@ def test_a_history_run_publishes_the_walked_orders_in_the_app_and_says_how_far_i
     status = run.run("history")
     assert [r["job"] for r in status["runs"]] == ["history"] and status["ok"]
     assert status["history"] == {"floor": "2015-04-01", "from": "2026-11-06", "to": "2026-11-19", "complete": False,
-                                 "runs": 1, "orders": 1, "read_from_text": 1, "held": 0}
+                                 "runs": 1, "last_run": "2026-12-14T14:05:00+00:00", "orders": 1,
+                                 "read_from_text": 1, "held": 0}
     # the published orders (the committed record of the live tracking) do not change; the app shows history
     assert json.loads((data / "orders.json").read_text())["rows"] == before
     bundle = json.loads((data / "app" / "bundle.json").read_text())

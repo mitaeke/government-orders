@@ -440,7 +440,7 @@ class CloudRun:
             st = walk_state(s)
             if not st or not st.get("from"):
                 return {"floor": st.get("floor"), "to": st.get("to"), "from": None, "complete": False,
-                        "orders": 0} if st else None
+                        "orders": 0, "last_run": st.get("updated_at")} if st else None
             lo, hi = date.fromisoformat(st["from"]), date.fromisoformat(st["to"])
             rng = (OrderEvent.ist_date >= lo, OrderEvent.ist_date <= hi)
             accepted = s.scalar(select(func.count()).select_from(OrderEvent).where(
@@ -449,8 +449,10 @@ class CloudRun:
                 *rng, OrderEvent.text_only.is_(True))) or 0
             held = s.scalar(select(func.count()).select_from(OrderEvent).where(
                 *rng, OrderEvent.needs_review.is_(True))) or 0
+        # last_run: when a history run last made progress (the workflow's fallback schedule reads it)
         return {"floor": st.get("floor"), "from": st["from"], "to": st["to"], "complete": bool(st.get("complete")),
-                "runs": st.get("runs"), "orders": accepted, "read_from_text": text, "held": held - text}
+                "runs": st.get("runs"), "last_run": st.get("updated_at"), "orders": accepted,
+                "read_from_text": text, "held": held - text}
 
     def read_filings(self, ids: set[str]) -> set[str]:
         """Which of these filings (:func:`filing_id`) this database has read successfully.  A filing whose

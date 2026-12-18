@@ -31,7 +31,18 @@ if [ -n "$(git status --porcelain -- "$DATA/orders.json")" ] || [ "${JOB:-poll}"
       if git push -q origin "HEAD:$GITHUB_REF_NAME"; then echo "pushed: $summary"; break; fi
       [ "$attempt" = 4 ] && { echo "::error::could not push the dashboard data" >&2; exit 1; }
       sleep $((attempt * 10))
-      git pull -q --rebase origin "$GITHUB_REF_NAME"
+      # Someone pushed meanwhile (code, or an earlier run's data). The data files are generated whole, so they
+      # are not merged line by line: this run wrote them from the newest saved state, so they replace what the
+      # branch has in $DATA, on top of the branch's newest commit.
+      keep=$(mktemp -d)
+      cp -a "$DATA/." "$keep/"
+      git fetch -q origin "$GITHUB_REF_NAME"
+      git reset -q --hard FETCH_HEAD
+      rm -rf "$DATA" && mkdir -p "$DATA" && cp -a "$keep/." "$DATA/"
+      rm -rf "$keep"
+      git add -A -- "$DATA"
+      if git diff --cached --quiet; then echo "the branch already has this data"; break; fi
+      git commit -q -m "Dashboard data: $summary"
     done
   fi
 else

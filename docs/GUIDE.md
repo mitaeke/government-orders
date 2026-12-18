@@ -17,7 +17,7 @@ any order to see the evidence for each field and links to the filings on BSE and
 | What | When | What it adds |
 |---|---|---|
 | Weekly update | Every Saturday at 08:50 IST. A Sunday run steps in if Saturday's did not happen. | Every BSE filing of the week, NSE's daily files and its live feed, then prices. |
-| History walk | Every day at 16:10 IST, until it is complete. | About four hours' worth of BSE's archive per run, newest days first, back to 1 April 2015. |
+| History walk | Every day at 16:10 IST, until it is complete (a 04:10 IST run makes up a day GitHub skipped). | About four hours' worth of BSE's archive per run, newest days first, back to 1 April 2015. |
 
 The header shows the time of the last update and whether BSE and NSE answered.
 

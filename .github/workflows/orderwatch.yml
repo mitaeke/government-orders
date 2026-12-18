@@ -8,7 +8,9 @@
 #
 # Every day until it is done, a history run reads the next stretch of BSE's archive (about four hours' worth,
 # newest days first, back to 1 April 2015) for the Historical orders tab; once the walk is complete it does
-# nothing. It never runs at the weekly update's time, and the two take turns (one run at a time).
+# nothing. It never runs at the weekly update's time, and the two take turns (one run at a time). GitHub can
+# skip a scheduled run or start it hours late, so a second daily schedule runs the history job only when no
+# history run has made progress in the last 20 hours.
 name: OrderWatch update
 
 on:
@@ -16,6 +18,7 @@ on:
     - cron: "20 3 * * 6"   # Saturday 08:50 IST: the weekly update (Monday to Friday whole, and the weekend so far)
     - cron: "20 3 * * 0"   # Sunday 08:50 IST: only if Saturday's did not happen (GitHub sometimes skips a run)
     - cron: "40 10 * * *"  # daily 16:10 IST: the history walk's next stretch, until it reaches 2015
+    - cron: "40 22 * * *"  # daily 04:10 IST: the same, only when the 16:10 run was skipped or did nothing
   workflow_dispatch:
     inputs:
       job:
@@ -39,6 +42,8 @@ jobs:
       run: ${{ steps.due.outputs.run }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}  # the branch as it is now, not as it was when the run was triggered
       - name: Is an update due?
         id: due
         env:
@@ -49,9 +54,18 @@ jobs:
             age=$(python3 -c "import json, datetime as d; s = json.load(open('dashboard/data/status.json')); print(int((d.datetime.now(d.UTC) - d.datetime.fromisoformat(s['last_ok']['poll'])).total_seconds() // 3600))" || echo 999)
             if [ "$age" -lt 36 ]; then run=false; echo "Saturday's update ran ${age} hours ago: nothing to do."; fi
           fi
-          if [ "$SCHEDULE" = "40 10 * * *" ]; then  # the history walk: until it is complete
-            done=$(python3 -c "import json; s = json.load(open('dashboard/data/status.json')); print('yes' if (s.get('history') or {}).get('complete') else 'no')" || echo no)
-            if [ "$done" = yes ]; then run=false; echo "The history walk is complete: nothing to do."; fi
+          if [ "$SCHEDULE" = "40 10 * * *" ] || [ "$SCHEDULE" = "40 22 * * *" ]; then  # the history walk
+            # complete: nothing to do; the 04:10 run only when no history run made progress in 20 hours
+            verdict=$(python3 -c "
+          import json, datetime as d
+          h = json.load(open('dashboard/data/status.json')).get('history') or {}
+          t = h.get('last_run')
+          age = (d.datetime.now(d.UTC) - d.datetime.fromisoformat(t)).total_seconds() / 3600 if t else 999
+          print('complete' if h.get('complete') else f'{age:.0f}')" || echo 999)
+            if [ "$verdict" = complete ]; then run=false; echo "The history walk is complete: nothing to do."
+            elif [ "$SCHEDULE" = "40 22 * * *" ] && [ "$verdict" -lt 20 ]; then
+              run=false; echo "A history run made progress ${verdict} hours ago: nothing to do."
+            fi
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
 
@@ -76,11 +90,13 @@ jobs:
       ALWAYS_COMMIT: "1"                   # one run a week: keep each run's status in the repository
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}  # the newest commit: what this run publishes goes on top of it
 
       - name: Choose the job
         run: |
           job=poll  # a poll runs the catch-up first when it is due, which it always is after a week
-          if [ "$SCHEDULE" = "40 10 * * *" ]; then job=history; fi
+          if [ "$SCHEDULE" = "40 10 * * *" ] || [ "$SCHEDULE" = "40 22 * * *" ]; then job=history; fi
           if [ "$EVENT" = workflow_dispatch ] && [ -n "$INPUT_JOB" ]; then job="$INPUT_JOB"; fi
           echo "JOB=$job" >> "$GITHUB_ENV"
           echo "job: $job"

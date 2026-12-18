@@ -61,15 +61,22 @@ so far.
 orders** tab, newest days first, from the day before the first published day (7 Nov 2026) back to
 **1 April 2015**:
 
-- each run reads for about four hours (about 600–800 days of the archive), then publishes, so the most recent
-  history fills first and the whole walk takes about 8–10 daily runs (a results-season week of 2026 takes
-  about 7 minutes, an older week about 2);
+- each run reads for about four hours, then publishes, so the most recent history fills first. The first two
+  runs read about 300–400 days each (2025–2026 have the most filings); older years go faster, and the whole
+  walk takes about 8–10 daily runs;
 - it lists every BSE announcement of each day and reads the filings whose subject or headline names an order
   (about 2–10 a day), and loads NSE's daily price files around them for the price reaction;
 - when the walk reaches 2015 it says so in `dashboard/data/status.json` (`"history": {"complete": true}`) and
   the daily schedule does nothing from then on (a run that finds nothing to do stops in seconds);
 - it never runs at the weekly update's time, and the two never run together (one waits for the other). The
   Sunday fallback looks at when the last *weekly* update succeeded, so a history run does not stand in for it;
+- GitHub sometimes skips a scheduled run or starts it hours late. A second daily schedule (04:10 IST) runs the
+  history job only when no history run has made progress in the last 20 hours (`"history": {"last_run": …}`
+  in `status.json`), so a skipped day is made up the same night;
+- every run checks out the branch as it is when the run starts, not the commit it was triggered on (a run
+  that waited behind another starts from the newest data). If the push of its data is still rejected because
+  something landed meanwhile, the run puts its data files, which it wrote from the newest saved state, on top
+  of the branch's newest commit and pushes again;
 - to run it by hand: **Actions** → **OrderWatch update** → **Run workflow** → job `history`.
 
 History is BSE only (NSE keeps the text of past announcements but not their documents) and reads order
