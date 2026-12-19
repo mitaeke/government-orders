@@ -1,32 +1,32 @@
 {
- "updated_at": "2026-12-18T21:28:07+00:00",
- "ok": false,
+ "updated_at": "2026-12-19T02:42:26+00:00",
+ "ok": true,
  "runs": [
   {
-   "job": "history",
-   "ok": false,
-   "seconds": 4965.8,
-   "summary": "History walk failed (ChunkedEncodingError: ('Connection broken: IncompleteRead(161265 bytes read, 433490 more expected)', IncompleteRead(161265 bytes read, 433490 more expected)))"
+   "job": "poll",
+   "ok": true,
+   "summary": "NSE: 193 in the feed, 1 documents downloaded. BSE: 7 filings today, 2 documents downloaded. 460 new filings. Read 220 filings: 69 order items. 11,349 order events after deduplication.",
+   "seconds": 138.6
   },
   {
-   "job": "rebuild",
+   "job": "nse-feed",
    "ok": true,
-   "seconds": null,
-   "summary": "Orders rebuilt once with this version's rules (new fields reach every order)."
+   "seconds": 2.0,
+   "summary": "NSE's live feed saved between runs: 1 copies (19 Dec 02:39 to 19 Dec 02:39 UTC), 192 filings, 192 new, 1 documents downloaded."
   }
  ],
  "sources": {
   "nse": {
    "ok": true,
-   "detail": "NSE: 703 in the feed, 62 documents downloaded."
+   "detail": "NSE: 193 in the feed, 1 documents downloaded."
   },
   "bse": {
    "ok": true,
-   "detail": "BSE: 266 filings today, 48 documents downloaded."
+   "detail": "BSE: 7 filings today, 2 documents downloaded."
   }
  },
  "last_ok": {
-  "poll": "2026-12-18T09:49:17+00:00",
+  "poll": "2026-12-19T02:42:23+00:00",
   "nightly": "2026-12-18T09:46:46+00:00"
  },
  "complete_through": "2026-12-17",
@@ -44,10 +44,10 @@
   "confirmed": 286,
   "silent_errors": 0
  },
- "orders": 334,
- "new_orders": 0,
- "pipeline": "m1.13",
- "run_url": "https://github.com/mitaeke/government-orders/actions/runs/50353051152",
+ "orders": 341,
+ "new_orders": 7,
+ "pipeline": "m1.14",
+ "run_url": "https://github.com/mitaeke/government-orders/actions/runs/50432883973",
  "every_hours": 168,
  "history": {
   "floor": "2015-04-01",
@@ -61,7 +61,7 @@
   "held": 5551
  },
  "app": {
-  "events": 855,
+  "events": 868,
   "missing_records": 0
  }
 }
