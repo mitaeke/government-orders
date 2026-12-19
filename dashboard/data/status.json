@@ -1,30 +1,12 @@
 {
- "updated_at": "2026-12-19T09:41:19+00:00",
- "ok": false,
+ "updated_at": "2026-12-19T19:30:09+00:00",
+ "ok": true,
  "runs": [
   {
-   "job": "nightly",
+   "job": "history",
    "ok": true,
-   "summary": "masters[not refreshed: FetchError] 2026-12-18..2026-12-18: chunks=1 skipped=0 bse_days=1 downloads=87 failures=0 new_filings=443 extracted=73 through=2026-12-18 in 3.4 min",
-   "seconds": 207.5
-  },
-  {
-   "job": "poll",
-   "ok": false,
-   "summary": "failed: RuntimeError: NSE: the live feed was refused (HTTP 403). BSE: today's list of filings could not be fetched. 0 new filings. Read 0 filings: 0 order items.",
-   "seconds": 2.1
-  },
-  {
-   "job": "nse-feed",
-   "ok": true,
-   "seconds": 0.3,
-   "summary": "No saved copies of NSE's live feed to read (the nse-feed job saves them twice a day)."
-  },
-  {
-   "job": "fundamentals",
-   "ok": true,
-   "seconds": 901.7,
-   "summary": "Annual results of 122 companies: 0 years read (0 used, 0 not filed, 0 not adding up, 329 failed); 756 more next run."
+   "seconds": 14016.1,
+   "summary": "history: 112 days in 16 chunks back to 2022-08-28; downloads=420 failures=0 new_filings=430 extracted=430 in 233.6 min; 3766 filings of 266 days read again with the current rules (more next run); Annual results of 220 companies: 604 years read (537 used, 62 not filed, 5 not adding up); 654 more next run."
   }
  ],
  "sources": {
@@ -56,21 +38,21 @@
   "confirmed": 286,
   "silent_errors": 0
  },
- "orders": 341,
- "new_orders": 0,
+ "orders": 342,
+ "new_orders": 1,
  "pipeline": "m1.14",
- "run_url": "https://github.com/mitaeke/government-orders/actions/runs/50470200837",
+ "run_url": "https://github.com/mitaeke/government-orders/actions/runs/50505682287",
  "every_hours": 168,
  "history": {
   "floor": "2015-04-01",
-  "from": "2022-12-18",
+  "from": "2022-08-28",
   "to": "2026-11-07",
   "complete": false,
-  "runs": 4,
-  "last_run": "2026-12-18T21:23:07+00:00",
-  "orders": 4930,
-  "read_from_text": 450,
-  "held": 5551
+  "runs": 5,
+  "last_run": "2026-12-19T19:28:22+00:00",
+  "orders": 5009,
+  "read_from_text": 481,
+  "held": 5749
  },
  "app": {
   "events": 868,
