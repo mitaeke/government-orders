@@ -1,7 +1,7 @@
 """Polite, resilient HTTP client.
 
 * per-host minimum interval between requests (default 1 s), thread-safe;
-* retries with exponential backoff + jitter on timeouts, connection errors, 429 and 5xx
+* retries with exponential backoff + jitter on timeouts, connection errors, broken transfers, 429 and 5xx
   (honours ``Retry-After``);
 * a per-host circuit breaker so a host that keeps failing is left alone for a while;
 * a cookie-keeping session (BSE's API needs a warmed-up session, like a normal visitor).
@@ -27,6 +27,9 @@ from govorders.config import Settings, get_settings
 log = logging.getLogger(__name__)
 
 RETRY_STATUS = {408, 425, 429, 500, 502, 503, 504}
+# a transfer that broke off part way (BSE's servers drop long downloads now and then) is retried like a timeout
+RETRY_ERRORS = (requests.Timeout, requests.ConnectionError, requests.exceptions.ChunkedEncodingError,
+                requests.exceptions.ContentDecodingError)
 
 
 class FetchError(RuntimeError):
@@ -116,18 +119,22 @@ class PoliteClient:
                 if st.open_until > time.monotonic():
                     raise CircuitOpen(url, f"circuit open for {host}")
                 self._pace(st)
+                fatal = False
                 try:
                     resp = self._client.get(url, params=params, headers=headers, timeout=self.timeout)
-                except (requests.Timeout, requests.ConnectionError) as exc:
+                except RETRY_ERRORS as exc:
                     resp = None
                     err: str | None = f"{type(exc).__name__}: {exc}"
+                except requests.RequestException as exc:  # a bad URL, too many redirects…: no use asking again
+                    resp, fatal = None, True
+                    err = f"{type(exc).__name__}: {exc}"
                 else:
                     err = None
             if resp is not None and resp.status_code in ok_status:
                 st.consecutive_failures = 0
                 return resp
             status = resp.status_code if resp is not None else None
-            retryable = resp is None or status in RETRY_STATUS
+            retryable = not fatal and (resp is None or status in RETRY_STATUS)
             if not retryable or attempt >= retries:
                 self._record_failure(st, host, hard=retryable)
                 raise FetchError(url, err or f"HTTP {status}", status)

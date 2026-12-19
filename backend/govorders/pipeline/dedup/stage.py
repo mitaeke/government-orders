@@ -75,6 +75,7 @@ class DedupStats:
     redirects: int = 0
     nse_listings: int = 0
     ghosts: dict | None = None  # BSE ghost-code companies folded into the real company before clustering
+    threads: dict | None = None  # filings of one order over time (govorders.pipeline.lifecycle)
     enrich: dict | None = None  # sector/scheme tags, materiality and price reaction (rebuilt with the events)
 
     def as_dict(self) -> dict:
@@ -142,6 +143,10 @@ class DedupStage:
         res = cluster(views, related=self.reg.related, must_link=must, cannot_link=cannot)
         stats = self.write(views, items, anns, res)
         stats.ghosts = ghosts if ghosts["companies"] else None
+        from govorders.pipeline.lifecycle import link_threads
+
+        self.s.flush()
+        stats.threads = link_threads(self.s).as_dict()  # one order in several filings: its value counts once
         if enrich:  # events were rebuilt: their tags and market context are rebuilt with them
             from govorders.enrich.stage import EnrichStage
 

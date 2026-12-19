@@ -95,6 +95,8 @@ def mark_table_lines(lines: list[Line], tables: Iterable[Table]) -> None:
 # Label/value pairs from ruled tables
 # ---------------------------------------------------------------------------------------------
 
+_SEPARATOR_CELL = re.compile(r"\s*[:：]\s*-?\s*")
+
 HEADER_WORDS = re.compile(
     r"^(s\.?\s*no\.?|sl\.?\s*no\.?|sr\.?\s*no\.?|sl\.?|sr\.?|no\.?|particulars?|details?( of events?.*)?|description|"
     r"information of such events?.*|disclosure|remarks?|item|requirement|parameters?|nature of information|"
@@ -318,6 +320,14 @@ def table_kv(table: Table, match_label=None) -> list[KeyValue]:
         return []
     for row in kv_rows:
         row[2] = ["" if _is_label_echo(v, row[1]) else v for v in row[2]]
+    # a column of ":" between the labels and their values (Newgen: "Parameters | : | Remark") holds no value: drop it
+    width = max(len(v) for _, _, v, _ in kv_rows)
+    for ci in range(width - 1, -1, -1):
+        cells = [v[ci] for _, _, v, _ in kv_rows if ci < len(v) and v[ci]]
+        if len(cells) >= 2 and all(_SEPARATOR_CELL.fullmatch(c) for c in cells) and any(
+                any(x for j, x in enumerate(v) if j != ci) for _, _, v, _ in kv_rows):
+            for row in kv_rows:
+                row[2] = [x for j, x in enumerate(row[2]) if j != ci]
     nvals = max(len(v) for _, _, v, _ in kv_rows)
     if nvals > 1:
         distinct_rows = sum(1 for _, _, v, _ in kv_rows if len({x for x in v if x}) >= 2)

@@ -1,7 +1,8 @@
 # OrderWatch India, run by GitHub on its own servers: no laptop, no server, nothing to pay (docs/GITHUB.md).
 #
 # Once a week it brings back the previous run's database, catches up on the days since (every BSE filing,
-# NSE's daily files, prices), reads today's live feeds, and publishes: dashboard/data in this repository,
+# NSE's daily files, prices, the copies of NSE's live feed that nse-feed.yml saved twice a day), reads today's
+# live feeds, and publishes: dashboard/data in this repository,
 # the one-file page on the "dashboard-latest" release, and the web page on GitHub Pages. A run that fails
 # still publishes what it has, marks the page with the failure, and shows as failed here (GitHub then emails
 # the owner). Times are UTC (India is UTC+5:30). Actions minutes are free for public repositories.
@@ -146,6 +147,10 @@ jobs:
       - name: Bring back the previous run's state
         id: restore
         run: .github/scripts/state.sh restore
+
+      - name: Bring back the copies of NSE's feed saved since (nse-feed.yml)
+        if: env.JOB != 'history'
+        run: .github/scripts/nse-feed.sh restore
 
       - name: Run the update
         id: run

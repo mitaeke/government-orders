@@ -258,11 +258,14 @@ class HistoryWalk:
         budget is spent (cursor ``history:reread``).  A machine that keeps documents for two days could otherwise
         never apply a fix to the past: a filing whose file is gone keeps its earlier reading."""
         from govorders.backfill import BackfillOptions, BackfillReport, BackfillStop
+        from govorders.capture.runner import today_ist
         from govorders.pipeline.runner import PIPELINE_VERSION
 
         walk = self.state()
         if not walk or not walk.get("from"):
             return
+        # today's BSE listing is never complete (its capture would stop the re-read at once): from yesterday back
+        newest = min(newest, today_ist() - timedelta(days=1))
         row = self.s.get(IngestState, REREAD_KEY)
         st = dict(row.value) if row is not None and row.value else {}
         if st.get("version") != PIPELINE_VERSION:

@@ -406,3 +406,24 @@ def test_awarder_cells_with_an_officer_a_place_or_a_description():
     assert a.name is None and a.undisclosed and a.descriptor == "In the state of Telangana household"
     assert parse_awarder_cell("Indian Railways").name == "Indian Railways"
     assert parse_awarder_cell("Canadian Company's Indian counterpart").undisclosed
+
+
+@pytest.mark.parametrize(
+    "cell",
+    [
+        "A banking institution in India*",  # 3i Infotech
+        "A renowned domestic company in the NDT industry, offering NDT Equipment- X-Ray cabinet systems.",  # Admach
+    ],
+)
+def test_an_article_is_not_a_letter_split_from_its_word(cell):
+    """The repair of "R eliance" must not join "A banking" into one word: the cell describes a buyer it does not
+    name."""
+    ac = parse_awarder_cell(cell)
+    assert ac.undisclosed and ac.name is None and ac.descriptor
+
+
+def test_a_letter_split_from_its_word_is_joined_again():
+    from govorders.pipeline.extract.entities import repair_name
+
+    assert repair_name("R eliance Industries Limited") == "Reliance Industries Limited"
+    assert repair_name("A Kumar and B and C Associates") == "A Kumar and B and C Associates"

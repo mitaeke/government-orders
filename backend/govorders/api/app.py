@@ -132,6 +132,8 @@ def badges(ev: OrderEvent, section: str, threshold: float, include_fi: bool) -> 
         out.append("awarder_undisclosed")
     if not ev.counts_as_inflow:
         out.append("not_inflow")
+    if ev.thread_role in ("follow_up", "cancelled"):
+        out.append(ev.thread_role)  # a later filing of an order counted on another one; an order cancelled since
     return out
 
 
@@ -159,6 +161,8 @@ def order_out(ev: OrderEvent, section: str, f: OrderFilters) -> dict[str, Any]:
         "needs_review": ev.needs_review,
         "review_reasons": ev.review_reasons or [],
         "text_only": bool(ev.text_only),
+        "thread": ({"key": ev.thread_key, "role": ev.thread_role, "first_disclosure": ev.first_disclosure}
+                   if ev.thread_key else None),
         "badges": badges(ev, section, f.threshold, f.include_fi),
     }
 

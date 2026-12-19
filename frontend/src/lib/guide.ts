@@ -31,6 +31,7 @@ export const TAB_GUIDES: TabGuide[] = [
       "The fresh window: the 90 days of filings up to the newest order. It rolls forward with every update, and orders older than the window move to Historical orders by themselves.",
       "Date buttons narrow it further (last 7 or 30 days, or your own dates inside the window).",
       "Live tracking (every BSE filing, NSE's daily files and live feed) began on 8 November 2026; days before that come from BSE's archive (see Historical orders), so until early February 2027 the start of the window has BSE filings only.",
+      "NSE's live feed holds only the current day and is where NSE links its documents, so it is saved twice a day (18:47 and 23:17 IST) from 19 December 2026 and read by the weekly update: orders of companies listed only on NSE are read from their documents too. Before that, most of them were seen in NSE's daily list only, without a document.",
     ],
     figures: ["Disclosed value and bands", "Section and government holding", "Size bands", "Materiality (filter)"],
   },
@@ -49,7 +50,7 @@ export const TAB_GUIDES: TabGuide[] = [
       "History is read from BSE only: NSE keeps the text of past announcements but not their documents, so an order filed only on NSE is not in it. Filings whose subject or headline names an order are read; general updates are not (in the live data about 2% of orders came from those).",
       "How far to trust it: a hand check of the first three weeks read found 9 errors in 129 verified orders, all since fixed; older filings have formats the rules have not been checked against, so expect a few percent of verified historical orders to need correcting. Open an order for its evidence and filings.",
     ],
-    figures: ["Verified, read from text, held", "Disclosed value and bands", "Scheme tags"],
+    figures: ["Verified, read from text, held", "One order, several filings", "Disclosed value and bands", "Scheme tags"],
   },
   {
     page: "companies",
@@ -146,6 +147,10 @@ export const CALCULATIONS: Calculation[] = [
   {
     name: "Section and government holding",
     how: "The awarder is matched to a registry of about 840 government bodies, PSUs and known buyers (with their aliases and parents, DRDO's laboratories and ISRO's centres), or classed by rules (ministries, departments, officer titles, CIN codes, foreign suffixes). Where the registry does not decide, the filing's own words do: “a Government of Kerala undertaking”, “a laboratory of the DRDO”, “(Domestic-Private)”. A name that only looks private (a state's name on a development, water, metro or utility corporation) stays under Mixed rather than being called private. A company counts as Government when governments and PSUs together hold at least 24% (set in the filter bar; 51% or more is always government); holdings of LIC, banks, insurers and mutual funds are left out unless you include them. The holding is the one in force on the order's date. Names classed by rule rather than the registry carry an “inferred” mark.",
+  },
+  {
+    name: "One order, several filings",
+    how: "An order is often disclosed again: the L1, then the Letter of Award, then the contract; or the same award “in continuation to our intimation dated …”, or a “revised announcement”. Such filings are linked when the later moves the order forward with the same buyer and a value within 2% (inside 180 days), refers back to the earlier one's date with the same value, or calls itself revised. The value counts as inflow once, on the earliest award that is not held; the others are marked “follow-up”, and the order shows when it was first disclosed. Equal values alone never link: repeat orders of the same size stay separate. A cancellation that names the order's buyer and value, or its date, marks it “cancelled” and takes it out of inflow.",
   },
   {
     name: "Verified, read from text, held",

@@ -534,7 +534,7 @@ def assemble_items(kv: list[KeyValue], narrative: str, ctx: ExtractionContext, *
                    direction: str = "unknown", prose: str | None = None) -> list[ItemDraft]:
     unit_default, cur_default = None, None
     for row in kv:
-        u, c = find_unit_header(row.label)
+        u, c = find_unit_header(row.label, brackets=False)
         if u:
             unit_default, cur_default = u, c
     # 1. annexure rows → best cell per field per value column

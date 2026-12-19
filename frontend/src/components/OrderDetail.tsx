@@ -19,6 +19,16 @@ import {
 } from "../lib/format";
 import { Pill, Swatch } from "./ui";
 
+/** what this filing is in its order's thread (govorders/pipeline/lifecycle.py) */
+const THREAD_ROLES: Record<string, string> = {
+  counted: "This filing is the order: its value counts once, here, though other filings disclose it too.",
+  precursor: "An earlier step of an order awarded later (L1 or letter of intent); the award counts.",
+  follow_up: "A later filing of an order already disclosed: its value is counted on that filing, not again.",
+  first: "The first of several filings of one order (no award yet).",
+  cancelled: "Cancelled since: a later filing cancels this order, so its value is not counted as inflow.",
+  cancellation: "This filing cancels an order disclosed earlier.",
+};
+
 const RULES: Record<string, string> = {
   same_document: "Same document on both exchanges (identical file)",
   same_text: "Same letter text once the exchange address block is removed",
@@ -227,6 +237,19 @@ export function OrderDetailBody({ o, reasons }: { o: OrderDetail; reasons?: (r: 
             }
           />
           <Fact k="Stage" v={`${STAGES[o.stage ?? "UNKNOWN"] ?? o.stage}${o.counts_as_inflow ? "" : " (not counted as inflow)"}`} />
+          {o.thread && (
+            <Fact
+              k="One order, several filings"
+              v={
+                <span>
+                  {THREAD_ROLES[o.thread.role ?? ""] ?? "Part of one order disclosed in several filings."}
+                  {o.thread.first_disclosure && (
+                    <span className="block text-[11px] text-ink-2">first disclosed {day(o.thread.first_disclosure)}</span>
+                  )}
+                </span>
+              }
+            />
+          )}
           <Fact
             k="Section"
             v={

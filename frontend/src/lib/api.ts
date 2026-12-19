@@ -142,6 +142,8 @@ export interface OrderRow {
   exchange_lag_s: number | null;
   n_members: number;
   dedup_rule: string | null;
+  /** one order disclosed in several filings: the first filing's key, this filing's part, the first day */
+  thread?: { key: string; role: string | null; first_disclosure: string | null } | null;
   materiality_pct: number | null;
   sector?: string | null;
   needs_review: boolean;

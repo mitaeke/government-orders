@@ -14,7 +14,7 @@ Each basic need has a free home on GitHub:
 
 | What it needs | Where it lives | Cost |
 |---|---|---|
-| A computer that runs on a schedule | GitHub Actions: the **Actions** tab, workflow **OrderWatch update**, once a week, and daily for history until it is complete | Free: Actions minutes cost nothing for a public repository |
+| A computer that runs on a schedule | GitHub Actions: the **Actions** tab, workflow **OrderWatch update**, once a week, and daily for history until it is complete; workflow **NSE feed copy**, twice a day, about a minute | Free: Actions minutes cost nothing for a public repository |
 | Memory between runs (database and recent documents) | The release **Pipeline state** | Free, not counted against any quota |
 | The published orders | `dashboard/data/` in this repository. Each change is a commit, so the history of what was published is kept | Free |
 | The dashboard page | **https://mitaeke.github.io/government-orders/** (GitHub Pages), and one file on the release **Dashboard (latest)** | Free |
@@ -36,7 +36,8 @@ the Actions tab.
 **Once a week, on Saturday at 08:50 IST.** The run catches up on the week:
 
 - every BSE filing of each day since the last run;
-- NSE's daily files, plus NSE's live feed for the day of the run;
+- NSE's daily files, NSE's live feed for the day of the run, and the copies of NSE's live feed saved during
+  the week (below);
 - prices and market values.
 
 It then reads, merges and publishes the orders. Monday to Friday are complete in it, and the weekend
@@ -46,14 +47,20 @@ so far.
   Saturday's update did not happen, Sunday's does it. Otherwise the Sunday run stops at once.
 - A weekly run takes about 20 to 40 minutes: a week of BSE documents at one request a second, then
   reading them.
-- **What weekly runs miss.** NSE's live feed holds only the current day, and that feed is where
-  NSE's documents come from. So the orders of companies listed only on NSE are seen through NSE's
-  daily file alone, which carries no documents, and mostly cannot be read.
-  - In the orders published up to 16 Dec 2026, these were 24 of 295 orders (8%), 9 of 153
-    government orders, and 2% of the stated value.
-  - Companies listed on BSE, alone or on both exchanges, are fully covered.
-  - A daily one-minute capture of NSE's feed would bring them back. Add a daily `cron` line to the
-    workflow to have that.
+- **NSE's feed, saved twice a day.** NSE's live feed holds only the current day, and that feed is where
+  NSE's documents come from. A weekly run alone would see the orders of companies listed only on NSE
+  through NSE's daily file, which carries no documents (in the orders published up to 16 Dec 2026 these
+  companies had 24 of 295 orders, 8%, mostly small ones). So a second, tiny workflow,
+  [.github/workflows/nse-feed.yml](../.github/workflows/nse-feed.yml) (**NSE feed copy** in the Actions
+  tab), saves the feed at 18:47 and 23:17 IST every day on the release **nse-feed**, where copies are kept
+  for 21 days. It takes about a minute and touches nothing else. The weekly run brings the copies back,
+  downloads the documents of their order filings and reads them with the rest of the week, before NSE's
+  daily file, which then finds them. Its summary says how many copies it read ("NSE's live feed saved
+  between runs: 14 copies …").
+  - Filings made on NSE after 23:17 IST are seen in the daily file only (no document), unless the
+    company also files on BSE. Companies listed on BSE, alone or on both exchanges, are fully covered.
+  - If GitHub skips both copies of a day, that day's NSE-only orders are missed the same way.
+  - Started on 19 Dec 2026: NSE-only orders before that come from the few days a live feed was read.
 - The first run fetched 11 days (3 to 13 Dec 2026) at one request a second. It took 34 minutes on
   14 Dec 2026: 1,031 documents, none failed.
 
@@ -70,7 +77,8 @@ orders** tab, newest days first, from the day before the first published day (7 
 - when the market data it keeps changes, a run first re-reads the market files of the days already walked,
   newest first, with at most 40% of its time. The run's summary says how far it got;
 - when the rules that read filings change (a new pipeline version), a run then downloads and reads again the
-  filings of the days already done, newest first from the latest published day, until 60% of its time is
+  filings of the days already done, newest first from the day before the run (today's BSE list is never
+  complete), until 60% of its time is
   spent (counted from its start), so a fix reaches the whole history and the published weeks too: the state
   keeps documents for only two days, and a filing whose document is gone otherwise keeps its earlier reading.
   The run's summary says how many filings it read again and whether more are left ("… (more next run)");
@@ -226,6 +234,9 @@ The rules a run follows:
 - The state keeps the database and the documents of the last 48 hours. A filing whose document was
   dropped keeps what it was read as until the history job reads it again with new rules (above).
 - A poll reaches each exchange on its own: one exchange failing does not stop the other.
+- A document whose download keeps breaking off (BSE's servers drop a long download now and then) is tried
+  three times, then counted as one failed download; the run carries on with the others. Until 18 Dec 2026
+  such a broken transfer stopped the whole history run.
 - The app's store keeps every order event as a full record, with the same rule: events before
   `live_from` from the previous store, later ones from this database, and published orders this
   database never read (NSE documents of past days) carried over. A published order without a record

@@ -1,0 +1,37 @@
+# Saves NSE's live announcements feed twice a day (docs/GITHUB.md). The feed holds only the current day and is
+# where NSE links its documents, so the weekly update reads these copies to see the orders of companies listed
+# only on NSE. About a minute a run; it touches nothing but its own release ("nse-feed"). Times are UTC.
+name: NSE feed copy
+
+on:
+  schedule:
+    - cron: "17 13 * * *"  # 18:47 IST: the day's filings so far (a fallback if the late copy is skipped)
+    - cron: "47 17 * * *"  # 23:17 IST: the whole day, before the feed starts the next one at midnight
+  workflow_dispatch:
+
+concurrency:
+  group: nse-feed
+  cancel-in-progress: false
+
+jobs:
+  save:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write  # keep the copy on the nse-feed release
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Install the app
+        working-directory: backend
+        run: uv sync --frozen --no-dev
+
+      - name: Save the feed
+        run: .github/scripts/nse-feed.sh save

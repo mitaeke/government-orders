@@ -16,7 +16,7 @@ any order to see the evidence for each field and links to the filings on BSE and
 
 | What | When | What it adds |
 |---|---|---|
-| Weekly update | Every Saturday at 08:50 IST. A Sunday run steps in if Saturday's did not happen. | Every BSE filing of the week, NSE's daily files and its live feed, then prices. |
+| Weekly update | Every Saturday at 08:50 IST. A Sunday run steps in if Saturday's did not happen. | Every BSE filing of the week, NSE's daily files, its live feed and the copies of that feed saved at 18:47 and 23:17 IST each day, then prices. |
 | History walk | Every day at 16:10 IST, until it is complete (a 04:10 IST run makes up a day GitHub skipped). | About four hours' worth of BSE's archive per run, newest days first, back to 1 April 2015. |
 
 The header shows the time of the last update and whether BSE and NSE answered.
@@ -198,6 +198,7 @@ when each source last answered.
 |---|---|
 | **Fresh / historical** | The fresh window is the 90 days up to the newest order's day. Orders before its first day are historical. Each update moves the window. |
 | **One order, counted once** | Copies on BSE, NSE and their XBRL forms are merged by the filing's identity, its text, and a matching value, awarder and references. The order detail says which rule merged them. Uncertain pairs go to review instead of being merged. |
+| **One order, several filings** | An order is often disclosed again: the L1, then the Letter of Award, then the contract; or the same award "in continuation to our intimation dated …", or a "revised announcement". Such filings are linked when the later moves the order forward with the same buyer and a value within 2% (inside 180 days), refers back to the earlier one's date with the same value, or calls itself revised (same buyer and value, within 30 days). The value counts as inflow once, on the earliest award that is not held; the others are marked **follow-up**, and the order detail says when the order was first disclosed. Equal values alone never link: repeat orders of the same size from the same buyer stay separate. A cancellation that names the order's buyer and value, or its date, marks the order **cancelled** and takes it out of inflow. |
 | **Disclosed value** | The sum of exact, approximate and computed values in ₹ crore. **Bands and ranges** (L&T's "Significant ₹1,000–2,500 Cr") are shown as a separate low–high range. **Undisclosed** values are counted, never added. |
 | **Foreign currency** | Converted at the European Central Bank's rate for the filing day. USD-pegged Gulf currencies use their peg. When the company states its own rupee figure, that is used instead. |
 | **Size bands** | A band chip matches an order whose value, or any part of its range, falls in the band. "Midpoint" uses a range's middle instead. |
@@ -210,7 +211,7 @@ when each source last answered.
 | **Mean reaction** (Companies) | The average CAR over the company's orders with a complete window. |
 | **Largest order vs market cap** (Companies) | The highest materiality among the company's orders, with that order's market cap and the day that market cap is as on. |
 | **Volume ratio** | Volume on T0 ÷ the average volume of the 20 sessions before it. |
-| **Stage and inflow** | Inflow: letters of award or intent, work and purchase orders, contracts, repeat orders. Shown but not counted as inflow: L1, MoUs, empanelments, rate contracts, order-book updates, terminations. |
+| **Stage and inflow** | Inflow: letters of award or intent, work and purchase orders, contracts, repeat orders, each order once (see One order, several filings). Shown but not counted as inflow: L1 and H1 bid results, MoUs, empanelments, rate contracts, order-book updates, terminations, and orders cancelled since. |
 | **Sector and scheme tags** | Sectors are scored by keyword rules on the order's text, with the awarder's own sector as a prior. A scheme is tagged only when the filing names it. Launch years are from the schemes' own records. |
 
 ### Which market cap materiality uses

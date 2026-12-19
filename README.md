@@ -107,6 +107,9 @@ pay, and it keeps working without Claude. See **[docs/GITHUB.md](docs/GITHUB.md)
   fallback. It catches up on the week's filings, then publishes.
 - Every afternoon, until it is done, it also reads about four hours of BSE's archive for the Historical
   orders tab, newest days first, back to 1 April 2015 (about 8–10 daily runs in all).
+- A second, one-minute workflow (`.github/workflows/nse-feed.yml`) saves NSE's live feed twice a day. The
+  feed holds only the current day, and the weekly run reads the copies, so orders of companies listed only
+  on NSE are read from their documents too.
 - The dashboard is at **https://mitaeke.github.io/government-orders/**.
 - The dashboard it publishes is **the same app** as the full one below, with every page and filter.
   It answers its own questions in the browser from the exported data, and a test checks it gives

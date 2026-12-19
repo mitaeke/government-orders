@@ -180,3 +180,66 @@ def test_a_count_in_lakhs_is_not_rupees():
     assert found[-1][1] == Decimal("127512000.00") and all(v != Decimal("46200000") for _, v in found)
     assert not find_amounts("supply of 15 lakh smart meters") and not find_amounts("2 crore households")
     assert find_amounts("order value 45 crore")[0].value == Decimal("450000000")
+
+
+@pytest.mark.parametrize(
+    "text,value,currency,kind",
+    [
+        # the currency written after the figure, with no unit (held filings of the history walk)
+        ("1,44,000 $.", Decimal("144000"), "USD", "exact"),  # Shelter Pharma: a dollar sign written after is meant
+        ("Approx. 2,21,000 USD", Decimal("221000"), "USD", "approx"),  # Kranti Industries
+        ("total order worth 5,00,000 Dollars", Decimal("500000"), "USD", "exact"),
+        ("36,57,29,635/- Rupees", Decimal("365729635"), "INR", "exact"),
+        # a unit glued to its currency
+        ("Approx 850 MINR", Decimal("850000000"), "INR", "approx"),  # KSB: ₹850 million
+        ("12.5 MUSD", Decimal("12500000.0"), "USD", "exact"),
+        # a space typed before the last group of digits (Innovision)
+        ("36,57,29, 635/- (Rupees Thirty Six Crores Fifty Seven Lacs Twenty Nine Thousand and Six Hundred Thirty Five "
+         "only)", Decimal("365729635"), "INR", "exact"),
+        # an Indian-grouped figure that its words confirm is rupees, with no currency and no "/-"
+        ("30,36,79,635 (Thirty Crore Thirty Six Lakh Seventy Nine Thousand Six Hundred Thirty Five)",
+         Decimal("303679635"), "INR", "exact"),
+    ],
+)
+def test_figures_the_held_filings_wrote_differently(text, value, currency, kind):
+    a = one(text)
+    assert (a.value, a.currency, a.kind) == (value, currency, kind)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "in 2025 USD 5 million",  # the currency of the next figure
+        "a tariff of 3.51 INR/kWh",  # a rate
+        "500 USD per tonne",  # a price
+        "1,234 SLR securities",  # not a currency after a number
+        "FY 2025 INR crore",  # a year
+        "5 USD",  # too small to be an order
+        "1,20,000 (One Lakh Twenty Thousand units)",  # words that do not confirm a sum of money
+    ],
+)
+def test_a_figure_before_a_currency_word_is_not_always_money(text):
+    got = [(a.currency, a.value) for a in find_amounts(text)]
+    assert got in ([], [("USD", Decimal(5000000))]), got
+
+
+def test_a_figure_under_a_labelled_unit_or_currency():
+    """Bare figures in a cell whose label names the unit or the currency ("Amount (In ₹ crore)", "(in INR)")."""
+    from govorders.pipeline.extract.amounts import find_unit_header
+
+    assert find_unit_header("Order Value (Including GST) (Rs.)") == (None, "INR")
+    assert find_unit_header("Amount (In ₹ crore)") == ("crore", "INR")
+    assert find_unit_header("Broad consideration or size of order(s)/contract(s) (in INR);") == (None, "INR")
+    a = one("7.99", default_unit="crore", default_currency="INR")
+    assert (a.value, a.currency) == (Decimal("79900000.00"), "INR")
+    a = one("14,94,94,227", default_currency="INR")
+    assert (a.value, a.currency, a.currency_assumed) == (Decimal("149494227"), "INR", False)
+    assert find_amounts("100 units", default_currency="INR") == []  # a count of things
+    assert find_amounts("750", default_currency="INR") == []  # a bare figure under ₹1,000 is no order value
+
+
+def test_a_broken_digit_grouping_is_not_read_as_a_smaller_figure():
+    """Newgen's headline "USD 2345,208" is not USD 2,345: read nothing rather than a figure a thousand times too
+    small (which then holds the order for a mismatch with its annexure's USD 2,345,208)."""
+    assert find_amounts("Enclosed material Order disclosure of USD 2345,208.") == []
+    assert one("USD 2,345,208").value == Decimal("2345208")

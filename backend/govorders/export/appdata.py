@@ -47,7 +47,7 @@ EVENT_FIELDS = (
     "gst", "band", "undisclosed_reason", "value_inr_min", "value_inr_max", "value_inr_sort", "fx_rate",
     "value_level", "stage", "counts_as_inflow", "nature", "period_months", "on_bse", "on_nse", "has_xbrl",
     "first_exchange", "exchange_lag_s", "n_members", "dedup_rule", "materiality_pct", "sector", "needs_review",
-    "review_reasons", "related_party", "text_only",
+    "review_reasons", "related_party", "text_only", "thread_key", "thread_role", "first_disclosure",
 )
 # the list record's market summary: the daily path stays in the order's details (the drawer shows it); the list
 # keeps only the abnormal returns of T-5..T+5 ("ars"), which the event study averages

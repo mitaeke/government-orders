@@ -452,6 +452,18 @@ def cloud_prune(keep_hours: float = typer.Option(48, help="Keep documents fetche
     typer.echo(json.dumps(prune_corpus(get_settings().corpus_dir, keep_hours=keep_hours)))
 
 
+@app.command("nse-feed-save")
+def nse_feed_save(out: Path = typer.Option(..., help="The folder to write the copy into.")) -> None:
+    """Save a copy of NSE's live announcements feed, fetched whole (the nse-feed job, twice a day): NSE's feed
+    holds only the current day, and the weekly run reads the copies (docs/GITHUB.md)."""
+    import json
+
+    from govorders.nsefeed import save_snapshot
+
+    path, n = save_snapshot(_capturer(), out)
+    typer.echo(json.dumps({"file": str(path), "filings": n}))
+
+
 @app.command("site-build")
 def site_build(
     bundle: Path = typer.Option(..., help="The app's data (dashboard/data/app/bundle.json, written by cloud-run)."),

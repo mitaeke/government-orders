@@ -145,10 +145,17 @@ _GLUED_RE = re.compile(r"\b(?:[A-Z][a-z]+){3,}\b")
 _SMALL_WORDS = {"Of": "of", "And": "and", "The": "the", "For": "for", "In": "in", "On": "on", "To": "to", "At": "at"}
 
 
+# a capital letter set apart from the rest of its word ("R eliance Industries"), not "A Kumar" or "B and C"; "A"
+# and "I" are words of their own ("A banking institution in India" describes a buyer it does not name)
+_LONE_INITIAL_RE = re.compile(r"\b([B-HJ-Z]) (?!(?:and|the|of|ltd|limited|private|pvt|for|to|in|at|on|by|or)\b)"
+                              r"([a-z]{3,})\b")
+
+
 def repair_name(name: str) -> str:
-    """Undo layout damage in a name: a word broken across a cell line ("Governme nt", "K ALYAN"), or words run
-    together ("MinistryOfExternalAffairs")."""
+    """Undo layout damage in a name: a word broken across a cell line ("Governme nt", "K ALYAN", "R eliance"), or
+    words run together ("MinistryOfExternalAffairs")."""
     t = _SPLIT_WORD_RE.sub(lambda m: m.group(0).replace(" ", ""), name or "")
+    t = _LONE_INITIAL_RE.sub(r"\1\2", t)
 
     def unglue(m: re.Match) -> str:
         parts = re.findall(r"[A-Z][a-z]+", m.group(0))

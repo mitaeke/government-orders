@@ -251,6 +251,21 @@ _POST = re.compile(
     rf"{UNIT_RX}\s*(?:of\s+)?(?P<cur>{_CUR_ALT})?",
     re.I,
 )
+# number then currency, no unit:  "1,44,000 $.", "Approx. 2,21,000 USD", "5,636,000/- USD" (codes, symbols and the
+# commonest names only: "SLR", "RM" or "Tk" after a number is seldom money)
+_POST_CUR_TOKENS = (r"US\s?\$|USD|US\s+Dollars?|Dollars?|\$|INR|₹|Rupees|EUR|€|Euros?|GBP|£|AED|SAR|QAR|OMR|KWD|BHD|"
+                    r"JPY|CNY|SGD|AUD|CAD|CHF")
+_POST_CUR = re.compile(
+    rf"(?P<qual>{QUAL_APPROX}|{QUAL_OVER}|{QUAL_UPTO})?\s*"
+    rf"{NUM_RX}\s*(?:/-|/\-|\-/)?\s*(?P<cur>(?<![A-Za-z])(?:{_POST_CUR_TOKENS})(?![A-Za-z]))",
+    re.I,
+)
+# a unit glued to its currency:  "Approx 850 MINR" (₹850 million), "12.5 MUSD", "1.2 BnUSD"
+_GLUED = re.compile(
+    rf"(?P<qual>{QUAL_APPROX}|{QUAL_OVER}|{QUAL_UPTO})?\s*"
+    rf"{NUM_RX}\s*(?P<unit>mn?|bn?)(?P<cur>INR|USD|EUR|GBP|AED)(?![A-Za-z])",
+    re.I,
+)
 _RANGE_BETWEEN = re.compile(
     rf"between\s+(?P<cur>{_CUR_ALT})?\s*\.?\s*{NUM_RX}\s*(?:{UNIT_RX})?\s*(?:and|to|-)\s*"
     rf"(?:{_CUR_ALT})?\s*\.?\s*{NUM2_RX}\s*(?P<unit2>crores?|cr\.?|lakhs?|lacs?|millions?|mn|billions?|bn)?",
@@ -331,9 +346,16 @@ def _grouping_ok(num: str) -> bool:
 
 
 _SLASH_DASH_RX = re.compile(r"(?<![\d.,])(?P<num>\d{1,2}(?:,\d{2})*,\d{3}(?:\.\d{1,2})?)\s*/\s*-")
+_WORDED_INDIAN_RX = re.compile(r"(?<![\d.,])(?P<num>\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d{1,2})?)\s*/?-?\s*\(\s*(?:rupees\s+)?"
+                               r"(?P<words>(?:[A-Za-z]+[\s,\-]+){1,24}?(?:crores?|lakhs?|thousand|hundred|only)\b[^)]{0,80})\)",
+                               re.I)
 # "₹ 97, 00,000/-": a space typed after a grouping comma.  Only a tail that is itself a complete
 # Indian/Western group run ("00,000", "25,00,000") is joined, so lists such as "1, 2 and 3" are left alone.
 _SPACED_GROUP_RX = re.compile(r"(?<![\d.,])(\d{1,3}),[ \u00a0]((?:\d{2},)*\d{2,3},\d{3}|\d{2},\d{3})(?![\d,])")
+
+
+# ...or before the last group: "36,57,29, 635/-" is 36,57,29,635 (only after Indian groups of two digits)
+_SPACED_LAST_GROUP_RX = re.compile(r"(?<![\d.,])(\d{1,2}(?:,\d{2})+),[ \u00a0](\d{3})(?![\d,])")
 
 
 # a decimal point the PDF set apart from its integer part: "USD3 .68 Million" is USD 3.68 million
@@ -345,6 +367,7 @@ def repair_spaced_grouping(text: str) -> str:
     preserving string length (the space moves behind the number) so that spans still index the original text."""
     for _ in range(3):
         new = _SPACED_GROUP_RX.sub(lambda m: f"{m.group(1)},{m.group(2)} ", text)
+        new = _SPACED_LAST_GROUP_RX.sub(lambda m: f"{m.group(1)},{m.group(2)} ", new)
         new = _SPACED_POINT_RX.sub(lambda m: f"{m.group(1)}.{m.group(2)} ", new)
         if new == text:
             break
@@ -358,7 +381,8 @@ def find_amounts(text: str, *, default_unit: str | None = None, default_currency
         return []
     text = repair_spaced_grouping(text)
     cands: list[AmountMention] = []
-    for rx, origin in ((_RANGE_BETWEEN, "between"), (_PRE, "pre"), (_POST, "post")):
+    for rx, origin in ((_RANGE_BETWEEN, "between"), (_PRE, "pre"), (_POST, "post"), (_POST_CUR, "post_cur"),
+                       (_GLUED, "glued")):
         for m in rx.finditer(text):
             mm = _mention_from_match(text, m, origin, default_unit, default_currency)
             if mm:
@@ -373,16 +397,28 @@ def find_amounts(text: str, *, default_unit: str | None = None, default_currency
             continue
         cands.append(AmountMention(text=m.group(0), start=m.start(), end=m.end(), currency="INR", value=v, unit=None,
                                    raw_number=num, currency_assumed=False, flags=["slash_dash"]))
-    # bare numbers inside a table cell with a unit header (handled by caller via default_unit)
-    if default_unit and not cands:
+    # "30,36,79,635 (Thirty Crore Thirty Six Lakh Seventy Nine Thousand …)": an Indian-grouped figure that its own
+    # words, in crores and lakhs, confirm is rupees
+    for m in _WORDED_INDIAN_RX.finditer(text):
+        if any(c.start <= m.start() < c.end for c in cands):
+            continue
+        v = _to_decimal(m.group("num"))
+        w = words_to_number(m.group("words"))
+        if v and w and abs(w - v.to_integral_value()) <= max(Decimal(1), v / 1000):
+            cands.append(AmountMention(text=m.group(0), start=m.start(), end=m.end(), currency="INR", value=v,
+                                       unit=None, raw_number=m.group("num"), currency_assumed=False,
+                                       flags=["words_confirm"]))
+    # bare numbers inside a table cell whose label names the unit or the currency ("Amount (In ₹ crore): 7.99",
+    # "… (in INR): 14,94,94,227"); a count of things ("100 units") is not money, and a bare figure is at least ₹1,000
+    if (default_unit or default_currency) and not cands:
         for m in re.finditer(NUM_RX, text):
             num = m.group("num")
-            if not _grouping_ok(num):
+            if not _grouping_ok(num) or _QUANTITY_AFTER_RE.match(text, m.end()):
                 continue
             v = _to_decimal(num)
-            if v is None or v == 0:
+            if v is None or v == 0 or (not default_unit and v < 1000):
                 continue
-            mult = UNIT_MULT[default_unit]
+            mult = UNIT_MULT[default_unit] if default_unit else Decimal(1)
             cands.append(AmountMention(text=m.group(0), start=m.start(), end=m.end(),
                                        currency=default_currency or "INR", value=v * mult, unit=default_unit,
                                        raw_number=num, currency_assumed=default_currency is None,
@@ -412,10 +448,20 @@ def _mention_from_match(text, m, origin, default_unit, default_currency) -> Amou
     num = m.group("num")
     if not num or not _grouping_ok(num):
         return None
+    if re.match(r",\d", text[m.end("num"):]):  # "USD 2345,208": a broken grouping, not USD 2,345
+        return None
     cur_tok = m.groupdict().get("cur")
     unit_tok = m.groupdict().get("unit") or m.groupdict().get("unit2")
+    if origin == "glued":
+        unit_tok = "million" if unit_tok.lower().startswith("m") else "billion"
     if origin == "post" and not unit_tok:
         return None
+    if origin == "post_cur":
+        after = text[m.end():]
+        # the currency of the next figure ("in 2025 USD 5 million"), a rate ("3.51 INR/kWh"), or a year
+        if re.match(r"\s*\.?\s*(?:of\s+)?\d", after) or re.match(rf"\s*(?:{UNIT_ALT})(?![A-Za-z])", after, re.I) \
+                or re.match(r"\s*(?:/|per\b)", after, re.I) or re.fullmatch(r"(?:19|20)\d\d", num):
+            return None
     if not cur_tok and _QUANTITY_AFTER_RE.match(text, m.end()):
         return None
     unit = unit_name(unit_tok) if unit_tok else None
@@ -433,10 +479,11 @@ def _mention_from_match(text, m, origin, default_unit, default_currency) -> Amou
         code = default_currency or "INR"
         # crore / lakh are Indian units: the currency is rupees unless stated otherwise
         assumed = not (unit_tok and unit_name(unit_tok) in ("crore", "lakh"))
-    elif code != "INR" and cur_tok and len(cur_tok.strip()) == 1 and (
+    elif code != "INR" and cur_tok and len(cur_tok.strip()) == 1 and origin != "post_cur" and (
         indian_grouping or (unit_tok and unit_name(unit_tok) in ("crore", "lakh"))
     ):
-        # a single glyph (¥ $ € £) before an Indian-grouped number: a mis-mapped ₹ glyph
+        # a single glyph (¥ $ € £) before an Indian-grouped number: a mis-mapped ₹ glyph (one written after the
+        # number, "1,44,000 $", is meant)
         code = "INR"
     v = _to_decimal(num)
     if v is None:
@@ -458,7 +505,7 @@ def _mention_from_match(text, m, origin, default_unit, default_currency) -> Amou
                 high = None
             else:
                 kind = "range"
-    if value == 0:
+    if value == 0 or (origin == "post_cur" and value < 1000):  # "5 USD": a price, not an order
         return None
     # reject years and dates mis-parsed as amounts without a currency
     if assumed and not unit:
@@ -616,14 +663,29 @@ def words_complete(text: str, span: str) -> bool:
     return bool(re.match(r"\s*(?:only\b|[)\],;.]|/-)", rest, re.I))
 
 
-def find_unit_header(text: str) -> tuple[str | None, str | None]:
-    """Detect a unit header such as "(₹ in Lakhs)" → ("lakh", "INR")."""
+# "(In ₹ crore)", "(in INR)", "(Rs.)", "(Amount in Rs.)": the unit and the currency written in a label's brackets
+_LABEL_BRACKET_RE = re.compile(r"\(([^()]{1,40})\)")
+_LABEL_CUR_RE = re.compile(r"(?:₹|\brs\b\.?|\binr\b|\busd\b|us\$)", re.I)
+_LABEL_UNIT_RE = re.compile(r"\b(crores?|cr\.?|lakhs?|lacs?|millions?|mn|billions?|bn)(?:\b|$)", re.I)
+
+
+def find_unit_header(text: str, *, brackets: bool = True) -> tuple[str | None, str | None]:
+    """Detect a unit header such as "(₹ in Lakhs)" → ("lakh", "INR"); in a label's brackets also "(In ₹ crore)"
+    → ("crore", "INR") and a currency alone, "(in INR)" or "(Rs.)" → (None, "INR") (``brackets``: for the value
+    cell's own label; a document-wide unit header must say "in <unit>")."""
     m = UNIT_HEADER_RE.search(text or "")
-    if not m:
-        return None, None
-    unit = unit_name(m.group("unit"))
-    cur = currency_code(m.group("cur")) if m.group("cur") else None
-    return unit, cur
+    if m:
+        unit = unit_name(m.group("unit"))
+        cur = currency_code(m.group("cur")) if m.group("cur") else None
+        return unit, cur
+    for b in (_LABEL_BRACKET_RE.finditer(text or "") if brackets else ()):
+        inner = b.group(1)
+        cm = _LABEL_CUR_RE.search(inner)
+        if cm is None:
+            continue
+        um = _LABEL_UNIT_RE.search(inner)
+        return (unit_name(um.group(1)) if um else None), currency_code(cm.group(0).strip())
+    return None, None
 
 
 def words_amounts(text: str) -> list[tuple[int, int, Decimal]]:

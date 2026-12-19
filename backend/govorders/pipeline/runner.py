@@ -49,7 +49,9 @@ log = logging.getLogger(__name__)
 
 # m1.13: the history audit's fixes (back-references, H-1, framework vs orders, loan rows, quantities,
 # one direction per table, the awarder named with the value, aggregate baskets)
-PIPELINE_VERSION = "m1.13"
+# m1.14: held filings' values read (the label's unit or currency, bare figures, figures their words confirm, a
+# currency after the figure, "MINR", a space before the last digit group, a ":" column), split names repaired
+PIPELINE_VERSION = "m1.14"
 DOC_CACHE_SIZE = 128  # documents kept in memory during a run (BSE/NSE copies of one file sort together)
 CRORE = Decimal(10) ** 7
 PROCESS_TIERS = ("order", "hint", "generic")

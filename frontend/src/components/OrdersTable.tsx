@@ -45,6 +45,18 @@ function awarderBadges(o: OrderRow) {
           inferred
         </Pill>,
       );
+    else if (b === "follow_up")
+      out.push(
+        <Pill key={b} title="A later filing of an order already disclosed: its value is counted once, on the first award">
+          follow-up
+        </Pill>,
+      );
+    else if (b === "cancelled")
+      out.push(
+        <Pill key={b} title="A later filing cancels this order: it is not counted as inflow">
+          cancelled
+        </Pill>,
+      );
   }
   if (o.end_client)
     out.push(

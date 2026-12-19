@@ -399,6 +399,7 @@ function badges(e: Rec, section: string, f: Filters): string[] {
   if (e.class_confidence === "low" || src.startsWith("rule:company_suffix") || src.startsWith("descriptor")) out.push("class_inferred");
   if (e.awarder_undisclosed) out.push("awarder_undisclosed");
   if (!e.counts_as_inflow) out.push("not_inflow");
+  if (e.thread_role === "follow_up" || e.thread_role === "cancelled") out.push(e.thread_role);
   return out;
 }
 
@@ -426,6 +427,7 @@ export function orderOut(e: Rec, section: string, f: Filters): Rec {
     needs_review: e.needs_review,
     review_reasons: e.review_reasons || [],
     text_only: isTrue(e.text_only),
+    thread: e.thread_key ? { key: e.thread_key, role: e.thread_role ?? null, first_disclosure: e.first_disclosure ?? null } : null,
     badges: badges(e, section, f),
   };
 }

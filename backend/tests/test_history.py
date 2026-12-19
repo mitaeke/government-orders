@@ -343,3 +343,31 @@ def test_filings_of_days_done_before_are_read_again_when_the_reading_rules_chang
     monkeypatch.setattr(runner, "PIPELINE_VERSION", "next")
     rep, bf = run()  # new rules: from the newest day again
     assert next(c for c in bf.calls if c[0] == "capture") == ("capture", newest - timedelta(days=6), newest)
+
+
+def test_filings_are_read_again_from_yesterday_never_today(session, tmp_path, monkeypatch):
+    """BSE's listing of the current day is never complete, so a re-read that began on it would stop at once, run
+    after run: the re-read starts the day before, whatever day the live data reaches."""
+    import govorders.capture.runner as capture_runner
+    import govorders.history as history
+    from govorders.db.models import Announcement, Company, IngestState
+
+    newest = TO + timedelta(days=10)
+    until = TO - timedelta(days=20)
+    co = Company(name="Acme Ltd", bse_scrip="500001")
+    session.add(co)
+    session.flush()
+    session.add(Announcement(exchange="BSE", source="bse_api", exch_id="t1", company_id=co.id, company_name="Acme Ltd",
+                             subject="Award of Order", ist_date=newest - timedelta(days=2), tier="order",
+                             status="processed", pipeline_version="old"))
+    session.add(IngestState(key=HISTORY_KEY, value={"to": TO.isoformat(), "floor": until.isoformat(),
+                                                    "from": until.isoformat(), "complete": True, "runs": 1}))
+    session.add(IngestState(key=history.MARKET_KEY, value={"version": history.MARKET_VERSION, "next": "2000-01-01",
+                                                           "until": until.isoformat(), "done": True}))
+    session.commit()
+    monkeypatch.setattr(capture_runner, "today_ist", lambda: newest)
+    walk, bf = _walk(session, tmp_path)
+    walk.run(HistoryOptions(to=TO, floor=until, budget_s=3600), newest=newest)
+    captured = [c for c in bf.calls if c[0] == "capture"]
+    yesterday = newest - timedelta(days=1)
+    assert captured[0] == ("capture", yesterday - timedelta(days=history.REREAD_BLOCK_DAYS - 1), yesterday)

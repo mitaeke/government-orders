@@ -316,6 +316,39 @@ Desco's, is held for review. The 286 labels of the development corpus stay at 0 
 keeps documents for two days, each history run now downloads and reads again the filings of the days already
 done, newest first, when the reading rules change (docs/GITHUB.md), so the fixes reach the whole history.
 
+#### Held historical orders read again (m1.14)
+
+In the cloud database on 18 Dec 2026, 3,836 historical orders were held for review. The commonest reasons: the
+value's evidence too weak to publish (`value:level_E2`, 1,624), no value found (`value:missing`, 1,051), no buyer
+named (`awarder:missing`, 1,001) and a consideration cell without an amount (`value:no_amount_in_consideration`,
+889). 60 filings of the last group were downloaded and read by hand:
+
+- **46 are held rightly.** The value is not given ("Not Applicable", "Confidential", "There is no change in the
+  value as intimated in previous announcement"), is given only as a band (Cochin Shipyard's "Major order", ₹100
+  to 250 Cr), grows with usage (Zaggle's card programmes), or no buyer is named.
+- **13 now read right, and are verified**, each checked against its PDF:
+  - the label names the currency and the cell holds a bare figure ("Order Value (Including GST) (Rs.):
+    8,07,120.00", "… (in INR): 56,65,62,304"): Gabion (3), RailTel (3), Choice International;
+  - the currency after the figure ("1,44,000 $." for Shelter Pharma's two orders from Sudan, "Approx. 2,21,000
+    USD" for Kranti Industries); a dollar sign written after a figure is not a mis-printed rupee sign;
+  - a unit glued to the currency ("Approx 850 MINR": KSB's ₹85 Cr from ONGC);
+  - a space typed before the last group of digits ("36,57,29, 635/-": Innovision's ₹36.57 Cr from NHAI, which
+    its words confirm);
+  - a column of ":" between the labels and the values (Newgen's USD 5.64 million order from Ghana).
+- **1 is now read as not an order**: Sandhar Technologies' power purchase agreement, in which it buys solar
+  power from Clean Max (the annexure for agreements, not for orders).
+
+A figure before a currency word is not always money, and the new rules leave alone: the currency of the next
+figure ("in 2025 USD 5 million"), rates and prices ("3.51 INR/kWh", "500 USD per tonne"), years, figures under
+₹1,000 and abbreviations that are seldom money after a figure ("SLR", "RM"). Read again with m1.14, the 145
+history labels give 144 confirmed and **0 silent errors**, and the 286 development labels 286 confirmed and **0
+silent errors**. Seven orders (GPT Infraprojects', Newgen's) moved from the second item of their filing to the
+first, because the ":" column had made an empty first item, and were relabelled. The development labels caught
+two slips of the new rules before they shipped, both fixed with a test: the repair of a letter split from its
+word ("R eliance") had joined "A banking institution in India", a buyer described but not named, into a name
+("Abanking institution"); and "USD 2345,208" in a headline had been read as USD 2,345 (a figure followed by
+",208" is now not read at all).
+
 ### Fields outside the labels
 
 The labels do not cover every field. The backstop is a diff of every field of every item between
@@ -510,6 +543,21 @@ Every match that changed under the new rules was checked:
 A fresh random sample of 40 of the 160 matches is all plausible (95% interval 91.2–100%). A match on a
 bare order line still rests on company and day only, and the order detail says so.
 
+### One order in several filings (order threads, d1.3)
+
+Merging copies of one filing does not catch an order disclosed in several filings: the L1, the Letter of
+Award, the contract, an award disclosed again "in continuation to our intimation dated …". In the cloud
+database (Dec 2024 to Dec 2026), 334 pairs of verified orders of one company had the same value within 180
+days; 76 of them had the same buyer and were both counted as inflow, ₹11,357 Cr in all. Many are real repeat
+orders (a lab-grown diamond exporter's ₹14 Cr orders in January, April and June; recurring export orders),
+so equal values alone never link (govorders/pipeline/lifecycle.py). With the rules of the guide (a stage
+moving forward with the same buyer and value, a back-reference to the earlier filing's date, a "revised
+announcement"), 89 threads link 95 filings: 77 by stage, 14 by back-reference, 4 as revised. 19 verified
+filings (₹4,594 Cr) are no longer counted a second time, and 5 orders are marked cancelled by a later
+filing (RailTel's cancelled work orders, a termination letter from the Sports Development Authority of
+Tamil Nadu, Reliance cancelling a Vascon work order). The first 40 threads (by company) and all 5 cancellations were read: the
+links are right; two same-day award filings that deduplication had kept apart are now counted once.
+
 ## Other checks
 
 - **PostgreSQL.** A copy of the database (at m1.7) was loaded into PostgreSQL 16. The API answered 270
@@ -547,8 +595,8 @@ These are the honest limits of the numbers above.
 - **Companies listed only on NSE are covered only from the live feed's first day.** Events are made
   from documents, and NSE's daily files carry none. So before 8 Dec, orders from companies not
   listed on BSE are missing from this corpus. A running worker reads NSE's live feed every few
-  minutes, so this gap closes going forward, but older history needs NSE's announcement API, which
-  refuses this network.
+  minutes, and on GitHub the feed is saved twice a day from 19 Dec 2026 (docs/GITHUB.md), so this gap
+  closes going forward, but older history needs NSE's announcement API, which refuses this network.
 - **Five weeks of filings.** All the labels come from November and December 2026. Formats from
   before the XBRL rule (July 2025), and older annexure layouts, are not covered.
 - **Few scanned filings.** OCR ran on 11 documents in the corpus, so OCR accuracy has hardly been

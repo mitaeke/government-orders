@@ -325,6 +325,11 @@ class OrderEvent(ValueColumns, ClassColumns, TimestampMixin, Base):
     sector: Mapped[str | None] = mapped_column(String(60))
     # held only because its value or awarder was read from the filing's prose (govorders.review.queue.text_only)
     text_only: Mapped[bool | None] = mapped_column(Boolean)
+    # one order disclosed in several filings (govorders.pipeline.lifecycle): the thread's first filing's key, this
+    # filing's part in it (counted | precursor | follow_up | first | cancelled | cancellation), and the first day
+    thread_key: Mapped[str | None] = mapped_column(String(64), index=True)
+    thread_role: Mapped[str | None] = mapped_column(String(16))
+    first_disclosure: Mapped[date | None] = mapped_column(Date)
     # where the shown fields came from, NSE history listings, possible-duplicate flags
     provenance: Mapped[dict | None] = mapped_column(JsonValue)
 

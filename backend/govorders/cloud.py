@@ -368,14 +368,48 @@ class CloudRun:
                         gap["from"], gap["to"])
             self.add_gap(gap)
         runs: list[str] = []
+        # NSE's feed saved between runs: read before the catch-up, whose NSE daily list then finds its filings
+        extra = [e for e in (self.saved_feed(w),) if e is not None]
         if job == "nightly" or w.catchup_due():
             runs.append("nightly")
             w.run_job("nightly")
         if job == "poll":
             runs.append("poll")
             w.run_job("poll")
-        extra = [dict(REBUILD_ENTRY)] if self.refresh_events() else []
+            self.feed_read()
+        if self.refresh_events():
+            extra.append(dict(REBUILD_ENTRY))
         return self.publish(previous, runs, extra=extra)
+
+    def saved_feed(self, w) -> dict | None:
+        """Read the copies of NSE's live feed that the nse-feed job saved since the last run (govorders.nsefeed):
+        the run's entry, or None when this run has no capturer to read them with."""
+        import time
+
+        from govorders.nsefeed import read_saved
+
+        if not hasattr(w, "capturer"):
+            return None
+        t0 = time.monotonic()
+        try:
+            with self.session() as s:
+                rep = read_saved(s, w.capturer())
+        except Exception as exc:  # the rest of the run goes on; the page shows the failure
+            log.exception("the saved copies of NSE's feed could not be read")
+            return {"job": "nse-feed", "ok": False, "seconds": round(time.monotonic() - t0, 1),
+                    "summary": f"NSE's saved feed could not be read ({type(exc).__name__}: {exc})"[:400]}
+        return {"job": "nse-feed", "ok": True, "seconds": round(time.monotonic() - t0, 1), "summary": rep.summary()}
+
+    def feed_read(self) -> None:
+        """The poll read the live feed: every copy in the corpus is read (the next run starts after them)."""
+        from govorders.capture.corpus import Corpus
+        from govorders.nsefeed import mark_read
+
+        try:
+            with self.session() as s:
+                mark_read(s, Corpus(self.settings.corpus_dir))
+        except Exception:  # bookkeeping only: the next run reads a copy again at worst
+            log.exception("could not note the NSE feed copies read")
 
     def refresh_events(self) -> bool:
         """Rebuild the order events once when the code that merges them changed (a new DEDUP_VERSION): a new

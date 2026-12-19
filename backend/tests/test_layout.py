@@ -83,3 +83,16 @@ def test_unit_in_its_own_sparse_column_is_kept():
     kvs = [kv for t in _tables("innovators_unit_column.json") for kv in table_kv(t, match_label)]
     cons = _fields(kvs)["consideration"]
     assert any("59.37" in v and "Crore" in v for v in cons)
+
+
+def test_a_column_of_colons_between_labels_and_values_is_dropped():
+    """Newgen: "Parameters | : | Remark" — the ":" column is no value column, so the values stay in column one."""
+    rows = [["Parameters", ":", "Remark"],
+            ["Name of the entity awarding the order(s)/contract (s)", ":", "eProcess International Ghana Limited"],
+            ["Nature of order(s) / contract(s);", ":", "Software License, implementation and Annual Support services"],
+            ["Broad consideration or size of the order(s)/contract(s);", ":", "USD 5,636,000/-"],
+            ["Whether the promoter/ promoter group / group companies have any interest", ":", "No"]]
+    kvs = table_kv(Table(page=1, bbox=(0, 0, 500, 300), rows=rows, source="ruled"), match_label)
+    got = {kv.label.split()[0]: kv.values for kv in kvs}
+    assert got["Name"] == ["eProcess International Ghana Limited"]
+    assert got["Broad"] == ["USD 5,636,000/-"]

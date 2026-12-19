@@ -366,7 +366,7 @@ items:
     verdict: confirmed
   - exchange: BSE
     exch_id: "e1f3810a-e870-44fd-a24a-e5e8cfa33003"
-    item: 1
+    item: 0
     company: "Newgen Software Technologies Ltd"
     filed: 2026-11-17
     decision: order
@@ -657,7 +657,7 @@ items:
     verdict: confirmed
   - exchange: BSE
     exch_id: "7801e16c-8bef-4209-96d0-8197efe8780f"
-    item: 1
+    item: 0
     company: "GPT Infraprojects Ltd"
     filed: 2026-11-19
     decision: order
@@ -890,7 +890,7 @@ items:
     verdict: confirmed
   - exchange: BSE
     exch_id: "fc9735c2-ca7f-4de3-af2f-589e469be556"
-    item: 1
+    item: 0
     company: "Newgen Software Technologies Ltd"
     filed: 2026-11-20
     decision: order
@@ -2902,7 +2902,7 @@ items:
     verdict: confirmed
   - exchange: BSE
     exch_id: "e0b75485-dc6d-467c-9cda-73c45e4cc790"
-    item: 1
+    item: 0
     company: "GPT Infraprojects Ltd"
     filed: 2026-11-10
     decision: order
