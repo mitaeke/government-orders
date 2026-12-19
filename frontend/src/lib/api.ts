@@ -145,6 +145,9 @@ export interface OrderRow {
   /** one order disclosed in several filings: the first filing's key, this filing's part, the first day */
   thread?: { key: string; role: string | null; first_disclosure: string | null } | null;
   materiality_pct: number | null;
+  /** the order against the revenue of the company's last year whose results were due before it */
+  revenue_pct?: number | null;
+  revenue?: { cr: number | null; fy_end: string | null; basis: string | null } | null;
   sector?: string | null;
   needs_review: boolean;
   review_reasons: string[];

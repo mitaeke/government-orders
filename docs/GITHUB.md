@@ -82,6 +82,11 @@ orders** tab, newest days first, from the day before the first published day (7 
   spent (counted from its start), so a fix reaches the whole history and the published weeks too: the state
   keeps documents for only two days, and a filing whose document is gone otherwise keeps its earlier reading.
   The run's summary says how many filings it read again and whether more are left ("… (more next run)");
+- then it reads the annual results its orders need (BSE's results data: each company's revenue for the year an
+  order is measured against), newest orders' companies first, until 75% of its time is spent (counted from its
+  start), about three seconds a company-year. The weekly run does the same for 15 minutes after its poll, so new
+  orders' companies are read even after the walk is done. A year with nothing filed, or figures that do not add
+  up, is asked for again after 30 days;
 - when the walk reaches 2015 it says so in `dashboard/data/status.json` (`"history": {"complete": true}`) and
   the daily schedule does nothing from then on (a run that finds nothing to do stops in seconds);
 - it never runs at the weekly update's time, and the two never run together (one waits for the other). The

@@ -61,6 +61,7 @@ class EnrichStats:
     sectors: int = 0
     schemes: int = 0
     with_mcap: int = 0
+    with_revenue: int = 0
     with_reaction: int = 0
     complete_reaction: int = 0
     mcap_sources: dict[str, int] = field(default_factory=lambda: defaultdict(int))
@@ -119,6 +120,7 @@ class EnrichStage:
         if events:
             self._tags(events, st)
             self._market(events, st)
+            self._revenue(events, st)
         self.s.flush()
         st.seconds = round(_time.perf_counter() - t_start, 2)
         log.info("enrich: %s", st.as_dict())
@@ -234,6 +236,27 @@ class EnrichStage:
             rows.append(row)
         if rows:
             self.s.execute(insert(EventMarket), rows)
+
+    def _revenue(self, events: list[OrderEvent], st: EnrichStats) -> None:
+        """Each order against the revenue of its company's last year whose results were due before it
+        (govorders.fundamentals; nothing when that year is not in)."""
+        from govorders.fundamentals import reference_year, revenue_for, revenue_pct
+
+        results = revenue_for(self.s)
+        cids = sorted({e.company_id for e in events if e.company_id})
+        months = {cid: m for cid, m in self.s.execute(select(Company.id, Company.fy_end_month)
+                                                      .where(Company.id.in_(cids)))} if cids and results else {}
+        for ev in events:
+            ev.revenue_pct = ev.revenue_inr = ev.revenue_fy_end = ev.revenue_basis = None
+            if not ev.company_id or not results or ev.ist_date is None:
+                continue
+            r = results.get((ev.company_id, reference_year(ev.ist_date, months.get(ev.company_id) or 3)))
+            if r is None:
+                continue
+            ev.revenue_inr, ev.revenue_fy_end, ev.revenue_basis = r.revenue_inr, r.fy_end, r.basis
+            ev.revenue_pct = revenue_pct(ev.value_inr_sort, r.revenue_inr)
+            if ev.revenue_pct is not None:
+                st.with_revenue += 1
 
     @staticmethod
     def _mcap(c: Company, ref_day: date | None, caps: list[tuple[date, int, int | None]],

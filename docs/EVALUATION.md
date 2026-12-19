@@ -558,6 +558,27 @@ filing (RailTel's cancelled work orders, a termination letter from the Sports De
 Tamil Nadu, Reliance cancelling a Vascon work order). The first 40 threads (by company) and all 5 cancellations were read: the
 links are right; two same-day award filings that deduplication had kept apart are now counted once.
 
+## Annual results (an order against revenue)
+
+The size of an order against the company's revenue uses BSE's own results data (govorders/fundamentals.py), the
+figures BSE's results pages show, which come from the XBRL each company files: consolidated and standalone, in ₹
+million, one call per company and year. Checked on 19 Dec 2026, on a copy of the cloud database:
+
+- **Ten minutes of fetching read 180 company-years of 88 companies**: 155 used (86%), 24 with nothing filed and 1
+  that did not add up. The years with nothing filed are almost all companies listed in 2024–26 (BSE codes 544xxx
+  and 545xxx): a year before the listing is in the prospectus, not filed with BSE, so those orders get no figure
+  rather than a later year's. The one that did not add up is a finance company (no revenue from operations).
+- **The figures agree with BSE's stock pages to the rupee.** BSE's stock page shows each company's latest
+  standalone revenue in ₹ crore. All 33 companies stored with standalone figures agree with it, and for 15
+  companies stored with consolidated figures the standalone figure fetched alongside agrees too (for example BEL
+  ₹27,479.63 Cr standalone and ₹27,610.11 Cr consolidated for 2025-26). The consolidated figures' unit is read
+  from their own header ("Amount (Rs. million)"); a header in another unit is converted, an unknown one gives no
+  figure.
+- **BSE's EPS rows are not used**: two calls for one company-year (Refex Industries, 2025-26) gave different
+  EPS rows, while revenue, income and profit were the same both times.
+- Data seen back to 2014-15 (standalone) and 2015-16 (consolidated), e.g. L&T's 2014-15 standalone revenue of
+  ₹57,017 Cr.
+
 ## Other checks
 
 - **PostgreSQL.** A copy of the database (at m1.7) was loaded into PostgreSQL 16. The API answered 270

@@ -63,6 +63,7 @@ def _raw_day(name: str) -> date | None:
     return None
 
 
+FUND_MINUTES = 15  # a weekly run's time for the annual results the orders need (the history runs do the rest)
 REBUILD_ENTRY = {"job": "rebuild", "ok": True, "seconds": None,
                  "summary": "Orders rebuilt once with this version's rules (new fields reach every order)."}
 
@@ -390,7 +391,33 @@ class CloudRun:
             self.feed_read()
         if self.refresh_events():
             extra.append(dict(REBUILD_ENTRY))
+        extra += [e for e in (self.fundamentals(w),) if e is not None]
         return self.publish(previous, runs, extra=extra)
+
+    def fundamentals(self, w) -> dict | None:
+        """The annual results the orders need (govorders.fundamentals) within FUND_MINUTES, then the orders'
+        size against revenue again: the run's entry, or None when this run cannot reach BSE."""
+        import time
+
+        from govorders.enrich.stage import EnrichStage
+        from govorders.fundamentals import Fundamentals
+
+        bse = getattr(w.capturer(), "bse", None) if hasattr(w, "capturer") else None
+        if bse is None:
+            return None
+        t0 = time.monotonic()
+        try:
+            with self.session() as s:
+                rep = Fundamentals(s, bse).run(FUND_MINUTES * 60)
+                if rep.years:
+                    EnrichStage(s).run()
+                    s.commit()
+        except Exception as exc:  # the orders are published without it; the page shows the failure
+            log.exception("the annual results could not be read")
+            return {"job": "fundamentals", "ok": False, "seconds": round(time.monotonic() - t0, 1),
+                    "summary": f"Annual results could not be read ({type(exc).__name__}: {exc})"[:400]}
+        return {"job": "fundamentals", "ok": True, "seconds": round(time.monotonic() - t0, 1),
+                "summary": rep.summary()}
 
     def saved_feed(self, w) -> dict | None:
         """Read the copies of NSE's live feed that the nse-feed job saved since the last run (govorders.nsefeed):

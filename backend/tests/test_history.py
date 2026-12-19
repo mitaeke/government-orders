@@ -371,3 +371,45 @@ def test_filings_are_read_again_from_yesterday_never_today(session, tmp_path, mo
     captured = [c for c in bf.calls if c[0] == "capture"]
     yesterday = newest - timedelta(days=1)
     assert captured[0] == ("capture", yesterday - timedelta(days=history.REREAD_BLOCK_DAYS - 1), yesterday)
+
+
+def test_the_annual_results_the_orders_need_are_read_in_a_history_run(session, tmp_path):
+    """Before walking on, a run reads the annual results its orders need (govorders.fundamentals) within its share
+    of the budget, then rebuilds the orders so they are measured against them."""
+    import json
+    from types import SimpleNamespace
+
+    from sqlalchemy import select
+
+    import govorders.history as history
+    from govorders.db.models import AnnualResult, Company, IngestState, OrderEvent
+
+    until = TO - timedelta(days=10)
+    session.add(IngestState(key=HISTORY_KEY, value={"to": TO.isoformat(), "floor": until.isoformat(),
+                                                    "from": until.isoformat(), "complete": True, "runs": 2}))
+    session.add(IngestState(key=history.MARKET_KEY, value={"version": history.MARKET_VERSION, "next": "2000-01-01",
+                                                           "until": until.isoformat(), "done": True}))
+    c = Company(name="Acme Ltd", bse_scrip=500001)
+    session.add(c)
+    session.flush()
+    session.add(OrderEvent(key="e1", company_id=c.id, company_name="Acme Ltd", ist_date=TO, fy="FY27", fy_q="FY27-Q3",
+                           needs_review=False, value_basis="exact", value_inr_min=10**8, value_inr_max=10**8,
+                           value_inr_sort=10**8, amount="100000000", currency="INR"))
+    session.commit()
+    rows = [("Type", "Audited"), ("Date Begin", "01-Apr-25"), ("Date End", "31-Mar-26"),
+            ("Net Sales/Revenue From Operations", "1000.00"), ("Other Income", "0.00"), ("Total Income", "1000.00")]
+    year = json.dumps({"table1": [{"fld_desc": d, "Value": v} for d, v in rows]})
+
+    class Bse:
+        def results_summary(self, scrip):
+            return json.dumps({"resultinS": [{"LFY": "https://x/results.aspx?qtr=129.50"}]})
+
+        def results_period(self, scrip, code, *, consolidated):
+            return "" if consolidated else year
+
+    walk, bf = _walk(session, tmp_path)
+    bf.capturer = SimpleNamespace(bse=Bse())
+    rep = walk.run(HistoryOptions(to=TO, floor=until, budget_s=3600))
+    assert rep.fund_years == 1 and ("finish",) in bf.calls
+    assert "Annual results of 1 companies: 1 years read (1 used" in rep.summary()
+    assert session.scalar(select(AnnualResult.revenue_inr)) == 1_000_000_000

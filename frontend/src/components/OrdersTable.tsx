@@ -181,6 +181,18 @@ export function OrdersTable({ filters, qs, update, showSection }: { filters: Fil
         ),
         cell: (c) => <div className="tnum text-right text-ink">{pct(c.getValue())}</div>,
       }),
+      col.accessor((o) => o.revenue_pct ?? null, {
+        id: "revenue_pct",
+        header: () => (
+          <span
+            className="block text-right"
+            title="Order value as % of the company's revenue in its last financial year whose results were out before the order (consolidated when it files them)"
+          >
+            % revenue
+          </span>
+        ),
+        cell: (c) => <div className="tnum text-right text-ink">{pct(c.getValue())}</div>,
+      }),
       col.display({
         id: "filed",
         header: "Filed on",

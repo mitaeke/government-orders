@@ -37,6 +37,11 @@ BHAVCOPY_URL = f"{BSE_WWW}/download/BhavCopy/Equity/BhavCopy_BSE_CM_0_0_0_{{ymd}
 # the bhavcopy before UDiFF (2024): a zip named by the day as DDMMYY
 BHAVCOPY_OLD_URL = f"{BSE_WWW}/download/BhavCopy/Equity/EQ_ISINCODE_{{dmy}}.zip"
 
+# financial results as data (govorders.fundamentals): the latest periods of a company, and one period's figures
+RESULTS_SUMMARY = f"{BSE_API}/TabResults_PAR/w"
+RESULTS_STANDALONE = f"{BSE_API}/Corp_detailedResult_Transpose_ng/w"
+RESULTS_CONSOLIDATED = f"{BSE_API}/Corp_BSEDnBResults_SEBI_Consolidated_Res_ng/w"
+
 ORDER_CATEGORY = "Company Update"
 ORDER_SUBCATEGORY = "Award of Order / Receipt of Order"
 
@@ -144,6 +149,31 @@ class BseSource:
             if not p.rows or seen >= p.total or len(p.rows) < PAGE_SIZE:
                 break
             page += 1
+
+    # -- financial results ------------------------------------------------------------------------
+    def _api_text(self, url: str, params: dict) -> str:
+        """An API answer as text, from a warmed-up session (warmed again once if it has expired)."""
+        self.warm_up()
+        try:
+            resp = self.client.get(url, params=params, headers=API_HEADERS, retries=2)
+        except FetchError as exc:
+            if exc.status != 403:
+                raise
+            self.warm_up(force=True)
+            resp = self.client.get(url, params=params, headers=API_HEADERS, retries=2)
+        return resp.text
+
+    def results_summary(self, scrip: str) -> str:
+        """The company's latest results (its last year and quarters, with their period codes)."""
+        return self._api_text(RESULTS_SUMMARY, {"scripcode": scrip, "tabtype": "RESULTS"})
+
+    def results_period(self, scrip: str, code: str, *, consolidated: bool) -> str:
+        """One period's results (``code``: "129.50" for the year to March 2026), consolidated or standalone; an
+        empty answer when the company filed none of that kind."""
+        if consolidated:
+            return self._api_text(RESULTS_CONSOLIDATED, {"type1": "c", "strtype": code, "strscripcd": scrip,
+                                                         "strscripname": "", "strresultType": "", "action": "show"})
+        return self._api_text(RESULTS_STANDALONE, {"Scrip_cd": scrip, "Qtr": code})
 
     # -- attachments ----------------------------------------------------------------------------
     @staticmethod

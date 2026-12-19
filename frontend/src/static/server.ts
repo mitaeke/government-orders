@@ -424,6 +424,8 @@ export function orderOut(e: Rec, section: string, f: Filters): Rec {
     period_months: e.period_months, on_bse: e.on_bse, on_nse: e.on_nse, has_xbrl: e.has_xbrl,
     first_exchange: e.first_exchange, exchange_lag_s: e.exchange_lag_s, n_members: e.n_members,
     dedup_rule: e.dedup_rule, materiality_pct: e.materiality_pct, sector: e.sector,
+    revenue_pct: e.revenue_pct ?? null,
+    revenue: e.revenue_inr ? { cr: cr(e.revenue_inr), fy_end: e.revenue_fy_end ?? null, basis: e.revenue_basis ?? null } : null,
     needs_review: e.needs_review,
     review_reasons: e.review_reasons || [],
     text_only: isTrue(e.text_only),

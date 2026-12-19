@@ -107,6 +107,8 @@ pay, and it keeps working without Claude. See **[docs/GITHUB.md](docs/GITHUB.md)
   fallback. It catches up on the week's filings, then publishes.
 - Every afternoon, until it is done, it also reads about four hours of BSE's archive for the Historical
   orders tab, newest days first, back to 1 April 2015 (about 8–10 daily runs in all).
+- Each order is measured against its company's revenue too: the last financial year whose results were out
+  before the order, from BSE's own results data (`govorders/fundamentals.py`), read by the daily and weekly runs.
 - A second, one-minute workflow (`.github/workflows/nse-feed.yml`) saves NSE's live feed twice a day. The
   feed holds only the current day, and the weekly run reads the copies, so orders of companies listed only
   on NSE are read from their documents too.

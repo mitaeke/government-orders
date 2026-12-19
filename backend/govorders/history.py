@@ -57,6 +57,7 @@ MARKET_SHARE = 0.4  # of a run's time budget, at most, for re-reading days walke
 REREAD_KEY = "history:reread"
 REREAD_BLOCK_DAYS = 7  # days of filings downloaded and read again at a time
 REREAD_SHARE = 0.6  # of a run's time budget (counted from its start, the market re-read included), at most
+FUND_SHARE = 0.75  # likewise for the annual results the orders need (govorders.fundamentals)
 
 
 @dataclass
@@ -84,6 +85,9 @@ class HistoryReport:
     reread_days: int = 0  # days whose filings were downloaded and read again with this version's rules
     reread_filings: int = 0
     reread_done: bool = True  # every filing of the days walked has been read with this version's rules
+    fund_years: int = 0  # company-years of annual results read
+    fund_left: int = 0  # company-years the orders need that are still to be read
+    fund: str | None = None
     complete: bool = False
     stopped: str | None = None
     finish: dict = field(default_factory=dict)
@@ -99,6 +103,8 @@ class HistoryReport:
         if self.reread_days or not self.reread_done:
             parts.append(f"{self.reread_filings} filings of {self.reread_days} days read again with the current rules"
                          + ("" if self.reread_done else " (more next run)"))
+        if self.fund:
+            parts.append(self.fund)
         if self.complete:
             parts.append("the walk is complete")
         if self.stopped:
@@ -299,6 +305,21 @@ class HistoryWalk:
         if rep.reread_days:
             self.progress(f"history: filings read again back to {st['next']}" + (" (done)" if st.get("done") else ""))
 
+    def fundamentals_backfill(self, opts: HistoryOptions, rep: HistoryReport, t0: float) -> None:
+        """The annual results the orders need (govorders.fundamentals), newest orders' companies first, until
+        FUND_SHARE of the run's budget is spent (counted from its start)."""
+        from govorders.fundamentals import Fundamentals
+
+        bse = getattr(getattr(self.bf, "capturer", None), "bse", None)
+        budget = opts.budget_s * FUND_SHARE - (self.clock() - t0)
+        if bse is None or budget <= 0:
+            return
+        fr = Fundamentals(self.s, bse, clock=self.clock).run(budget)
+        rep.fund_years, rep.fund_left = fr.years, fr.left
+        if fr.years or fr.left:
+            rep.fund = fr.summary()
+            self.progress(f"history: {fr.summary()}")
+
     # -- the run --------------------------------------------------------------------------------------------
     def run(self, opts: HistoryOptions, *, newest: date | None = None) -> HistoryReport:
         """``newest``: the live data's last day, where re-reading the market data of days walked before starts
@@ -312,6 +333,7 @@ class HistoryWalk:
             self.progress(f"history: a new walk back from {opts.to} to {opts.floor}")
         self.market_backfill(opts, rep, t0, newest=newest or opts.to)
         self.reread_backfill(opts, rep, t0, newest=newest or opts.to)
+        self.fundamentals_backfill(opts, rep, t0)
         longest = 0.0
         while True:
             nxt = next_chunk(state, opts)
@@ -340,7 +362,7 @@ class HistoryWalk:
             else state
         rep.oldest = state.get("from") if state else None
         rep.complete = bool(state and state.get("complete"))
-        if opts.finish and (rep.chunks or rep.market_days or rep.reread_days):
+        if opts.finish and (rep.chunks or rep.market_days or rep.reread_days or rep.fund_years):
             from govorders.backfill import BackfillOptions, BackfillReport
 
             brep = BackfillReport()

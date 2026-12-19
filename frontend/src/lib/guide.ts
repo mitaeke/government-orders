@@ -33,7 +33,7 @@ export const TAB_GUIDES: TabGuide[] = [
       "Live tracking (every BSE filing, NSE's daily files and live feed) began on 8 November 2026; days before that come from BSE's archive (see Historical orders), so until early February 2027 the start of the window has BSE filings only.",
       "NSE's live feed holds only the current day and is where NSE links its documents, so it is saved twice a day (18:47 and 23:17 IST) from 19 December 2026 and read by the weekly update: orders of companies listed only on NSE are read from their documents too. Before that, most of them were seen in NSE's daily list only, without a document.",
     ],
-    figures: ["Disclosed value and bands", "Section and government holding", "Size bands", "Materiality (filter)"],
+    figures: ["Disclosed value and bands", "Section and government holding", "Size bands", "Materiality (filter)", "Against revenue"],
   },
   {
     page: "history",
@@ -159,6 +159,10 @@ export const CALCULATIONS: Calculation[] = [
   {
     name: "Materiality",
     how: "Order value ÷ the company's market cap at the last close before the market could react (T0) × 100. The market cap comes from NSE's market-cap file of that day; else the close × the share count; else the BSE scrip master's figure scaled by the price change; and only as a last resort the scrip master's figure itself. Each is shown with the day it is as on. A share count or figure dated more than 60 days from the news is not used, so an old order gets no materiality rather than one against today's market cap (NSE's daily files carry market caps only from 2024).",
+  },
+  {
+    name: "Against revenue",
+    how: "Order value ÷ the company's revenue from operations in its last financial year whose results were due before the order × 100. A year's results are due 60 days after it ends (SEBI's deadline; 31 July 2020 for 2019-20), so an order of 15 May 2026 is measured against 2024-25 and one of 15 June 2026 against 2025-26, never a later year. The group's revenue (consolidated) when the company files consolidated results, else its own (standalone); the order shows which, and the year. The figures are BSE's own results data, from the XBRL the company filed, used only if they add up (revenue + other income = total income, a twelve-month year). Banks, financial companies and companies listed only on NSE have none. A large share of a year's revenue is not that much revenue next year: orders are executed over months or years.",
   },
   {
     name: "Reaction day (T0)",

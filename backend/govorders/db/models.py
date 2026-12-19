@@ -62,6 +62,7 @@ class Company(TimestampMixin, Base):
     source: Mapped[str] = mapped_column(String(40), default="master")  # master | announcement | xbrl
     # active | suspended | delisted (BSE's scrip master; listed on NSE counts as active); None: not in a master
     listing_status: Mapped[str | None] = mapped_column(String(16))
+    fy_end_month: Mapped[int | None] = mapped_column(Integer)  # the month its financial year ends (3: March)
 
     isins: Mapped[list[CompanyIsin]] = relationship(back_populates="company", cascade="all, delete-orphan")
 
@@ -322,6 +323,11 @@ class OrderEvent(ValueColumns, ClassColumns, TimestampMixin, Base):
     n_members: Mapped[int] = mapped_column(Integer, default=1)
     dedup_rule: Mapped[str | None] = mapped_column(String(60))
     materiality_pct: Mapped[float | None] = mapped_column(Float)  # value / market cap
+    # value / the revenue of the last financial year whose results were due before the order (annual_results)
+    revenue_pct: Mapped[float | None] = mapped_column(Float)
+    revenue_inr: Mapped[int | None] = mapped_column(BigInteger)
+    revenue_fy_end: Mapped[date | None] = mapped_column(Date)
+    revenue_basis: Mapped[str | None] = mapped_column(String(16))  # consolidated | standalone
     sector: Mapped[str | None] = mapped_column(String(60))
     # held only because its value or awarder was read from the filing's prose (govorders.review.queue.text_only)
     text_only: Mapped[bool | None] = mapped_column(Boolean)
@@ -493,6 +499,31 @@ class MarketCap(Base):
     mcap_inr: Mapped[int] = mapped_column(BigInteger)
     shares: Mapped[int | None] = mapped_column(BigInteger)
     source: Mapped[str] = mapped_column(String(24))  # nse_mcap | bse_derived
+
+
+class AnnualResult(Base):
+    """A company's results for one financial year, as BSE keeps them as data (govorders.fundamentals): the group's
+    (consolidated) when it files them, else the company's own (standalone).  ``status`` "ok" rows passed the
+    checks; "missing" (nothing filed of either kind) and "unchecked" (figures that do not add up) are kept so the
+    year is not asked for again at once, and never used."""
+
+    __tablename__ = "annual_results"
+    __table_args__ = (UniqueConstraint("company_id", "fy_end"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    fy_end: Mapped[date] = mapped_column(Date, index=True)
+    fy_begin: Mapped[date | None] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(12))  # ok | missing | unchecked
+    basis: Mapped[str | None] = mapped_column(String(16))  # consolidated | standalone
+    audited: Mapped[bool | None] = mapped_column(Boolean)
+    revenue_inr: Mapped[int | None] = mapped_column(BigInteger)  # revenue from operations
+    other_income_inr: Mapped[int | None] = mapped_column(BigInteger)
+    total_income_inr: Mapped[int | None] = mapped_column(BigInteger)
+    net_profit_inr: Mapped[int | None] = mapped_column(BigInteger)
+    period_code: Mapped[str | None] = mapped_column(String(12))  # BSE's code for the year, e.g. "129.50"
+    note: Mapped[str | None] = mapped_column(String(300))
+    fetched_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
 
 class CorporateAction(Base):

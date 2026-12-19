@@ -158,6 +158,9 @@ def order_out(ev: OrderEvent, section: str, f: OrderFilters) -> dict[str, Any]:
         "period_months": ev.period_months, "on_bse": ev.on_bse, "on_nse": ev.on_nse, "has_xbrl": ev.has_xbrl,
         "first_exchange": ev.first_exchange, "exchange_lag_s": ev.exchange_lag_s, "n_members": ev.n_members,
         "dedup_rule": ev.dedup_rule, "materiality_pct": ev.materiality_pct, "sector": ev.sector,
+        "revenue_pct": ev.revenue_pct,
+        "revenue": ({"cr": _cr(ev.revenue_inr), "fy_end": ev.revenue_fy_end, "basis": ev.revenue_basis}
+                    if ev.revenue_inr else None),
         "needs_review": ev.needs_review,
         "review_reasons": ev.review_reasons or [],
         "text_only": bool(ev.text_only),

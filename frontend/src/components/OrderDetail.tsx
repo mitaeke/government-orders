@@ -7,6 +7,7 @@ import {
   istDateTime,
   lag,
   MARKET_FLAGS,
+  monthLabel,
   MCAP_SOURCES,
   OWNERSHIP,
   pct,
@@ -295,6 +296,21 @@ export function OrderDetailBody({ o, reasons }: { o: OrderDetail; reasons?: (r: 
             />
           )}
           {o.materiality_pct !== null && <Fact k="Materiality" v={`${pct(o.materiality_pct)} of market cap`} />}
+          {o.revenue_pct != null && o.revenue && (
+            <Fact
+              k="Against revenue"
+              v={
+                <span>
+                  {pct(o.revenue_pct)} of a year's revenue
+                  <span className="block text-[11px] text-ink-2">
+                    ₹{cr(o.revenue.cr)} Cr in the year to {o.revenue.fy_end ? monthLabel(o.revenue.fy_end) : "–"},{" "}
+                    {o.revenue.basis === "consolidated" ? "the group's (consolidated)" : "the company's own (standalone)"}: the
+                    last year whose results were out before this order
+                  </span>
+                </span>
+              }
+            />
+          )}
           {o.period_months !== null && <Fact k="Execution period" v={`${o.period_months} months`} />}
         </dl>
         {o.nature && (
