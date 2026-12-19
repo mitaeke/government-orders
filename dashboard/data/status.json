@@ -1,12 +1,18 @@
 {
- "updated_at": "2026-12-18T16:05:58+00:00",
- "ok": true,
+ "updated_at": "2026-12-18T21:28:07+00:00",
+ "ok": false,
  "runs": [
   {
    "job": "history",
+   "ok": false,
+   "seconds": 4965.8,
+   "summary": "History walk failed (ChunkedEncodingError: ('Connection broken: IncompleteRead(161265 bytes read, 433490 more expected)', IncompleteRead(161265 bytes read, 433490 more expected)))"
+  },
+  {
+   "job": "rebuild",
    "ok": true,
-   "seconds": 13428.2,
-   "summary": "history: 329 days in 47 chunks back to 2024-01-28; downloads=2490 failures=0 new_filings=2528 extracted=2528 in 223.8 min; market data re-read for 727 days walked before"
+   "seconds": null,
+   "summary": "Orders rebuilt once with this version's rules (new fields reach every order)."
   }
  ],
  "sources": {
@@ -40,19 +46,19 @@
  },
  "orders": 334,
  "new_orders": 0,
- "pipeline": "m1.12",
- "run_url": "https://github.com/mitaeke/government-orders/actions/runs/50294147449",
+ "pipeline": "m1.13",
+ "run_url": "https://github.com/mitaeke/government-orders/actions/runs/50353051152",
  "every_hours": 168,
  "history": {
   "floor": "2015-04-01",
-  "from": "2024-01-28",
+  "from": "2022-12-18",
   "to": "2026-11-07",
   "complete": false,
-  "runs": 3,
-  "last_run": "2026-12-18T16:04:22+00:00",
-  "orders": 4383,
-  "read_from_text": 360,
-  "held": 4561
+  "runs": 4,
+  "last_run": "2026-12-18T21:23:07+00:00",
+  "orders": 4930,
+  "read_from_text": 450,
+  "held": 5551
  },
  "app": {
   "events": 855,
