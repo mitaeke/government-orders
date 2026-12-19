@@ -632,3 +632,19 @@ def test_events_built_by_an_older_dedup_are_rebuilt_once(cloud):
         assert evs and all(ev.provenance["dedup_version"] == DEDUP_VERSION for ev in evs)
         assert all(ev.text_only is not None for ev in evs)
     assert [r["job"] for r in run.run("poll")["runs"]] == ["poll"]  # once
+
+
+def test_a_run_catches_up_whenever_the_whole_days_stop_short_of_yesterday(cloud):
+    """A push started a run on 18 Dec 2026, so the catch-up's last success was less than a day old at the weekly
+    run of 19 Dec and 18 Dec would have waited a week: a run catches up whenever yesterday is not whole."""
+    make, _data, eng = cloud
+    run, fw = make(due=False, ok=True, through="2026-12-02")
+    with Session(eng) as s:
+        s.merge(IngestState(key=CURSOR_KEY, value={"start": "2026-11-21", "through": "2026-12-01"},
+                            updated_at=datetime.now(UTC)))
+        s.commit()
+    run.run("poll")
+    assert fw.ran == ["nightly", "poll"]
+    run2, fw2 = make(due=False, ok=True, through="2026-12-02")
+    run2.run("poll")  # yesterday is whole now: a poll only
+    assert fw2.ran == ["poll"]

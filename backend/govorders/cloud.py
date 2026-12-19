@@ -330,6 +330,17 @@ class CloudRun:
             return self._worker_factory(cfg)
         return Worker(cfg, settings=self.settings, session_factory=self._session_factory)
 
+    def catchup_behind(self) -> bool:
+        """The days the catch-up made whole stop short of yesterday. Its own rule (the last success more than a
+        day old) suits a machine that runs every night; a weekly run that comes within a day of another run (one
+        a push started) would otherwise leave the days between for the next week."""
+        from govorders.backfill import CURSOR_KEY
+
+        with self.session() as s:
+            row = s.get(IngestState, CURSOR_KEY)
+            through = (row.value or {}).get("through") if row is not None else None
+        return bool(through) and date.fromisoformat(through) < self.today() - timedelta(days=1)
+
     def catchup_gap(self) -> dict | None:
         """Days the catch-up can no longer reach (the update was off for longer than it looks back)."""
         from govorders.backfill import CURSOR_KEY
@@ -370,7 +381,7 @@ class CloudRun:
         runs: list[str] = []
         # NSE's feed saved between runs: read before the catch-up, whose NSE daily list then finds its filings
         extra = [e for e in (self.saved_feed(w),) if e is not None]
-        if job == "nightly" or w.catchup_due():
+        if job == "nightly" or w.catchup_due() or self.catchup_behind():
             runs.append("nightly")
             w.run_job("nightly")
         if job == "poll":
