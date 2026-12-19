@@ -1,6 +1,6 @@
 {"rows": [
-{"metric": "filings_captured", "label": "Filings captured from BSE and NSE", "value": 35060},
-{"metric": "filings_read", "label": "Filings read (subject could hold an order)", "value": 15917},
+{"metric": "filings_captured", "label": "Filings captured from BSE and NSE", "value": 35503},
+{"metric": "filings_read", "label": "Filings read (subject could hold an order)", "value": 15990},
 {"metric": "order_items", "label": "Orders found in them", "value": 11707},
 {"metric": "held_items", "label": "Held for a reviewer (value or buyer not confirmed)", "value": 6268},
 {"metric": "accepted_items", "label": "Accepted and published", "value": 5439},
