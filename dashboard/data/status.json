@@ -1,12 +1,12 @@
 {
- "updated_at": "2026-12-19T19:30:09+00:00",
+ "updated_at": "2026-12-20T19:45:43+00:00",
  "ok": true,
  "runs": [
   {
    "job": "history",
    "ok": true,
-   "seconds": 14016.1,
-   "summary": "history: 112 days in 16 chunks back to 2022-08-28; downloads=420 failures=0 new_filings=430 extracted=430 in 233.6 min; 3766 filings of 266 days read again with the current rules (more next run); Annual results of 220 companies: 604 years read (537 used, 62 not filed, 5 not adding up); 654 more next run."
+   "seconds": 14224.4,
+   "summary": "history: 133 days in 19 chunks back to 2022-04-17; downloads=434 failures=0 new_filings=443 extracted=443 in 237.1 min; 3100 filings of 252 days read again with the current rules (more next run); Annual results of 291 companies: 676 years read (601 used, 67 not filed, 8 not adding up); 390 more next run."
   }
  ],
  "sources": {
@@ -39,20 +39,20 @@
   "silent_errors": 0
  },
  "orders": 342,
- "new_orders": 1,
+ "new_orders": 0,
  "pipeline": "m1.14",
- "run_url": "https://github.com/mitaeke/government-orders/actions/runs/50505682287",
+ "run_url": "https://github.com/mitaeke/government-orders/actions/runs/50646034733",
  "every_hours": 168,
  "history": {
   "floor": "2015-04-01",
-  "from": "2022-08-28",
+  "from": "2022-04-17",
   "to": "2026-11-07",
   "complete": false,
-  "runs": 5,
-  "last_run": "2026-12-19T19:28:22+00:00",
-  "orders": 5009,
-  "read_from_text": 481,
-  "held": 5749
+  "runs": 6,
+  "last_run": "2026-12-20T19:43:38+00:00",
+  "orders": 5118,
+  "read_from_text": 535,
+  "held": 5887
  },
  "app": {
   "events": 868,
