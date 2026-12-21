@@ -702,6 +702,25 @@ def enrich(verbose: bool = False) -> None:
         typer.echo(json.dumps(EnrichStage(session).run().as_dict(), indent=1, default=str))
 
 
+@app.command("financials")
+def financials(minutes: float = typer.Option(20.0, help="time budget"), verbose: bool = False) -> None:
+    """Read the companies' latest TTM and balance sheets from BSE and their results PDFs (newest orders' companies
+    first), then measure the orders again."""
+    _setup_logging(verbose)
+    from govorders.db.base import init_db, session_scope
+    from govorders.enrich.stage import EnrichStage
+    from govorders.financials import Financials
+    from govorders.sources.bse import BseSource
+    from govorders.sources.http import PoliteClient
+
+    init_db()
+    with session_scope() as session:
+        rep = Financials(session, BseSource(PoliteClient(get_settings()))).run(minutes * 60)
+        typer.echo(rep.summary())
+        if rep.companies:
+            EnrichStage(session).run()
+
+
 @app.command("eval")
 def eval_labels(
     labels: list[str] = typer.Argument(None, help="Label files (default: eval/labels/*.yaml)."),

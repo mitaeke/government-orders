@@ -58,6 +58,7 @@ REREAD_KEY = "history:reread"
 REREAD_BLOCK_DAYS = 7  # days of filings downloaded and read again at a time
 REREAD_SHARE = 0.6  # of a run's time budget (counted from its start, the market re-read included), at most
 FUND_SHARE = 0.75  # likewise for the annual results the orders need (govorders.fundamentals)
+FIN_SHARE = 0.85  # likewise for the companies' TTM and balance sheets from their results (govorders.financials)
 
 
 @dataclass
@@ -88,6 +89,9 @@ class HistoryReport:
     fund_years: int = 0  # company-years of annual results read
     fund_left: int = 0  # company-years the orders need that are still to be read
     fund: str | None = None
+    fin_companies: int = 0  # companies whose latest financials were read
+    fin_left: int = 0
+    fin: str | None = None
     complete: bool = False
     stopped: str | None = None
     finish: dict = field(default_factory=dict)
@@ -105,6 +109,8 @@ class HistoryReport:
                          + ("" if self.reread_done else " (more next run)"))
         if self.fund:
             parts.append(self.fund)
+        if self.fin:
+            parts.append(self.fin)
         if self.complete:
             parts.append("the walk is complete")
         if self.stopped:
@@ -320,6 +326,27 @@ class HistoryWalk:
             rep.fund = fr.summary()
             self.progress(f"history: {fr.summary()}")
 
+    def financials_backfill(self, opts: HistoryOptions, rep: HistoryReport, t0: float) -> None:
+        """The companies' latest financials (govorders.financials), newest orders' companies first, until FIN_SHARE
+        of the run's budget is spent (counted from its start)."""
+        from govorders.financials import Financials
+
+        bse = getattr(getattr(self.bf, "capturer", None), "bse", None)
+        budget = opts.budget_s * FIN_SHARE - (self.clock() - t0)
+        if bse is None or budget <= 0:
+            return
+        try:
+            fr = Financials(self.s, bse, clock=self.clock).run(budget)
+        except Exception as exc:  # the walk goes on without them; the run's summary says so
+            log.exception("history: the financials could not be read")
+            self.s.rollback()
+            rep.fin = f"financials could not be read ({type(exc).__name__}: {exc})"[:300]
+            return
+        rep.fin_companies, rep.fin_left = fr.companies, fr.left
+        if fr.companies or fr.left or fr.stopped:
+            rep.fin = fr.summary()
+            self.progress(f"history: {fr.summary()}")
+
     # -- the run --------------------------------------------------------------------------------------------
     def run(self, opts: HistoryOptions, *, newest: date | None = None) -> HistoryReport:
         """``newest``: the live data's last day, where re-reading the market data of days walked before starts
@@ -334,6 +361,7 @@ class HistoryWalk:
         self.market_backfill(opts, rep, t0, newest=newest or opts.to)
         self.reread_backfill(opts, rep, t0, newest=newest or opts.to)
         self.fundamentals_backfill(opts, rep, t0)
+        self.financials_backfill(opts, rep, t0)
         longest = 0.0
         while True:
             nxt = next_chunk(state, opts)
@@ -362,7 +390,7 @@ class HistoryWalk:
             else state
         rep.oldest = state.get("from") if state else None
         rep.complete = bool(state and state.get("complete"))
-        if opts.finish and (rep.chunks or rep.market_days or rep.reread_days or rep.fund_years):
+        if opts.finish and (rep.chunks or rep.market_days or rep.reread_days or rep.fund_years or rep.fin_companies):
             from govorders.backfill import BackfillOptions, BackfillReport
 
             brep = BackfillReport()

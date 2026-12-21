@@ -64,6 +64,7 @@ def _raw_day(name: str) -> date | None:
 
 
 FUND_MINUTES = 15  # a weekly run's time for the annual results the orders need (the history runs do the rest)
+FIN_MINUTES = 20  # likewise for the companies' TTM and balance sheets (govorders.financials), new orders' first
 REBUILD_ENTRY = {"job": "rebuild", "ok": True, "seconds": None,
                  "summary": "Orders rebuilt once with this version's rules (new fields reach every order)."}
 
@@ -392,6 +393,7 @@ class CloudRun:
         if self.refresh_events():
             extra.append(dict(REBUILD_ENTRY))
         extra += [e for e in (self.fundamentals(w),) if e is not None]
+        extra += [e for e in (self.financials(w),) if e is not None]
         return self.publish(previous, runs, extra=extra)
 
     def fundamentals(self, w) -> dict | None:
@@ -417,6 +419,32 @@ class CloudRun:
             return {"job": "fundamentals", "ok": False, "seconds": round(time.monotonic() - t0, 1),
                     "summary": f"Annual results could not be read ({type(exc).__name__}: {exc})"[:400]}
         return {"job": "fundamentals", "ok": True, "seconds": round(time.monotonic() - t0, 1),
+                "summary": rep.summary()}
+
+    def financials(self, w) -> dict | None:
+        """The companies' latest TTM and balance sheets (govorders.financials) within FIN_MINUTES, new orders'
+        companies first, then the orders and companies measured again: the run's entry, or None when this run cannot
+        reach BSE."""
+        import time
+
+        from govorders.enrich.stage import EnrichStage
+        from govorders.financials import Financials
+
+        bse = getattr(w.capturer(), "bse", None) if hasattr(w, "capturer") else None
+        if bse is None:
+            return None
+        t0 = time.monotonic()
+        try:
+            with self.session() as s:
+                rep = Financials(s, bse).run(FIN_MINUTES * 60)
+                if rep.companies:
+                    EnrichStage(s).run()
+                    s.commit()
+        except Exception as exc:  # the orders are published without it; the page shows the failure
+            log.exception("the financials could not be read")
+            return {"job": "financials", "ok": False, "seconds": round(time.monotonic() - t0, 1),
+                    "summary": f"Financials could not be read ({type(exc).__name__}: {exc})"[:400]}
+        return {"job": "financials", "ok": True, "seconds": round(time.monotonic() - t0, 1),
                 "summary": rep.summary()}
 
     def saved_feed(self, w) -> dict | None:

@@ -148,6 +148,9 @@ export interface OrderRow {
   /** the order against the revenue of the company's last year whose results were due before it */
   revenue_pct?: number | null;
   revenue?: { cr: number | null; fy_end: string | null; basis: string | null } | null;
+  /** the order against the revenue of the company's last four quarters whose results were out by its day */
+  ttm_revenue_pct?: number | null;
+  ttm_revenue?: { cr: number | null; end: string | null; basis: string | null } | null;
   /** the order against the company's own record */
   record?: { x_median: number | null; prior_orders: number | null; prior_bigger: string | null; nth_from_buyer: number | null };
   /** facts worth checking: revenue_2x | buyer_unknown | runup | burst | sme_first_foreign */

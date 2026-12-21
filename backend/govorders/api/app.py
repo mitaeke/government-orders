@@ -166,6 +166,9 @@ def order_out(ev: OrderEvent, section: str, f: OrderFilters) -> dict[str, Any]:
         "caution": ev.caution or [],
         "revenue": ({"cr": _cr(ev.revenue_inr), "fy_end": ev.revenue_fy_end, "basis": ev.revenue_basis}
                     if ev.revenue_inr else None),
+        "ttm_revenue_pct": ev.ttm_revenue_pct,
+        "ttm_revenue": ({"cr": _cr(ev.ttm_revenue_inr), "end": ev.ttm_end, "basis": ev.ttm_basis}
+                        if ev.ttm_revenue_inr else None),
         "needs_review": ev.needs_review,
         "review_reasons": ev.review_reasons or [],
         "text_only": bool(ev.text_only),

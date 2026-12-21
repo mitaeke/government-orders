@@ -328,6 +328,11 @@ class OrderEvent(ValueColumns, ClassColumns, TimestampMixin, Base):
     revenue_inr: Mapped[int | None] = mapped_column(BigInteger)
     revenue_fy_end: Mapped[date | None] = mapped_column(Date)
     revenue_basis: Mapped[str | None] = mapped_column(String(16))  # consolidated | standalone
+    # the order against the company's revenue of the twelve months to its last quarter with results out by the order
+    ttm_revenue_pct: Mapped[float | None] = mapped_column(Float)
+    ttm_revenue_inr: Mapped[int | None] = mapped_column(BigInteger)
+    ttm_end: Mapped[date | None] = mapped_column(Date)  # the last of the four quarters
+    ttm_basis: Mapped[str | None] = mapped_column(String(16))
     # the order against the company's own record (enrich), and facts worth checking (caution codes)
     x_median: Mapped[float | None] = mapped_column(Float)  # value / the company's median order of the 3 years before
     prior_orders: Mapped[int | None] = mapped_column(Integer)  # the company's earlier orders in the data
@@ -529,6 +534,73 @@ class AnnualResult(Base):
     net_profit_inr: Mapped[int | None] = mapped_column(BigInteger)
     period_code: Mapped[str | None] = mapped_column(String(12))  # BSE's code for the year, e.g. "129.50"
     note: Mapped[str | None] = mapped_column(String(300))
+    fetched_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+
+class QuarterlyResult(Base):
+    """One quarter's results as BSE keeps them as data (₹, govorders.financials): four of them anchor a TTM read from
+    a results PDF, and each order's TTM revenue on its day sums the four whose results were out by then
+    (``filed_on``, from BSE's results listing; else the day the rules gave the company to file them)."""
+
+    __tablename__ = "quarterly_results"
+    __table_args__ = (UniqueConstraint("company_id", "basis", "period_end"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    basis: Mapped[str] = mapped_column(String(16))  # consolidated | standalone
+    period_end: Mapped[date] = mapped_column(Date, index=True)
+    status: Mapped[str] = mapped_column(String(12))  # ok | missing
+    revenue_inr: Mapped[int | None] = mapped_column(BigInteger)
+    other_income_inr: Mapped[int | None] = mapped_column(BigInteger)
+    pbt_inr: Mapped[int | None] = mapped_column(BigInteger)
+    pbt_before_exceptional_inr: Mapped[int | None] = mapped_column(BigInteger)
+    net_profit_inr: Mapped[int | None] = mapped_column(BigInteger)
+    finance_costs_inr: Mapped[int | None] = mapped_column(BigInteger)
+    depreciation_inr: Mapped[int | None] = mapped_column(BigInteger)
+    filed_on: Mapped[date | None] = mapped_column(Date)
+    fetched_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+
+class CompanyFinancials(Base):
+    """A company's financials as of one quarter's results (govorders.financials): the trailing twelve months' (TTM)
+    profit and loss, and the balance sheet when that quarter's filing has one (September and March).
+
+    ``ttm_source``: "pdf" (the results PDF's columns, anchored on BSE's four quarters and each line checked, see
+    govorders.resultspdf) or "bse" (BSE's four quarters summed, when the PDF does not read). A line that failed its
+    check is left empty, with the reason in ``problems``. ``status``: read (TTM and balance sheet from the PDF) |
+    partial (some of it) | bse (BSE's quarters only) | missing (nothing to read yet)."""
+
+    __tablename__ = "company_financials"
+    __table_args__ = (UniqueConstraint("company_id", "period_end"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    period_end: Mapped[date] = mapped_column(Date, index=True)
+    status: Mapped[str] = mapped_column(String(12))
+    filed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)  # when the results reached BSE
+    attachment: Mapped[str | None] = mapped_column(String(200))  # the results PDF's name on BSE
+    unit: Mapped[str | None] = mapped_column(String(10))  # the statements' unit: crore | lakh | million | thousand
+    pages: Mapped[str | None] = mapped_column(String(40))  # the PDF's pages read, e.g. "11, 12"
+    # the trailing twelve months, ₹
+    ttm_basis: Mapped[str | None] = mapped_column(String(16))  # consolidated | standalone
+    ttm_source: Mapped[str | None] = mapped_column(String(8))  # pdf | bse
+    revenue_inr: Mapped[int | None] = mapped_column(BigInteger)
+    other_income_inr: Mapped[int | None] = mapped_column(BigInteger)
+    pbt_inr: Mapped[int | None] = mapped_column(BigInteger)
+    pbt_before_exceptional_inr: Mapped[int | None] = mapped_column(BigInteger)
+    pat_inr: Mapped[int | None] = mapped_column(BigInteger)  # profit for the period (with the minority's share)
+    pat_owners_inr: Mapped[int | None] = mapped_column(BigInteger)  # the company's owners' share
+    finance_costs_inr: Mapped[int | None] = mapped_column(BigInteger)
+    depreciation_inr: Mapped[int | None] = mapped_column(BigInteger)
+    ttm_checked: Mapped[list | None] = mapped_column(JsonValue)  # the lines that passed a check
+    # the balance sheet as on period_end, ₹
+    bs_basis: Mapped[str | None] = mapped_column(String(16))
+    book_value_inr: Mapped[int | None] = mapped_column(BigInteger)  # equity of the company's owners
+    borrowings_inr: Mapped[int | None] = mapped_column(BigInteger)  # non-current + current
+    cash_inr: Mapped[int | None] = mapped_column(BigInteger)  # cash and cash equivalents + other bank balances
+    total_assets_inr: Mapped[int | None] = mapped_column(BigInteger)
+    bs_notes: Mapped[list | None] = mapped_column(JsonValue)  # what was assumed ("no borrowings line")
+    problems: Mapped[list | None] = mapped_column(JsonValue)  # why a part was not used
     fetched_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
 

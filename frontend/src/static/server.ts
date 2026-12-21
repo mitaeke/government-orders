@@ -438,6 +438,8 @@ export function orderOut(e: Rec, section: string, f: Filters): Rec {
               nth_from_buyer: e.nth_from_buyer ?? null },
     caution: e.caution || [],
     revenue: e.revenue_inr ? { cr: cr(e.revenue_inr), fy_end: e.revenue_fy_end ?? null, basis: e.revenue_basis ?? null } : null,
+    ttm_revenue_pct: e.ttm_revenue_pct ?? null,
+    ttm_revenue: e.ttm_revenue_inr ? { cr: cr(e.ttm_revenue_inr), end: e.ttm_end ?? null, basis: e.ttm_basis ?? null } : null,
     needs_review: e.needs_review,
     review_reasons: e.review_reasons || [],
     text_only: isTrue(e.text_only),

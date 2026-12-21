@@ -66,6 +66,7 @@ class EnrichStats:
     schemes: int = 0
     with_mcap: int = 0
     with_revenue: int = 0
+    with_ttm: int = 0
     with_caution: int = 0
     with_reaction: int = 0
     complete_reaction: int = 0
@@ -126,6 +127,7 @@ class EnrichStage:
             self._tags(events, st)
             rows = self._market(events, st)
             self._revenue(events, st)
+            self._ttm_revenue(events, st)
             by_event = {r["event_id"]: r for r in rows}
             self._record(events, by_event, st)
             if rows:
@@ -268,6 +270,30 @@ class EnrichStage:
             ev.revenue_pct = revenue_pct(ev.value_inr_sort, r.revenue_inr)
             if ev.revenue_pct is not None:
                 st.with_revenue += 1
+
+    def _ttm_revenue(self, events: list[OrderEvent], st: EnrichStats) -> None:
+        """Each order against its company's revenue of the last four quarters whose results were out by its day
+        (govorders.financials; nothing when those quarters are not in)."""
+        from govorders.db.models import QuarterlyResult
+        from govorders.financials import ttm_known_on
+        from govorders.fundamentals import revenue_pct
+
+        quarters: dict[int, dict[str, dict[date, QuarterlyResult]]] = defaultdict(lambda: defaultdict(dict))
+        for r in self.s.scalars(select(QuarterlyResult).where(QuarterlyResult.status == "ok")):
+            quarters[r.company_id][r.basis][r.period_end] = r
+        months = {cid: m for cid, m in self.s.execute(select(Company.id, Company.fy_end_month)
+                                                      .where(Company.id.in_(list(quarters))))} if quarters else {}
+        for ev in events:
+            ev.ttm_revenue_pct = ev.ttm_revenue_inr = ev.ttm_end = ev.ttm_basis = None
+            if not ev.company_id or ev.company_id not in quarters or ev.ist_date is None:
+                continue
+            got = ttm_known_on(quarters[ev.company_id], ev.ist_date, months.get(ev.company_id) or 3)
+            if got is None:
+                continue
+            ev.ttm_revenue_inr, ev.ttm_end, ev.ttm_basis = got
+            ev.ttm_revenue_pct = revenue_pct(ev.value_inr_sort, ev.ttm_revenue_inr)
+            if ev.ttm_revenue_pct is not None:
+                st.with_ttm += 1
 
     def _record(self, events: list[OrderEvent], rows: dict[int, dict], st: EnrichStats) -> None:
         """Each order against its company's own record (its verified orders counted as inflow, earlier ones first),

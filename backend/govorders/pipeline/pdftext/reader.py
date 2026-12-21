@@ -60,7 +60,13 @@ def read_pdf(
     ocr: bool = True,
     tesseract_cmd: str | None = None,
     max_ocr_pages: int = 6,
+    tables: bool = True,
+    pages: Callable[[str], bool] | None = None,
 ) -> DocText:
+    """``tables``: look for ruled tables (slow on pages drawn with many lines; a results filing's statements are read
+    from their lines without them). ``pages``: lay out only the pages whose plain text (pdfium's, fast) it accepts;
+    the others are left out of the document (laying out a page whose drawing has millions of operations, such as a
+    scan's text layer, takes seconds)."""
     import pdfplumber
 
     if not content[:1024].lstrip().startswith(b"%PDF"):
@@ -72,7 +78,7 @@ def read_pdf(
     warnings: list[str] = []
     raw_pages: list[tuple[int, float, float, list[dict], list[Table], int]] = []
     try:
-        n_pages = _plumber_pages(pdfplumber, content, max_pages, raw_pages, warnings)
+        n_pages = _plumber_pages(pdfplumber, content, max_pages, raw_pages, warnings, tables=tables, wanted=pages)
     except Exception as exc:  # pdfminer raises a zoo of exception types
         msg = f"{type(exc).__name__}: {exc}"
         if "password" in msg.lower() or "encrypt" in msg.lower():
@@ -92,30 +98,61 @@ def read_pdf(
                    tesseract_cmd=tesseract_cmd, max_ocr_pages=max_ocr_pages)
 
 
-def _plumber_pages(pdfplumber, content: bytes, max_pages: int, raw_pages: list, warnings: list[str]) -> int:
+def _plumber_pages(pdfplumber, content: bytes, max_pages: int, raw_pages: list, warnings: list[str], *,
+                   tables: bool = True, wanted: Callable[[str], bool] | None = None) -> int:
+    keep = _wanted_pages(content, max_pages, wanted) if wanted is not None else None
     with pdfplumber.open(io.BytesIO(content)) as pdf:
         n_pages = len(pdf.pages)
         if n_pages > max_pages:
             warnings.append(f"truncated to {max_pages} of {n_pages} pages")
         for page in pdf.pages[:max_pages]:
+            if keep is not None and page.page_number not in keep:
+                continue
             try:
                 words = page.extract_words(x_tolerance=1.5, y_tolerance=2.5, keep_blank_chars=False,
                                            use_text_flow=False, extra_attrs=["size"])
             except Exception as exc:
                 warnings.append(f"page {page.page_number}: words failed: {exc}")
                 words = []
-            tables: list[Table] = []
+            found: list[Table] = []
             try:
-                for t in page.find_tables():
+                for t in (page.find_tables() if tables else []):
                     rows = t.extract()
                     if rows and len(rows) >= 1 and max(len(r) for r in rows) >= 2:
-                        tables.append(Table(page=page.page_number, bbox=tuple(t.bbox), rows=rows,
-                                            source="ruled_merged" if merged_rows(rows) else "ruled"))
+                        found.append(Table(page=page.page_number, bbox=tuple(t.bbox), rows=rows,
+                                           source="ruled_merged" if merged_rows(rows) else "ruled"))
             except Exception as exc:
                 warnings.append(f"page {page.page_number}: tables failed: {exc}")
             n_images = len(page.images) if hasattr(page, "images") else 0
-            raw_pages.append((page.page_number, float(page.width), float(page.height), words, tables, n_images))
+            raw_pages.append((page.page_number, float(page.width), float(page.height), words, found, n_images))
     return n_pages
+
+
+def _wanted_pages(content: bytes, max_pages: int, wanted: Callable[[str], bool]) -> set[int] | None:
+    """The 1-based numbers of the pages whose plain text (pdfium's, fast) ``wanted`` accepts; None when pdfium cannot
+    read the file (every page is then laid out)."""
+    try:
+        import pypdfium2 as pdfium
+
+        doc = pdfium.PdfDocument(content)
+    except Exception:  # pdfium refuses some files pdfplumber opens
+        return None
+    try:
+        keep = set()
+        for index in range(min(len(doc), max_pages)):
+            page = doc[index]
+            textpage = page.get_textpage()
+            try:
+                if wanted(textpage.get_text_range()):
+                    keep.add(index + 1)
+            finally:
+                textpage.close()
+                page.close()
+        return keep
+    except Exception:
+        return None
+    finally:
+        doc.close()
 
 
 def _pdfium_pages(content: bytes, max_pages: int, raw_pages: list) -> int:

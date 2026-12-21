@@ -95,6 +95,14 @@ class Figures:
     other_income: Decimal | None = None
     total_income: Decimal | None = None
     net_profit: Decimal | None = None
+    pbt: Decimal | None = None
+    pbt_before_exceptional: Decimal | None = None
+    finance_costs: Decimal | None = None  # as a positive amount (BSE lists expenses as negative)
+    depreciation: Decimal | None = None
+
+
+def _abs(v: Decimal | None) -> Decimal | None:
+    return abs(v) if v is not None else None
 
 
 def _num(text) -> Decimal | None:
@@ -139,7 +147,11 @@ def _figures(basis: str, rows: list[tuple[str, str]], scale: Decimal) -> Figures
     kind = (by.get("type") or "").strip().lower()
     f = Figures(basis=basis, fy_begin=_day(by.get("date begin")), fy_end=_day(by.get("date end")),
                 audited=(kind == "audited") if kind else None, revenue=money(*_REVENUE),
-                other_income=money("other income"), total_income=money("total income"), net_profit=money("net profit"))
+                other_income=money("other income"), total_income=money("total income"), net_profit=money("net profit"),
+                pbt=money("profit (+)/ loss (-) from ordinary activities before tax", "profit before tax"),
+                pbt_before_exceptional=money("profit after interest but before exceptional items"),
+                finance_costs=_abs(money("finance costs", "interest")),
+                depreciation=_abs(money("depreciation and amortisation expense", "depreciation")))
     # an answer with the rows but no dates and no figures: nothing filed
     return f if f.fy_end or f.revenue is not None or f.total_income is not None else None
 
