@@ -148,6 +148,9 @@ export interface OrderRow {
   /** the order against the revenue of the company's last year whose results were due before it */
   revenue_pct?: number | null;
   revenue?: { cr: number | null; fy_end: string | null; basis: string | null } | null;
+  /** the order in its company's order book: its branch, its unexecuted share on the newest order day (%) and what its
+   *  execution period rests on (stated | median | assumed); null when it is not counted (held, not an inflow) */
+  book?: { branch: "government" | "company" | null; remaining_pct: number | null; period_basis: string | null } | null;
   /** the order against the revenue of the company's last four quarters whose results were out by its day */
   ttm_revenue_pct?: number | null;
   ttm_revenue?: { cr: number | null; end: string | null; basis: string | null } | null;
@@ -315,6 +318,76 @@ export interface CompanyDetail {
   events: (OrderRow & { market: Market | null })[];
   /** [day, close, volume] */
   prices: { exchange: string | null; rows: [string, number | null, number | null][] };
+  /** the company's order book and valuation on a trailing basis (govorders.orderbook); null: no orders in it */
+  metrics?: Metrics | null;
+}
+
+/** A company's order book and valuation (govorders.orderbook, rebuilt by every update): money in ₹ crore. */
+export interface Metrics {
+  as_of: string;
+  mcap_cr: number | null;
+  mcap_day: string | null;
+  /** where the trailing twelve months come from: pdf (the results PDF, checked against BSE) | bse (BSE's four
+   *  quarters) | fy (the last full year, when no quarters are in) */
+  fin_source: "pdf" | "bse" | "fy" | null;
+  fin_basis: string | null;
+  fin_end: string | null;
+  revenue_cr: number | null;
+  pbt_cr: number | null;
+  /** the owners' share when known (pat_owners), else the group's whole profit */
+  pat_cr: number | null;
+  pat_owners: boolean | null;
+  ebitda_cr: number | null;
+  bs_date: string | null;
+  book_value_cr: number | null;
+  borrowings_cr: number | null;
+  cash_cr: number | null;
+  py_revenue_cr: number | null;
+  py_fy_end: string | null;
+  ob_kind: "stated" | "estimated" | null;
+  ob_existing_cr: number | null;
+  ob_existing_date: string | null;
+  ob_new_cr: number | null;
+  ob_new_since: string | null;
+  ob_new_count: number | null;
+  ob_total_cr: number | null;
+  ob_gov_existing_cr: number | null;
+  ob_gov_new_cr: number | null;
+  ob_co_existing_cr: number | null;
+  ob_co_new_cr: number | null;
+  ob_years: number | null;
+  ob_assumed_pct: number | null;
+  n_gov_orders: number | null;
+  n_co_orders: number | null;
+  stated_cr: number | null;
+  stated_as_on: string | null;
+  stated_source: string | null;
+  stated_text: string | null;
+  pe: number | null;
+  mcap_pbt: number | null;
+  ev_cr: number | null;
+  ev_ebitda: number | null;
+  pb: number | null;
+  margin: number | null;
+  ob_x_revenue: number | null;
+  ob_x_mcap: number | null;
+  fwd_revenue_cr: number | null;
+  fwd_pat_cr: number | null;
+  fwd_pe: number | null;
+  fwd_pb: number | null;
+  verdict: "yes" | "no" | "insufficient" | null;
+  verdict_missing: string[] | null;
+}
+
+export interface OrderBookRow extends Metrics {
+  company: { id: number; name: string; nse_symbol: string | null; bse_scrip: string | null; is_sme: boolean };
+}
+
+export interface OrderBookPage {
+  as_of: string | null;
+  branch: "government" | "company" | null;
+  thresholds: { ob_x: number; pe_ratio: number; default_years: number; assumed_months: number; stated_max_days: number } | null;
+  rows: OrderBookRow[];
 }
 
 export interface AwarderRow {
@@ -498,6 +571,8 @@ export const api = {
     return getJSON<{ total: number; items: CompanyRow[] }>(`/api/companies?${p.toString()}`, signal);
   },
   company: (id: number, qs: string, signal?: AbortSignal) => getJSON<CompanyDetail>(`/api/companies/${id}?${qs}`, signal),
+  orderbook: (branch: string | null, signal?: AbortSignal) =>
+    getJSON<OrderBookPage>(`/api/orderbook${branch ? `?branch=${encodeURIComponent(branch)}` : ""}`, signal),
   awarders: (qs: string, resolved: boolean, limit: number, offset: number, signal?: AbortSignal) => {
     const p = new URLSearchParams(qs);
     p.set("resolved", String(resolved));

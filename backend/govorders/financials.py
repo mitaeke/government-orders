@@ -277,6 +277,7 @@ class Financials:
                 content = None
             if content is not None:
                 sts = self._statements(content, problems)
+                self._stated_book(c, content, row.attachment, period)
         sts = [st for st in sts if st.basis == anchor.basis]
         year_end = period.month == fy_month
         ttms = []
@@ -356,6 +357,27 @@ class Financials:
         for r in self.s.scalars(select(QuarterlyResult).where(QuarterlyResult.company_id == c.id,
                                                               QuarterlyResult.period_end.in_(list(first)))):
             r.filed_on = first[r.period_end]
+
+    def _stated_book(self, c: Company, content: bytes, attachment: str | None, period: date) -> None:
+        """The order book the results filing states ("order book of ₹7,07,850 crore as on September 30, 2026"),
+        kept as the company's statement (govorders.orderbook); undated, it is the quarter's."""
+        from govorders.db.models import OrderBookStatement
+        from govorders.orderbook import find_stated
+        from govorders.pipeline.pdftext.reader import plain_text
+        from govorders.pipeline.twins import body_text
+
+        text = plain_text(content, PDF_PAGES)
+        found = find_stated(body_text(text)) if text else []
+        if any(st.basis == "consolidated" for st in found):
+            found = [st for st in found if st.basis != "standalone"]
+        self.s.query(OrderBookStatement).filter(OrderBookStatement.company_id == c.id,
+                                                OrderBookStatement.source == "results",
+                                                OrderBookStatement.attachment == attachment).delete()
+        filed = self.now().date()
+        for st in found[:3]:  # the first statements: the release's headline
+            as_on = st.as_on if st.as_on is not None and st.as_on <= filed else period
+            self.s.add(OrderBookStatement(company_id=c.id, as_on=as_on, value_inr=st.value_inr, kind=st.kind,
+                                          source="results", filed_on=filed, attachment=attachment, text=st.text))
 
     def _download(self, filing: dict) -> bytes:
         _url, content, _ctype = self.bse.download_attachment(filing)

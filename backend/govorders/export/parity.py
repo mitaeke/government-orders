@@ -106,6 +106,16 @@ def requests_for(bundle: dict, *, seed: int = 7, n_random: int = 40) -> list[tup
             ("WALK", "/api/orders?limit=5&section=government&inflow_only=true")]
     for c in companies:
         out += [("GET", f"/api/companies/{c}"), ("GET", f"/api/companies/{c}?review=all&threshold=50")]
+    # the order book: every branch, and the companies with financials read or an order book stated
+    from govorders.export.appdata import from_columnar
+
+    book = bundle.get("orderbook") or {}
+    rows = from_columnar(book["rows"]) if book.get("rows") else []
+    out += [("GET", "/api/orderbook"), ("GET", "/api/orderbook?branch=government"),
+            ("GET", "/api/orderbook?branch=company"), ("GET", "/api/orderbook?branch=private")]
+    special = [r["company"]["id"] for r in rows
+               if r.get("fin_source") in ("pdf", "bse") or r.get("ob_kind") == "stated"]
+    out += [("GET", f"/api/companies/{c}") for c in special[:16] if c not in companies]
     for a in awarders:
         out += [("GET", f"/api/awarders/{quote(a)}"), ("GET", f"/api/awarders/{quote(a)}?review=all")]
     for k in keys:

@@ -68,6 +68,7 @@ class EnrichStats:
     with_revenue: int = 0
     with_ttm: int = 0
     with_caution: int = 0
+    order_book: dict = field(default_factory=dict)
     with_reaction: int = 0
     complete_reaction: int = 0
     mcap_sources: dict[str, int] = field(default_factory=lambda: defaultdict(int))
@@ -128,6 +129,7 @@ class EnrichStage:
             rows = self._market(events, st)
             self._revenue(events, st)
             self._ttm_revenue(events, st)
+            self._order_book(events, st)
             by_event = {r["event_id"]: r for r in rows}
             self._record(events, by_event, st)
             if rows:
@@ -294,6 +296,14 @@ class EnrichStage:
             ev.ttm_revenue_pct = revenue_pct(ev.value_inr_sort, ev.ttm_revenue_inr)
             if ev.ttm_revenue_pct is not None:
                 st.with_ttm += 1
+
+    def _order_book(self, events: list[OrderEvent], st: EnrichStats) -> None:
+        """Each order's branch and unexecuted share, and each company's order book and valuation
+        (govorders.orderbook)."""
+        from govorders.config import get_settings
+        from govorders.orderbook import rebuild
+
+        st.order_book = rebuild(self.s, events, fresh_days=get_settings().fresh_days)
 
     def _record(self, events: list[OrderEvent], rows: dict[int, dict], st: EnrichStats) -> None:
         """Each order against its company's own record (its verified orders counted as inflow, earlier ones first),

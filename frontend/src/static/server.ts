@@ -44,6 +44,8 @@ export interface Bundle {
   events: Rec[] | Columnar;
   details: Rec[];
   companies: { id: number; facts: Rec; list: Rec; prices?: Rec }[];
+  /** every company's order book and valuation (govorders.orderbook), "yes" first */
+  orderbook?: { as_of: string | null; branch: null; thresholds: Rec; rows: Rec[] | Columnar };
   awarders: Rec[];
   meta: Rec;
   health: Rec;
@@ -438,6 +440,7 @@ export function orderOut(e: Rec, section: string, f: Filters): Rec {
               nth_from_buyer: e.nth_from_buyer ?? null },
     caution: e.caution || [],
     revenue: e.revenue_inr ? { cr: cr(e.revenue_inr), fy_end: e.revenue_fy_end ?? null, basis: e.revenue_basis ?? null } : null,
+    book: e.ob_branch ? { branch: e.ob_branch, remaining_pct: e.ob_remaining_pct ?? null, period_basis: e.ob_period_basis ?? null } : null,
     ttm_revenue_pct: e.ttm_revenue_pct ?? null,
     ttm_revenue: e.ttm_revenue_inr ? { cr: cr(e.ttm_revenue_inr), end: e.ttm_end ?? null, basis: e.ttm_basis ?? null } : null,
     needs_review: e.needs_review,
@@ -565,6 +568,9 @@ class Api {
   priceMap: Map<string, Rec> | null = null;
   awardersById: Map<number, Rec>;
   awardersByKey: Map<string, Rec>;
+  /** the order book's rows, in the API's order, and by company */
+  bookRows: Rec[];
+  bookByCompany: Map<number, Rec>;
   /** the part files added so far */
   loaded = new Set<string>();
 
@@ -581,6 +587,8 @@ class Api {
     this.companies = new Map(b.companies.map((c) => [c.id, c]));
     this.awardersById = new Map(b.awarders.map((a) => [a.awarder_id, a]));
     this.awardersByKey = new Map(b.awarders.map((a) => [a.key, a]));
+    this.bookRows = b.orderbook ? fromColumnar(b.orderbook.rows) : [];
+    this.bookByCompany = new Map(this.bookRows.map((r) => [r.company.id, r]));
     this.historyState = b.parts?.history ? "available" : "none";
   }
 
@@ -941,11 +949,27 @@ class Api {
     const f = this.filters(p);
     f.company_id = id;
     const rows = this.select(f).sort((a, b) => -cmpNullsLast(a.t_sort, b.t_sort) || b.id - a.id);
+    const book = this.bookByCompany.get(id);
+    let metrics: Rec | null = null;
+    if (book) {
+      const { company: _company, ...rest } = book;
+      metrics = rest;
+    }
     return {
       company: c.facts,
       events: rows.map((e) => ({ ...orderOut(e, sectionOf(e, f), f), market: marketOut(e.market, false) })),
       prices: this.pricesOf(id),
+      metrics,
     };
+  }
+
+  // -- /api/orderbook ----------------------------------------------------------------------------------------
+  orderbook(p: URLSearchParams): Rec {
+    const branch = pattern(p, "branch", ["government", "company"], null);
+    const rows = this.bookRows.filter((r) =>
+      branch === "government" ? !!r.n_gov_orders : branch === "company" ? !!r.n_co_orders : true);
+    const asOf = rows.reduce((m: string | null, r) => (m === null || cmp(r.as_of, m) > 0 ? r.as_of : m), null);
+    return { as_of: asOf, branch, thresholds: this.b.orderbook?.thresholds ?? null, rows };
   }
 
   // -- /api/awarders -----------------------------------------------------------------------------------------
@@ -1122,6 +1146,7 @@ class Api {
     if (path === "/api/stats/reaction") return this.reaction(p);
     if (path === "/api/companies") return this.companiesList(p);
     if (path === "/api/schemes") return this.schemesList(p);
+    if (path === "/api/orderbook") return this.orderbook(p);
     if ((m = path.match(/^\/api\/companies\/(-?\d+)$/))) return this.company(Number(m[1]), p);
     if (path === "/api/awarders") return this.awardersList(p);
     if ((m = path.match(/^\/api\/awarders\/([^/]+)$/))) return this.awarder(decodeURIComponent(m[1]), p);

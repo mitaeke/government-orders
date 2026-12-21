@@ -333,6 +333,11 @@ class OrderEvent(ValueColumns, ClassColumns, TimestampMixin, Base):
     ttm_revenue_inr: Mapped[int | None] = mapped_column(BigInteger)
     ttm_end: Mapped[date | None] = mapped_column(Date)  # the last of the four quarters
     ttm_basis: Mapped[str | None] = mapped_column(String(16))
+    # the order in its company's order book (govorders.orderbook): its branch, its unexecuted share on the newest
+    # order day and what its execution period rests on (stated | median | assumed)
+    ob_branch: Mapped[str | None] = mapped_column(String(12))  # government | company
+    ob_remaining_pct: Mapped[float | None] = mapped_column(Float)
+    ob_period_basis: Mapped[str | None] = mapped_column(String(10))
     # the order against the company's own record (enrich), and facts worth checking (caution codes)
     x_median: Mapped[float | None] = mapped_column(Float)  # value / the company's median order of the 3 years before
     prior_orders: Mapped[int | None] = mapped_column(Integer)  # the company's earlier orders in the data
@@ -602,6 +607,87 @@ class CompanyFinancials(Base):
     bs_notes: Mapped[list | None] = mapped_column(JsonValue)  # what was assumed ("no borrowings line")
     problems: Mapped[list | None] = mapped_column(JsonValue)  # why a part was not used
     fetched_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+
+class OrderBookStatement(Base):
+    """A company's order book as it stated it (govorders.orderbook.find_stated): from a filing's text ("filing",
+    rebuilt by every enrich) or its results filing ("results", kept by govorders.financials)."""
+
+    __tablename__ = "order_book_statements"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    as_on: Mapped[date] = mapped_column(Date, index=True)
+    value_inr: Mapped[int] = mapped_column(BigInteger)
+    kind: Mapped[str] = mapped_column(String(8))  # exact | approx | over
+    source: Mapped[str] = mapped_column(String(8))  # filing | results
+    filed_on: Mapped[date | None] = mapped_column(Date)
+    document_id: Mapped[int | None] = mapped_column(Integer)
+    attachment: Mapped[str | None] = mapped_column(String(200))
+    text: Mapped[str | None] = mapped_column(String(400))
+
+
+class CompanyMetrics(Base):
+    """Each company's order book and valuation on a trailing basis (govorders.orderbook), rebuilt by every enrich:
+    the whiteboard's Analysis ① (existing and new orders by branch, against market cap and revenue) and ② (P/E,
+    market cap ÷ PBT, EV ÷ EBITDA, P/B, trailing and forward, and the verdict at the default thresholds)."""
+
+    __tablename__ = "company_metrics"
+
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), primary_key=True)
+    as_of: Mapped[date] = mapped_column(Date)  # the newest order day
+    mcap_inr: Mapped[int | None] = mapped_column(BigInteger)
+    mcap_day: Mapped[date | None] = mapped_column(Date)
+    # the trailing twelve months (fin_source: pdf | bse | fy, the last full year when no quarters are in)
+    fin_source: Mapped[str | None] = mapped_column(String(8))
+    fin_basis: Mapped[str | None] = mapped_column(String(16))
+    fin_end: Mapped[date | None] = mapped_column(Date)
+    revenue_inr: Mapped[int | None] = mapped_column(BigInteger)
+    pbt_inr: Mapped[int | None] = mapped_column(BigInteger)
+    pat_inr: Mapped[int | None] = mapped_column(BigInteger)  # the owners' share when known
+    pat_owners: Mapped[bool | None] = mapped_column(Boolean)  # False: the group's whole profit (minority's share in)
+    ebitda_inr: Mapped[int | None] = mapped_column(BigInteger)
+    bs_date: Mapped[date | None] = mapped_column(Date)
+    book_value_inr: Mapped[int | None] = mapped_column(BigInteger)
+    borrowings_inr: Mapped[int | None] = mapped_column(BigInteger)
+    cash_inr: Mapped[int | None] = mapped_column(BigInteger)
+    py_revenue_inr: Mapped[int | None] = mapped_column(BigInteger)  # the last full year's revenue
+    py_fy_end: Mapped[date | None] = mapped_column(Date)
+    # the order book
+    ob_kind: Mapped[str | None] = mapped_column(String(10))  # stated | estimated
+    ob_existing_inr: Mapped[int | None] = mapped_column(BigInteger)
+    ob_existing_date: Mapped[date | None] = mapped_column(Date)
+    ob_new_inr: Mapped[int | None] = mapped_column(BigInteger)
+    ob_new_since: Mapped[date | None] = mapped_column(Date)
+    ob_new_count: Mapped[int | None] = mapped_column(Integer)
+    ob_total_inr: Mapped[int | None] = mapped_column(BigInteger)
+    ob_gov_existing_inr: Mapped[int | None] = mapped_column(BigInteger)
+    ob_gov_new_inr: Mapped[int | None] = mapped_column(BigInteger)
+    ob_co_existing_inr: Mapped[int | None] = mapped_column(BigInteger)
+    ob_co_new_inr: Mapped[int | None] = mapped_column(BigInteger)
+    ob_years: Mapped[float | None] = mapped_column(Float)  # remaining execution years, weighted by value
+    ob_assumed_pct: Mapped[float | None] = mapped_column(Float)
+    n_gov_orders: Mapped[int | None] = mapped_column(Integer)  # verified inflow orders of each branch
+    n_co_orders: Mapped[int | None] = mapped_column(Integer)
+    stated_inr: Mapped[int | None] = mapped_column(BigInteger)  # the latest stated order book (used or not)
+    stated_as_on: Mapped[date | None] = mapped_column(Date)
+    stated_source: Mapped[str | None] = mapped_column(String(8))
+    stated_text: Mapped[str | None] = mapped_column(String(400))
+    # multiples at the latest market cap; None where they cannot be had (a loss: pat_inr <= 0)
+    pe: Mapped[float | None] = mapped_column(Float)
+    mcap_pbt: Mapped[float | None] = mapped_column(Float)
+    ev_inr: Mapped[int | None] = mapped_column(BigInteger)
+    ev_ebitda: Mapped[float | None] = mapped_column(Float)
+    pb: Mapped[float | None] = mapped_column(Float)
+    margin: Mapped[float | None] = mapped_column(Float)
+    ob_x_revenue: Mapped[float | None] = mapped_column(Float)
+    ob_x_mcap: Mapped[float | None] = mapped_column(Float)
+    fwd_revenue_inr: Mapped[int | None] = mapped_column(BigInteger)
+    fwd_pat_inr: Mapped[int | None] = mapped_column(BigInteger)
+    fwd_pe: Mapped[float | None] = mapped_column(Float)
+    fwd_pb: Mapped[float | None] = mapped_column(Float)
+    verdict: Mapped[str | None] = mapped_column(String(12))  # yes | no | insufficient
+    verdict_missing: Mapped[list | None] = mapped_column(JsonValue)
 
 
 class CorporateAction(Base):

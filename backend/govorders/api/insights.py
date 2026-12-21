@@ -232,8 +232,22 @@ def insights_router(db) -> APIRouter:
             if o["market"]:
                 o["market"].pop("path", None)
             events.append(o)
+        from govorders.db.models import CompanyMetrics
+        from govorders.orderbook import metrics_out
+
+        m = s.get(CompanyMetrics, company_id)
         return {"company": company_facts(s, c), "events": events,
-                "prices": company_prices(s, company_id, price_chart_since(s))}
+                "prices": company_prices(s, company_id, price_chart_since(s)),
+                "metrics": metrics_out(m) if m is not None else None}
+
+    # -- the order book -----------------------------------------------------------------------------
+    @r.get("/api/orderbook")
+    def orderbook(branch: str | None = Query(None, pattern="^(government|company)$"),
+                  s: Session = Depends(db)) -> dict:
+        """Every company's order book and valuation on a trailing basis (govorders.orderbook)."""
+        from govorders.orderbook import orderbook_out
+
+        return orderbook_out(s, branch)
 
     # -- schemes ------------------------------------------------------------------------------------
     @r.get("/api/schemes")

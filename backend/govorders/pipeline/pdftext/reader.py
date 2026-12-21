@@ -155,6 +155,31 @@ def _wanted_pages(content: bytes, max_pages: int, wanted: Callable[[str], bool])
         doc.close()
 
 
+def plain_text(content: bytes, max_pages: int = MAX_PAGES) -> str | None:
+    """The plain text of a PDF's pages (pdfium's, fast; no layout), or None when pdfium cannot read it."""
+    try:
+        import pypdfium2 as pdfium
+
+        doc = pdfium.PdfDocument(content)
+    except Exception:  # pdfium refuses some files
+        return None
+    try:
+        parts = []
+        for index in range(min(len(doc), max_pages)):
+            page = doc[index]
+            textpage = page.get_textpage()
+            try:
+                parts.append(textpage.get_text_range())
+            finally:
+                textpage.close()
+                page.close()
+        return "\n".join(parts)
+    except Exception:
+        return None
+    finally:
+        doc.close()
+
+
 def _pdfium_pages(content: bytes, max_pages: int, raw_pages: list) -> int:
     """Word boxes from pdfium's text layer, in pdfplumber's dict shape (top-left origin)."""
     import pypdfium2 as pdfium
