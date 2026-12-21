@@ -44,6 +44,7 @@ MILLION = Decimal(1_000_000)
 DUE_DAYS = 60
 DUE_EXTENDED = {date(2020, 3, 31): date(2020, 7, 31)}  # 2019-20: SEBI extended the deadline (COVID-19)
 RETRY_DAYS = 30
+MAX_FAILURES = 5  # failed calls in a row (BSE refusing this machine, say): the run stops asking
 TOLERANCE = Decimal("0.005")
 UNIT = {"million": Decimal(1), "lakh": Decimal("0.1"), "lac": Decimal("0.1"), "crore": Decimal(10)}
 
@@ -198,16 +199,19 @@ class FundReport:
     unchecked: int = 0
     failed: int = 0
     left: int = 0
+    stopped: str | None = None
     seconds: float = 0.0
 
     def summary(self) -> str:
-        if not self.years and not self.left:
+        if not self.years and not self.left and not self.stopped:
             return "Annual results: every year the orders need is in."
         out = (f"Annual results of {self.companies:,} companies: {self.years:,} years read ({self.ok:,} used, "
                f"{self.missing:,} not filed, {self.unchecked:,} not adding up")
         if self.failed:
             out += f", {self.failed:,} failed"
         out += ")"
+        if self.stopped:
+            out += f"; stopped: {self.stopped}"
         return out + (f"; {self.left:,} more next run." if self.left else ".")
 
 
@@ -237,13 +241,14 @@ class Fundamentals:
         if c.fy_end_month:
             return c.fy_end_month
         month = 3
+        text = self.bse.results_summary(str(c.bse_scrip))  # a refused call is the run's failure, not March
         try:
-            data = _payload(self.bse.results_summary(str(c.bse_scrip)))
+            data = _payload(text)
             link = ((data or {}).get("resultinS") or [{}])[0].get("LFY") or ""
             m = re.search(r"qtr=(\d+\.\d+)", link)
             month = (code_month(m.group(1)) if m else None) or 3
-        except Exception as exc:  # an unknown month is March, India's financial year, but not stored as known
-            log.info("results summary of %s: %s", c.bse_scrip, exc)
+        except (ValueError, KeyError, TypeError, AttributeError, IndexError) as exc:
+            log.info("results summary of %s: %s", c.bse_scrip, exc)  # March, India's year, but not stored as known
             return 3
         c.fy_end_month = month
         return month
@@ -298,31 +303,43 @@ class Fundamentals:
 
         t0 = self.clock()
         rep = FundReport()
+        in_a_row = 0
         for c, days in self.plan():
-            if self.clock() - t0 > budget_s:
+            if rep.stopped or self.clock() - t0 > budget_s:
                 rep.left += len(self._due_years(c, days)) if c.fy_end_month else 1
                 continue
             try:
                 years = self._due_years(c, days)
-            except CircuitOpen:
+            except CircuitOpen as exc:
+                rep.stopped, rep.left = f"BSE is not answering ({exc})", rep.left + 1
+                continue
+            except FetchError as exc:
+                rep.failed += 1
+                in_a_row += 1
                 rep.left += 1
+                if in_a_row >= MAX_FAILURES:
+                    rep.stopped = f"{in_a_row} calls in a row failed, the last: {exc}"
                 continue
             if not years:
                 continue
             rep.companies += 1
             for y in years:
-                if self.clock() - t0 > budget_s:
+                if rep.stopped or self.clock() - t0 > budget_s:
                     rep.left += 1
                     continue
                 try:
                     status = self.fetch_year(c, y)
-                except CircuitOpen:
-                    rep.left += 1
+                except CircuitOpen as exc:
+                    rep.stopped, rep.left = f"BSE is not answering ({exc})", rep.left + 1
                     continue
                 except (FetchError, ValueError) as exc:  # a broken answer: this year again next time
                     log.info("annual results of %s for %s: %s", c.bse_scrip, y, exc)
                     rep.failed += 1
+                    in_a_row += 1
+                    if in_a_row >= MAX_FAILURES:
+                        rep.stopped = f"{in_a_row} calls in a row failed, the last: {exc}"
                     continue
+                in_a_row = 0
                 rep.years += 1
                 setattr(rep, status, getattr(rep, status) + 1)
             self.s.commit()

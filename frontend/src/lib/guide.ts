@@ -18,10 +18,11 @@ export interface TabGuide {
 export const TAB_GUIDES: TabGuide[] = [
   {
     page: "dashboard",
-    title: "Fresh orders",
+    title: "New orders",
     what: "New order wins: every order disclosed in the fresh window, counted once even when it was filed on both exchanges and again as an XBRL form.",
     features: [
-      "Section tabs: Government (governments, PSUs, statutory bodies, and companies at least 24% government-owned), Other private, International, and Mixed / unclassified.",
+      "Two branches at the top: Government orders + schemes (Indian governments, PSUs and companies at least 24% government-held, plus any order the filing ties to a government scheme or policy, whoever the buyer) and Company orders (everything else: Indian private buyers and all foreign buyers, foreign governments too). “Both” shows all.",
+      "Section tabs inside the branch: Government (governments, PSUs, statutory bodies, and companies at least 24% government-owned), Other private, International, and Mixed / unclassified.",
       "Headline tiles: the disclosed value, the banded value (orders stated as a range or band) and the count of orders with no value, never added together.",
       "Charts: orders over time, by section, the largest companies and awarders, sectors, schemes and states; click a bar to filter everything to it.",
       "Filter bar: dates, order size (bands or a slider), stage, exchange, status, sector, scheme, materiality, and the government-holding threshold.",
@@ -33,11 +34,11 @@ export const TAB_GUIDES: TabGuide[] = [
       "Live tracking (every BSE filing, NSE's daily files and live feed) began on 8 November 2026; days before that come from BSE's archive (see Historical orders), so until early February 2027 the start of the window has BSE filings only.",
       "NSE's live feed holds only the current day and is where NSE links its documents, so it is saved twice a day (18:47 and 23:17 IST) from 19 December 2026 and read by the weekly update: orders of companies listed only on NSE are read from their documents too. Before that, most of them were seen in NSE's daily list only, without a document.",
     ],
-    figures: ["Disclosed value and bands", "Section and government holding", "Size bands", "Materiality (filter)", "Against revenue"],
+    figures: ["Disclosed value and bands", "Section and government holding", "Size bands", "Materiality (filter)", "Against revenue", "Worth checking"],
   },
   {
     page: "history",
-    title: "Historical orders",
+    title: "Earlier orders",
     what: "Orders disclosed before the fresh window, back to the oldest day read from BSE's archive, with every scheme's orders since it began.",
     features: [
       "Schemes since inception: for each government scheme or mission (Kavach, Jal Jeevan Mission, India Semiconductor Mission…), its orders, the value disclosed, the companies, the first order the data has and the most recent one, fresh or historical. Click a scheme to see its orders.",
@@ -159,6 +160,10 @@ export const CALCULATIONS: Calculation[] = [
   {
     name: "Materiality",
     how: "Order value ÷ the company's market cap at the last close before the market could react (T0) × 100. The market cap comes from NSE's market-cap file of that day; else the close × the share count; else the BSE scrip master's figure scaled by the price change; and only as a last resort the scrip master's figure itself. Each is shown with the day it is as on. A share count or figure dated more than 60 days from the news is not used, so an old order gets no materiality rather than one against today's market cap (NSE's daily files carry market caps only from 2024).",
+  },
+  {
+    name: "Worth checking",
+    how: "Facts about an order that call for a closer look, stated as facts and never as accusations: the order is at least twice the company's revenue in the year it is measured against; the filing does not name the buyer, say what kind of buyer it is, or where it is; the stock beat the market by 20% or more in the ten sessions before the news; five or more orders in 30 days that together come to at least a year's revenue; an SME company's first order from abroad in the data. Beside them, the order against the company's own record: × its median order of the three years before (with at least three), the largest since when, and its number among the buyer's orders to the company.",
   },
   {
     name: "Against revenue",

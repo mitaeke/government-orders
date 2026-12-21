@@ -6,8 +6,8 @@ import { DEFAULTS } from "./filters";
 export type Page = "dashboard" | "history" | "companies" | "awarders" | "reaction" | "review" | "health" | "guide";
 
 export const PAGES: { id: Page; path: string; label: string }[] = [
-  { id: "dashboard", path: "/", label: "Fresh orders" },
-  { id: "history", path: "/history", label: "Historical orders" },
+  { id: "dashboard", path: "/", label: "New orders" },
+  { id: "history", path: "/history", label: "Earlier orders" },
   { id: "companies", path: "/companies", label: "Companies" },
   { id: "awarders", path: "/awarders", label: "Awarders" },
   { id: "reaction", path: "/reaction", label: "Materiality & reaction" },

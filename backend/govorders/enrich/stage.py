@@ -2,7 +2,10 @@
 
 * sector and scheme tags (``enrich.tags``) -> ``order_events.sector`` and ``event_tags``;
 * market cap before the news, materiality and the share-price reaction (``enrich.market``)
-  -> ``order_events.materiality_pct`` and ``event_market``.
+  -> ``order_events.materiality_pct`` and ``event_market``;
+* the order against its company's revenue (``govorders.fundamentals``) -> ``order_events.revenue_pct``;
+* the order against the company's own record and facts worth checking -> ``order_events.x_median``,
+  ``prior_orders``, ``prior_bigger``, ``nth_from_buyer``, ``caution``.
 
 Everything is recomputed from the stored events and market data; it is cheap (one pass,
 bulk queries) and deterministic.
@@ -41,6 +44,7 @@ from govorders.enrich.market import (
     Calendar,
     materiality_pct,
     news_days,
+    news_timing,
     price_reaction,
 )
 from govorders.enrich.tags import Tagger, TagInput, default_tagger
@@ -62,6 +66,7 @@ class EnrichStats:
     schemes: int = 0
     with_mcap: int = 0
     with_revenue: int = 0
+    with_caution: int = 0
     with_reaction: int = 0
     complete_reaction: int = 0
     mcap_sources: dict[str, int] = field(default_factory=lambda: defaultdict(int))
@@ -119,8 +124,12 @@ class EnrichStage:
         self.s.execute(delete(EventMarket))
         if events:
             self._tags(events, st)
-            self._market(events, st)
+            rows = self._market(events, st)
             self._revenue(events, st)
+            by_event = {r["event_id"]: r for r in rows}
+            self._record(events, by_event, st)
+            if rows:
+                self.s.execute(insert(EventMarket), rows)
         self.s.flush()
         st.seconds = round(_time.perf_counter() - t_start, 2)
         log.info("enrich: %s", st.as_dict())
@@ -172,13 +181,13 @@ class EnrichStage:
             self.s.execute(insert(EventTag), rows)
 
     # -- market ----------------------------------------------------------------------------------
-    def _market(self, events: list[OrderEvent], st: EnrichStats) -> None:
+    def _market(self, events: list[OrderEvent], st: EnrichStats) -> list[dict]:
         cal = Calendar([d for (d,) in self.s.execute(select(IndexDaily.day).where(IndexDaily.name == BENCH_MAIN))])
         bench: dict[str, dict[date, Bar]] = {BENCH_MAIN: {}, BENCH_SME: {}}
-        for name, day, close, prev in self.s.execute(select(IndexDaily.name, IndexDaily.day, IndexDaily.close,
-                                                            IndexDaily.prev_close)
-                                                     .where(IndexDaily.name.in_(list(bench)))):
-            bench[name][day] = Bar(close, prev, None)
+        for name, day, close, prev, open_ in self.s.execute(select(IndexDaily.name, IndexDaily.day, IndexDaily.close,
+                                                                   IndexDaily.prev_close, IndexDaily.open)
+                                                            .where(IndexDaily.name.in_(list(bench)))):
+            bench[name][day] = Bar(close, prev, None, open_)
         cids = sorted({e.company_id for e in events if e.company_id})
         companies = {c.id: c for c in self.s.scalars(select(Company).where(Company.id.in_(cids)))} if cids else {}
         series: dict[tuple[int, str], _Series] = defaultdict(_Series)
@@ -189,9 +198,10 @@ class EnrichStage:
             for chunk in _chunks(cids):
                 for p in self.s.execute(select(PriceDaily.company_id, PriceDaily.exchange, PriceDaily.day,
                                                PriceDaily.close, PriceDaily.prev_close, PriceDaily.volume,
-                                               PriceDaily.series)
+                                               PriceDaily.series, PriceDaily.open, PriceDaily.band)
                                         .where(PriceDaily.company_id.in_(chunk), PriceDaily.day >= lo)):
-                    series[(p.company_id, p.exchange)].add(p.day, Bar(p.close, p.prev_close, p.volume), p.series)
+                    series[(p.company_id, p.exchange)].add(
+                        p.day, Bar(p.close, p.prev_close, p.volume, p.open, p.band), p.series)
                 q = select(MarketCap.company_id, MarketCap.day, MarketCap.mcap_inr, MarketCap.shares)
                 for m in self.s.execute(q.where(MarketCap.company_id.in_(chunk))):
                     mcaps[m.company_id].append((m.day, m.mcap_inr, m.shares))
@@ -214,7 +224,8 @@ class EnrichStage:
                            else ("BSE", bse) if bse is not None else (None, None))
             mcap, source, mcap_day = self._mcap(c, ref_day, mcaps.get(c.id, []), nse, bse, news_day=ev.ist_date)
             row = {"event_id": ev.id, "exchange": use_ex, "ref_day": ref_day, "mcap_inr": mcap, "mcap_source": source,
-                   "mcap_day": mcap_day, "t0": t0, "complete": False, "flags": None, "path": None}
+                   "mcap_day": mcap_day, "t0": t0, "complete": False, "flags": None, "path": None,
+                   "news_timing": news_timing(ev.first_disseminated_at, cal)}
             if mcap:
                 st.with_mcap += 1
                 st.mcap_sources[source or "?"] += 1
@@ -226,7 +237,8 @@ class EnrichStage:
                 r = price_reaction(t0, cal, use.bars, bench[bname], actions.get(c.id))
                 row.update(ret_t0=r.ret_t0, ar_t0=r.ar_t0, ar_t1=r.ar_t1, car_0_5=r.car_0_5, vol_ratio=r.vol_ratio,
                            benchmark=bname, complete=r.complete, flags=sorted(set(flags + r.flags)) or None,
-                           path=r.path or None)
+                           path=r.path or None, gap_t0=r.gap_t0, gap_ar_t0=r.gap_ar_t0, circuit_t0=r.circuit_t0,
+                           turnover_cr=r.turnover_cr, runup_10=r.runup_10)
                 if r.ar_t0 is not None:
                     st.with_reaction += 1
                 if r.complete:
@@ -234,8 +246,7 @@ class EnrichStage:
             else:
                 row["flags"] = sorted(set(flags + (["no_prices"] if cal else ["no_market_data"])))
             rows.append(row)
-        if rows:
-            self.s.execute(insert(EventMarket), rows)
+        return rows
 
     def _revenue(self, events: list[OrderEvent], st: EnrichStats) -> None:
         """Each order against the revenue of its company's last year whose results were due before it
@@ -257,6 +268,62 @@ class EnrichStage:
             ev.revenue_pct = revenue_pct(ev.value_inr_sort, r.revenue_inr)
             if ev.revenue_pct is not None:
                 st.with_revenue += 1
+
+    def _record(self, events: list[OrderEvent], rows: dict[int, dict], st: EnrichStats) -> None:
+        """Each order against its company's own record (its verified orders counted as inflow, earlier ones first),
+        and facts worth checking (``caution``), stated as facts:
+
+        * ``revenue_2x``: the order is at least twice the revenue of the year it is measured against;
+        * ``buyer_unknown``: the filing neither names the buyer nor says what kind of buyer it is or where it is;
+        * ``runup``: the stock beat the market by 20% or more in the ten sessions before the news;
+        * ``burst``: five or more orders in 30 days that together are at least a year's revenue;
+        * ``sme_first_foreign``: an SME company's first order from abroad in the data."""
+        cids = sorted({e.company_id for e in events if e.company_id})
+        sme = {cid: bool(x) for cid, x in self.s.execute(select(Company.id, Company.is_sme)
+                                                          .where(Company.id.in_(cids)))} if cids else {}
+        record: dict[int, list[OrderEvent]] = defaultdict(list)
+        for e in events:
+            if not e.needs_review and e.company_id and e.value_inr_sort and e.counts_as_inflow:
+                record[e.company_id].append(e)
+        for lst in record.values():
+            lst.sort(key=lambda e: (e.ist_date, e.key))
+        for e in events:
+            e.x_median = e.prior_orders = e.prior_bigger = e.nth_from_buyer = None
+            e.caution = None
+            if not e.company_id:
+                continue
+            here = (e.ist_date, e.key)
+            mine = record.get(e.company_id, [])
+            before = [p for p in mine if (p.ist_date, p.key) < here]
+            e.prior_orders = len(before)
+            if e.value_inr_sort:
+                recent = sorted(p.value_inr_sort for p in before if p.ist_date >= e.ist_date - RECORD_YEARS)
+                if len(recent) >= RECORD_MIN:
+                    e.x_median = round(e.value_inr_sort / _median(recent), 2)
+                bigger = [p for p in before if p.value_inr_sort >= e.value_inr_sort]
+                e.prior_bigger = bigger[-1].ist_date if bigger else None
+            buyer = _buyer_key(e)
+            if buyer is not None:
+                e.nth_from_buyer = 1 + sum(1 for p in before if _buyer_key(p) == buyer)
+            flags: list[str] = []
+            if e.revenue_pct is not None and e.revenue_pct >= 200:
+                flags.append("revenue_2x")
+            if e.awarder_undisclosed and e.ownership in (None, "UNKNOWN") and not e.country:
+                flags.append("buyer_unknown")
+            runup = (rows.get(e.id) or {}).get("runup_10")
+            if runup is not None and runup >= RUNUP_FLAG:
+                flags.append("runup")
+            if e.revenue_inr:
+                window = [p for p in mine if e.ist_date - timedelta(days=BURST_DAYS - 1) <= p.ist_date
+                          and (p.ist_date, p.key) <= here]
+                if len(window) >= BURST_ORDERS and sum(p.value_inr_sort for p in window) >= e.revenue_inr:
+                    flags.append("burst")
+            if sme.get(e.company_id) and e.domicile == "INTERNATIONAL" and not any(
+                    p.domicile == "INTERNATIONAL" for p in before):
+                flags.append("sme_first_foreign")
+            e.caution = flags or None
+            if flags:
+                st.with_caution += 1
 
     @staticmethod
     def _mcap(c: Company, ref_day: date | None, caps: list[tuple[date, int, int | None]],
@@ -288,6 +355,29 @@ class EnrichStage:
         if c.mcap_cr and close_enough(c.mcap_as_of):
             return round(c.mcap_cr * CRORE), "scrip_master", c.mcap_as_of
         return None, None, None
+
+
+RECORD_YEARS = timedelta(days=3 * 365)  # the company's orders an order is compared with
+RECORD_MIN = 3  # at least this many of them for "× its median order"
+RUNUP_FLAG = 0.20
+BURST_DAYS, BURST_ORDERS = 30, 5
+def _median(xs: list) -> float:
+    xs = sorted(xs)
+    mid = len(xs) // 2
+    return xs[mid] if len(xs) % 2 else (xs[mid - 1] + xs[mid]) / 2
+
+
+def _round5(x: float | None) -> float | None:
+    return None if x is None else round(x, 5)
+
+
+def _buyer_key(e: OrderEvent) -> str | None:
+    if e.awarder_undisclosed:
+        return None
+    if e.awarder_id:
+        return f"id:{e.awarder_id}"
+    name = "".join(ch for ch in (e.awarder_name or "").lower() if ch.isalnum())
+    return f"name:{name}" if name else None
 
 
 def _is_sme(ser: _Series, t0: date) -> bool:

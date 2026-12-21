@@ -328,6 +328,12 @@ class OrderEvent(ValueColumns, ClassColumns, TimestampMixin, Base):
     revenue_inr: Mapped[int | None] = mapped_column(BigInteger)
     revenue_fy_end: Mapped[date | None] = mapped_column(Date)
     revenue_basis: Mapped[str | None] = mapped_column(String(16))  # consolidated | standalone
+    # the order against the company's own record (enrich), and facts worth checking (caution codes)
+    x_median: Mapped[float | None] = mapped_column(Float)  # value / the company's median order of the 3 years before
+    prior_orders: Mapped[int | None] = mapped_column(Integer)  # the company's earlier orders in the data
+    prior_bigger: Mapped[date | None] = mapped_column(Date)  # its last earlier order at least as large
+    nth_from_buyer: Mapped[int | None] = mapped_column(Integer)
+    caution: Mapped[list | None] = mapped_column(JsonValue)
     sector: Mapped[str | None] = mapped_column(String(60))
     # held only because its value or awarder was read from the filing's prose (govorders.review.queue.text_only)
     text_only: Mapped[bool | None] = mapped_column(Boolean)
@@ -559,6 +565,12 @@ class EventMarket(Base):
     benchmark: Mapped[str | None] = mapped_column(String(60))
     complete: Mapped[bool] = mapped_column(Boolean, default=False)  # all of T0..T+5 observed
     flags: Mapped[list | None] = mapped_column(JsonValue)
+    news_timing: Mapped[str | None] = mapped_column(String(16))  # pre_open | market_hours | after_close | closed_day
+    gap_t0: Mapped[float | None] = mapped_column(Float)  # T0 open / previous close - 1
+    gap_ar_t0: Mapped[float | None] = mapped_column(Float)  # less the benchmark's
+    circuit_t0: Mapped[str | None] = mapped_column(String(8))  # upper | lower price band hit on T0
+    turnover_cr: Mapped[float | None] = mapped_column(Float)  # median ₹ Cr traded a session, 20 before T0
+    runup_10: Mapped[float | None] = mapped_column(Float)  # abnormal returns T-10..T-1, added up
     path: Mapped[list | None] = mapped_column(JsonValue)  # [[offset, day, return, benchmark, abnormal], ...]
 
 

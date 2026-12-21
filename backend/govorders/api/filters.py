@@ -18,6 +18,9 @@ from govorders.db.models import EventTag, OrderEvent
 
 CRORE = 10**7
 SECTIONS = ("government", "private", "international", "mixed")
+# the two branches of the order book: government buyers and orders under a government scheme or policy
+# (whoever the buyer), and every other order
+BRANCHES = ("government", "company")
 # ₹ crore size bands shown as chips: (id, label, low, high) with high None = open-ended
 SIZE_BANDS: tuple[tuple[str, str, float, float | None], ...] = (
     ("lt10", "< ₹10 Cr", 0, 10),
@@ -52,6 +55,7 @@ def section_expr(*, threshold: float, include_fi: bool, end_client: bool = False
 @dataclass
 class OrderFilters:
     section: str | None = None  # government | private | international | mixed (None: all)
+    branch: str | None = None  # government (section government, or a scheme tag) | company (the rest)
     subclass: list[str] = field(default_factory=list)
     ownership: list[str] = field(default_factory=list)
     date_from: date | None = None
@@ -83,6 +87,12 @@ class OrderFilters:
     def section_col(self) -> ColumnElement[str]:
         return section_expr(threshold=self.threshold, include_fi=self.include_fi, end_client=self.end_client)
 
+    def government_branch(self) -> ColumnElement[bool]:
+        """An order of the Government branch: a government buyer (this threshold), or a government scheme."""
+        T = aliased(EventTag)
+        scheme = exists().where(T.event_id == OrderEvent.id, T.kind == "scheme")
+        return or_(self.section_col() == "government", scheme)
+
     def _value_ranges(self) -> list[tuple[float, float | None]]:
         ranges: list[tuple[float, float | None]] = []
         for b in self.bands:
@@ -98,6 +108,10 @@ class OrderFilters:
         conds: list[ColumnElement[bool]] = []
         if with_section and self.section:
             conds.append(self.section_col() == self.section)
+        if self.branch == "government":
+            conds.append(self.government_branch())
+        elif self.branch == "company":
+            conds.append(~self.government_branch())
         if self.subclass:
             conds.append(E.subclass.in_(self.subclass))
         if self.ownership:

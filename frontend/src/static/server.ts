@@ -227,6 +227,8 @@ export interface Filters {
   country: string | null;
   sectors: string[];
   schemes: string[];
+  /** government (government buyers and government schemes) | company */
+  branch: string | null;
   materiality_min: number | null;
   materiality_max: number | null;
   q: string | null;
@@ -298,6 +300,7 @@ export function parseFilters(p: URLSearchParams, defaultThreshold: number): Filt
     country: str(p, "country"),
     sectors: split(str(p, "sector")),
     schemes: split(str(p, "scheme")),
+    branch: pattern(p, "branch", ["government", "company"], null),
     materiality_min: num(p, "materiality_min", { ge: 0 }),
     materiality_max: num(p, "materiality_max", { ge: 0 }),
     q,
@@ -317,6 +320,11 @@ export function sectionOf(e: Rec, f: Pick<Filters, "threshold" | "include_fi" | 
   if (pct !== null && pct !== undefined) return pct >= f.threshold || pct >= 51 ? "government" : "private";
   if (GOVT.has(e.ownership)) return "government";
   return "private";
+}
+
+/** OrderFilters.government_branch: a government buyer (at this threshold) or a government scheme. */
+export function governmentBranch(e: Rec, f: Pick<Filters, "threshold" | "include_fi" | "end_client">): boolean {
+  return sectionOf(e, f) === "government" || ((e.schemes as string[] | undefined)?.length ?? 0) > 0;
 }
 
 function valueRanges(f: Filters): [number, number | null][] {
@@ -342,6 +350,7 @@ export function matcher(f: Filters, withSection = true): (e: Rec) => boolean {
   const ex = (f.exchange ?? "").toLowerCase();
   return (e) => {
     if (withSection && f.section && sectionOf(e, f) !== f.section) return false;
+    if (f.branch && (f.branch === "government") !== governmentBranch(e, f)) return false;
     if (f.subclass.length && !subclass.has(e.subclass)) return false;
     if (f.ownership.length && !ownership.has(e.ownership)) return false;
     if (f.date_from && !(e.ist_date >= f.date_from)) return false;
@@ -425,6 +434,9 @@ export function orderOut(e: Rec, section: string, f: Filters): Rec {
     first_exchange: e.first_exchange, exchange_lag_s: e.exchange_lag_s, n_members: e.n_members,
     dedup_rule: e.dedup_rule, materiality_pct: e.materiality_pct, sector: e.sector,
     revenue_pct: e.revenue_pct ?? null,
+    record: { x_median: e.x_median ?? null, prior_orders: e.prior_orders ?? null, prior_bigger: e.prior_bigger ?? null,
+              nth_from_buyer: e.nth_from_buyer ?? null },
+    caution: e.caution || [],
     revenue: e.revenue_inr ? { cr: cr(e.revenue_inr), fy_end: e.revenue_fy_end ?? null, basis: e.revenue_basis ?? null } : null,
     needs_review: e.needs_review,
     review_reasons: e.review_reasons || [],
@@ -440,6 +452,8 @@ function marketOut(m: Rec | null | undefined, withPath = true): Rec | null {
     exchange: m.exchange, ref_day: m.ref_day, mcap_cr: cr(m.mcap_inr), mcap_source: m.mcap_source,
     mcap_as_of: m.mcap_day ?? null, t0: m.t0, ret_t0: m.ret_t0, ar_t0: m.ar_t0, ar_t1: m.ar_t1, car_0_5: m.car_0_5,
     vol_ratio: m.vol_ratio, benchmark: m.benchmark, complete: m.complete, flags: m.flags || [],
+    news_timing: m.news_timing ?? null, gap_t0: m.gap_t0 ?? null, gap_ar_t0: m.gap_ar_t0 ?? null,
+    circuit_t0: m.circuit_t0 ?? null, turnover_cr: m.turnover_cr ?? null, runup_10: m.runup_10 ?? null,
   };
   if (withPath) out.path = m.path || [];
   return out;

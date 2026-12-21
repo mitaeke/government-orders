@@ -5,6 +5,7 @@ import { apiQuery, useFilters, type Filters, type Period, type Tab } from "../li
 import { SECTION_ORDER, SECTIONS } from "../lib/format";
 import type { Page } from "../lib/router";
 import { AppHeader } from "./AppHeader";
+import { BranchSwitch } from "./BranchSwitch";
 import { FilterBar, type PeriodMode } from "./FilterBar";
 import { OrderDrawer } from "./OrderDrawer";
 import { TabGuide } from "./TabGuide";
@@ -75,7 +76,10 @@ export function ScopedPage({
       <main className="mx-auto max-w-[1400px] space-y-4 px-4 py-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-base font-semibold text-ink">{title}</h2>
-          <SectionSwitch value={filters.tab} onChange={(t) => update({ tab: t, subclass: [], order: null }, { push: true })} />
+          <div className="flex flex-wrap items-center gap-2">
+            <BranchSwitch filters={filters} update={update} />
+            <SectionSwitch value={filters.tab} onChange={(t) => update({ tab: t, subclass: [], order: null }, { push: true })} />
+          </div>
         </div>
         <TabGuide page={page} />
         <FilterBar filters={filters} update={update} meta={meta.data} mode={mode} />

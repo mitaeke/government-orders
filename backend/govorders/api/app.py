@@ -62,6 +62,8 @@ def _split(s: str | None) -> list[str]:
 
 def filters_dep(
     section: str | None = Query(None, description="government | private | international | mixed"),
+    branch: str | None = Query(None, pattern="^(government|company)$",
+                               description="government (government buyers and government schemes) | company"),
     subclass: str | None = Query(None, description="comma-separated subclasses"),
     ownership: str | None = Query(None),
     date_from: date | None = None,
@@ -94,7 +96,7 @@ def filters_dep(
     if section is not None and section not in SECTIONS:
         raise HTTPException(422, f"section must be one of {SECTIONS}")
     return OrderFilters(
-        section=section, subclass=_split(subclass), ownership=_split(ownership), date_from=date_from,
+        section=section, branch=branch, subclass=_split(subclass), ownership=_split(ownership), date_from=date_from,
         date_to=date_to, fy=fy, value_min_cr=value_min_cr, value_max_cr=value_max_cr, bands=_split(bands),
         band_mode=band_mode, include_undisclosed=include_undisclosed, stages=_split(stages),
         inflow_only=inflow_only, exchange=exchange, company_id=company_id, awarder_id=awarder_id, state=state,
@@ -159,6 +161,9 @@ def order_out(ev: OrderEvent, section: str, f: OrderFilters) -> dict[str, Any]:
         "first_exchange": ev.first_exchange, "exchange_lag_s": ev.exchange_lag_s, "n_members": ev.n_members,
         "dedup_rule": ev.dedup_rule, "materiality_pct": ev.materiality_pct, "sector": ev.sector,
         "revenue_pct": ev.revenue_pct,
+        "record": {"x_median": ev.x_median, "prior_orders": ev.prior_orders, "prior_bigger": ev.prior_bigger,
+                   "nth_from_buyer": ev.nth_from_buyer},
+        "caution": ev.caution or [],
         "revenue": ({"cr": _cr(ev.revenue_inr), "fy_end": ev.revenue_fy_end, "basis": ev.revenue_basis}
                     if ev.revenue_inr else None),
         "needs_review": ev.needs_review,

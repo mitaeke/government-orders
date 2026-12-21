@@ -148,6 +148,10 @@ export interface OrderRow {
   /** the order against the revenue of the company's last year whose results were due before it */
   revenue_pct?: number | null;
   revenue?: { cr: number | null; fy_end: string | null; basis: string | null } | null;
+  /** the order against the company's own record */
+  record?: { x_median: number | null; prior_orders: number | null; prior_bigger: string | null; nth_from_buyer: number | null };
+  /** facts worth checking: revenue_2x | buyer_unknown | runup | burst | sme_first_foreign */
+  caution?: string[];
   sector?: string | null;
   needs_review: boolean;
   review_reasons: string[];
@@ -216,6 +220,17 @@ export interface Market {
   benchmark: string | null;
   complete: boolean;
   flags: string[];
+  /** pre_open | market_hours | after_close | closed_day */
+  news_timing?: string | null;
+  /** T0's open against the previous close, and less the benchmark's */
+  gap_t0?: number | null;
+  gap_ar_t0?: number | null;
+  /** hit its upper or lower price band on T0 */
+  circuit_t0?: string | null;
+  /** median value traded a session in the 20 before T0, ₹ Cr */
+  turnover_cr?: number | null;
+  /** abnormal returns of the ten sessions before T0, added up */
+  runup_10?: number | null;
   /** [offset, day, stock return, benchmark return, abnormal return] */
   path?: [number, string, number | null, number | null, number | null][];
 }

@@ -73,6 +73,8 @@ def requests_for(bundle: dict, *, seed: int = 7, n_random: int = 40) -> list[tup
         {"date_from": dates[0] if dates else mid, "date_to": dates[-1] if dates else mid},
         {"q": "ltd"}, {"q": "rail"}, {"q": "%"}, {"q": "a_b"},
         *[{"section": s} for s in ("government", "private", "international", "mixed")],
+        {"branch": "government"}, {"branch": "company"}, {"branch": "government", "section": "private"},
+        {"branch": "government", "threshold": "60"}, {"branch": "company", "include_fi": "true"},
         *[{"state": x} for x in states], *[{"country": x} for x in countries],
         *[{"subclass": x} for x in subclasses], {"subclass": ",".join(subclasses)},
         *[{"stages": x} for x in stages], *[{"sector": x} for x in sectors], *[{"scheme": x} for x in schemes],
@@ -117,7 +119,8 @@ def requests_for(bundle: dict, *, seed: int = 7, n_random: int = 40) -> list[tup
             ("GET", "/api/review/queue?kind=duplicates&limit=200"), ("GET", "/api/review/queue?kind=filings&limit=200"),
             ("GET", "/api/review/audit"), *[("GET", f"/api/review/orders/{k}/decisions") for k in keys[:2]],
             ("GET", "/api/orders/no-such-key"), ("GET", "/api/companies/999999999"),
-            ("GET", "/api/orders?section=nowhere"), ("GET", "/api/orders?exchange=moon")]
+            ("GET", "/api/orders?section=nowhere"), ("GET", "/api/orders?exchange=moon"),
+            ("GET", "/api/orders?branch=state")]
     return out
 
 

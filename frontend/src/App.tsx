@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useCallback } from "react";
 import { AppHeader } from "./components/AppHeader";
+import { BranchSwitch } from "./components/BranchSwitch";
 import { FilterBar } from "./components/FilterBar";
 import { OrderDrawer } from "./components/OrderDrawer";
 import { OrdersTable } from "./components/OrdersTable";
@@ -78,6 +79,9 @@ function OrdersPage({ page }: { page: "dashboard" | "history" }) {
   return (
     <>
       <AppHeader page={page} subtitle={subtitle}>
+        <div className="mx-auto max-w-[1400px] px-4 pb-2">
+          <BranchSwitch filters={filters} update={update} />
+        </div>
         <SectionTabs filters={filters} update={update} s={s} />
       </AppHeader>
 

@@ -130,6 +130,34 @@ export function FilingRow({ f }: { f: Filing }) {
 }
 
 /** How the stock moved around the news, against its benchmark. */
+const NEWS_TIMING: Record<string, string> = {
+  pre_open: "before the 09:15 open",
+  market_hours: "during market hours",
+  after_close: "after the 15:30 close",
+  closed_day: "on a day the market was shut",
+};
+
+/** Facts worth checking about an order, stated as facts (the enrich stage's caution codes). */
+const CAUTION: Record<string, string> = {
+  revenue_2x: "The order is at least twice the company's revenue in the year it is measured against.",
+  buyer_unknown: "The filing does not name the buyer, say what kind of buyer it is, or where it is.",
+  runup: "The stock beat the market by 20% or more in the ten sessions before the news.",
+  burst: "Five or more orders in 30 days that together come to at least a year's revenue.",
+  sme_first_foreign: "An SME company's first order from abroad in the data.",
+};
+
+function OrderRecord({ o }: { o: OrderDetail }) {
+  const r = o.record;
+  if (!r || r.prior_orders === null) return null;
+  const parts: string[] = [];
+  if (r.x_median !== null) parts.push(`${r.x_median.toFixed(1)}× its median order of the three years before`);
+  if (r.prior_orders === 0) parts.push("its first order in the data");
+  else if (r.prior_bigger === null) parts.push(`its largest of ${r.prior_orders + 1} orders in the data`);
+  else parts.push(`its largest since ${day(r.prior_bigger)}`);
+  if (r.nth_from_buyer !== null && r.nth_from_buyer > 1) parts.push(`order no. ${r.nth_from_buyer} from this buyer`);
+  return <Fact k="Its record" v={parts.join("; ")} />;
+}
+
 export function MarketReaction({ m, materiality }: { m: Market; materiality: number | null }) {
   const path = m.path ?? [];
   return (
@@ -139,7 +167,38 @@ export function MarketReaction({ m, materiality }: { m: Market; materiality: num
         <Fact k="T+1" v={<span className="tnum">{signedPct(m.ar_t1)}</span>} />
         <Fact k="Cumulative, T0 to T+5" v={<span className="tnum">{m.complete ? signedPct(m.car_0_5) : "pending"}</span>} />
         <Fact k="Volume on T0" v={<span className="tnum">{m.vol_ratio !== null ? `${m.vol_ratio.toFixed(1)}× usual` : "–"}</span>} />
+        {m.news_timing && <Fact k="News out" v={NEWS_TIMING[m.news_timing] ?? m.news_timing} />}
+        {m.gap_t0 != null && (
+          <Fact
+            k="Gap at open, T0"
+            v={
+              <span className="tnum" title="T0's open against the previous close; in brackets, less the index's own gap">
+                {signedPct(m.gap_t0)}
+                {m.gap_ar_t0 != null ? ` (${signedPct(m.gap_ar_t0)} vs index)` : ""}
+              </span>
+            }
+          />
+        )}
+        {m.runup_10 != null && (
+          <Fact
+            k="Run-up before the news"
+            v={<span className="tnum" title="Abnormal returns of the ten sessions before T0, added up">{signedPct(m.runup_10)}</span>}
+          />
+        )}
+        {m.turnover_cr != null && (
+          <Fact
+            k="Traded a session"
+            v={<span className="tnum" title="Median value traded in the 20 sessions before T0">₹{cr(m.turnover_cr)} Cr</span>}
+          />
+        )}
       </dl>
+      {m.circuit_t0 && (
+        <p className="mt-2 text-[11px] leading-4 text-ink">
+          {m.circuit_t0 === "upper"
+            ? "The stock hit its upper price band (circuit) on T0: few sellers, so buying at that price was hardly possible."
+            : "The stock hit its lower price band (circuit) on T0: few buyers at that price."}
+        </p>
+      )}
       <p className="mt-2 text-[11px] leading-4 text-ink-2">
         T0 = {day(m.t0)} ({m.exchange}), against {m.benchmark ?? "the index"}.
         {m.mcap_cr !== null && (
@@ -312,7 +371,18 @@ export function OrderDetailBody({ o, reasons }: { o: OrderDetail; reasons?: (r: 
             />
           )}
           {o.period_months !== null && <Fact k="Execution period" v={`${o.period_months} months`} />}
+          <OrderRecord o={o} />
         </dl>
+        {o.caution && o.caution.length > 0 && (
+          <div className="mt-3 rounded-lg border border-[color:var(--status-warning)]/40 p-2.5 text-xs">
+            <p className="font-medium text-ink">Worth checking</p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-4 text-ink">
+              {o.caution.map((c) => (
+                <li key={c}>{CAUTION[c] ?? c}</li>
+              ))}
+            </ul>
+          </div>
+        )}
         {o.nature && (
           <p className="mt-3 rounded-lg bg-hover p-2.5 text-xs text-ink">
             <span className="text-ink-2">Nature: </span>

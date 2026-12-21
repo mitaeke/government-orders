@@ -4,6 +4,10 @@ import type { SectionId } from "./api";
 
 export type Tab = "overview" | SectionId;
 export const TABS: Tab[] = ["overview", "government", "private", "international", "mixed"];
+/** The order book's two branches: government buyers and orders under a government scheme or policy (whoever the
+ *  buyer), and every other order (Indian private and all foreign buyers). */
+export type Branch = "all" | "government" | "company";
+export const BRANCHES: Branch[] = ["all", "government", "company"];
 
 /** 12m: on historical orders, the 12 months before the fresh window (what the Historical tab opens on); elsewhere
  *  no bound, like "all" */
@@ -16,6 +20,7 @@ export type Period = "fresh" | "history" | "all";
 export const PERIODS: Period[] = ["fresh", "history", "all"];
 
 export interface Filters {
+  branch: Branch;
   tab: Tab;
   /** the order period of the analysis pages (Companies, Awarders, Materiality); the two order tabs fix their own */
   period: Period;
@@ -54,6 +59,7 @@ export interface Filters {
 }
 
 export const DEFAULTS: Filters = {
+  branch: "all",
   tab: "overview",
   period: "fresh",
   preset: "12m",
@@ -108,6 +114,7 @@ export function parseFilters(search: string): Filters {
   }
   const out = f as unknown as Filters;
   if (!TABS.includes(out.tab)) out.tab = "overview";
+  if (!BRANCHES.includes(out.branch)) out.branch = "all";
   if (!PERIODS.includes(out.period)) out.period = "fresh";
   return out;
 }
@@ -200,6 +207,7 @@ export function periodRange(f: Filters, period: Period, freshFrom: string | null
 export function apiQuery(f: Filters, opts: QueryOptions = {}): string {
   const p = new URLSearchParams();
   const withSection = opts.withSection ?? true;
+  if (f.branch !== "all") p.set("branch", f.branch);
   if (withSection && f.tab !== "overview") p.set("section", f.tab);
   const r = periodRange(f, opts.period ?? f.period, opts.freshFrom);
   if (r.from) p.set("date_from", r.from);

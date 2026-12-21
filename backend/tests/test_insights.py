@@ -182,3 +182,46 @@ def test_data_health_shows_what_stored_states_say(tmp_path):
     assert info == {"backfill:cursor": {"start": "2026-11-08", "through": "2026-12-08"},
                     "market:missing_days": {"days": 2}, "registry_version": {"entries": 759}}
     assert [j["job"] for j in h["jobs"]] == ["poll"]  # worker runs are listed as jobs, not as sources
+
+
+def test_the_two_branches(ctx, tmp_path):
+    """Government: government buyers (at the threshold) and any order under a government scheme, whoever the buyer;
+    Company: every other order."""
+    c, _ = ctx
+    names = lambda **p: sorted(o["awarder_name"] for o in c.get("/api/orders", params=p).json()["items"])  # noqa: E731
+    assert names(branch="government") == ["National Highways Authority of India", "Northern Railway"]
+    assert names(branch="company") == ["Acme Developers Private Limited"]
+    assert c.get("/api/orders", params={"branch": "state"}).status_code == 422
+    # a private buyer's order under a government scheme is a Government order
+    url = f"sqlite:///{tmp_path / 'b.db'}"
+    eng = get_engine(url)
+    init_db(eng)
+    with Session(eng) as s:
+        sync_registry(s)
+        co = Company(name="Gamma Roads Ltd", bse_scrip=543299)
+        s.add(co)
+        s.flush()
+        doc = Document(sha256="9" * 64, ext="pdf", size=1, path="g.pdf", text_hash="g",
+                       body_text="EPC works for a stretch under Bharatmala Pariyojana")
+        s.add(doc)
+        s.flush()
+        a = Announcement(exchange="BSE", source="bse_api", exch_id="G1", company_id=co.id, company_name=co.name,
+                         subject="Award of Order", headline="Gamma bags an EPC order", tier="order",
+                         disseminated_at=_ist(DAYS[5], 11), ist_date=DAYS[5], document_id=doc.id, status="processed",
+                         decision="order")
+        s.add(a)
+        s.flush()
+        s.add(OrderItem(announcement_id=a.id, item_index=0, company_id=co.id, value_basis="exact", currency="INR",
+                        amount="500000000", value_inr_min=500_000_000, value_inr_max=500_000_000,
+                        value_inr_sort=500_000_000, value_level=3, awarder_name="Acme Highways Private Limited",
+                        awarder_raw="Acme Highways Private Limited", awarder_level=3, stage="LOA",
+                        nature="EPC works for a highway stretch", evidence={}))
+        s.commit()
+        ResolveStage(s, threshold=24.0).run()
+        DedupStage(s).run()
+        EnrichStage(s).run()
+        s.commit()
+    g = TestClient(create_app(url))
+    gov = g.get("/api/orders", params={"branch": "government"}).json()["items"]
+    assert [(o["awarder_name"], o["section"]) for o in gov] == [("Acme Highways Private Limited", "private")]
+    assert g.get("/api/orders", params={"branch": "company"}).json()["items"] == []

@@ -48,12 +48,14 @@ EVENT_FIELDS = (
     "value_level", "stage", "counts_as_inflow", "nature", "period_months", "on_bse", "on_nse", "has_xbrl",
     "first_exchange", "exchange_lag_s", "n_members", "dedup_rule", "materiality_pct", "sector", "needs_review",
     "review_reasons", "related_party", "text_only", "thread_key", "thread_role", "first_disclosure", "revenue_pct",
-    "revenue_inr", "revenue_fy_end", "revenue_basis",
+    "revenue_inr", "revenue_fy_end", "revenue_basis", "x_median", "prior_orders", "prior_bigger", "nth_from_buyer",
+    "caution",
 )
 # the list record's market summary: the daily path stays in the order's details (the drawer shows it); the list
 # keeps only the abnormal returns of T-5..T+5 ("ars"), which the event study averages
 MARKET_FIELDS = ("exchange", "ref_day", "mcap_inr", "mcap_source", "mcap_day", "t0", "ret_t0", "ar_t0", "ar_t1",
-                 "car_0_5", "vol_ratio", "benchmark", "complete", "flags")
+                 "car_0_5", "vol_ratio", "benchmark", "complete", "flags", "news_timing", "gap_t0", "gap_ar_t0",
+                 "circuit_t0", "turnover_cr", "runup_10")
 
 
 def path_ars(path: list | None) -> list | None:

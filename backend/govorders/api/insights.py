@@ -31,14 +31,8 @@ from govorders.db.models import (
     OrderItem,
     PriceDaily,
 )
+from govorders.enrich.market import MATERIALITY_BUCKETS, materiality_bucket
 from govorders.enrich.tags import default_tagger
-
-MATERIALITY_BUCKETS: tuple[tuple[str, str, float, float | None], ...] = (
-    ("lt1", "< 1%", 0.0, 1.0),
-    ("1-5", "1–5%", 1.0, 5.0),
-    ("5-20", "5–20%", 5.0, 20.0),
-    ("ge20", "≥ 20%", 20.0, None),
-)
 
 
 def _point_sum():
@@ -48,12 +42,7 @@ def _point_sum():
 
 
 def _bucket(pct: float | None) -> str:
-    if pct is None:
-        return "unknown"
-    for bid, _, lo, hi in MATERIALITY_BUCKETS:
-        if pct >= lo and (hi is None or pct < hi):
-            return bid
-    return "unknown"
+    return materiality_bucket(pct)
 
 
 def _market_out(m: EventMarket | None) -> dict | None:
@@ -62,6 +51,8 @@ def _market_out(m: EventMarket | None) -> dict | None:
     return {"exchange": m.exchange, "ref_day": m.ref_day, "mcap_cr": _cr(m.mcap_inr), "mcap_source": m.mcap_source,
             "mcap_as_of": m.mcap_day, "t0": m.t0, "ret_t0": m.ret_t0, "ar_t0": m.ar_t0, "ar_t1": m.ar_t1,
             "car_0_5": m.car_0_5, "vol_ratio": m.vol_ratio, "benchmark": m.benchmark, "complete": m.complete,
+            "news_timing": m.news_timing, "gap_t0": m.gap_t0, "gap_ar_t0": m.gap_ar_t0, "circuit_t0": m.circuit_t0,
+            "turnover_cr": m.turnover_cr, "runup_10": m.runup_10,
             "flags": m.flags or [], "path": m.path or []}
 
 

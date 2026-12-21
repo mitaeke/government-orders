@@ -217,3 +217,22 @@ def test_an_order_against_its_company_revenue(db):
     assert late.revenue_pct == 68.37 and late.revenue_fy_end == date(2026, 3, 31) and late.revenue_basis == "standalone"
     assert early.revenue_pct is None and early.revenue_inr is None  # an unchecked year is never used
     assert revenue_pct(10, 0) is None and revenue_pct(None, 5) is None
+
+
+def test_a_run_stops_asking_when_bse_refuses(db):
+    """19 Dec 2026: BSE refused the weekly run's machine, and the run asked 329 times in 15 minutes. It now stops
+    after five failed calls in a row, and says so."""
+    from govorders.sources.http import FetchError
+
+    for i in range(20):
+        _company(db, f"Co {i}", 500200 + i, [date(2026, 12, 10)])
+
+    class Refusing(FakeBse):
+        def results_summary(self, scrip):
+            self.calls.append(("summary", scrip))
+            raise FetchError("https://api.bseindia.com/x", "HTTP 403", 403)
+
+    bse = Refusing({})
+    rep = Fundamentals(db, bse).run(3600)
+    assert len(bse.calls) == 5 and rep.failed == 5 and rep.years == 0
+    assert rep.stopped and "5 calls in a row failed" in rep.summary() and rep.left == 20
