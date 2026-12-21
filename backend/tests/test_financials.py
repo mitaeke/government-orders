@@ -504,3 +504,19 @@ def test_a_company_read_in_part_by_an_older_reader_is_read_again(db):
     row.status = "read"  # a full read stands until the next quarter
     db.commit()
     assert Financials(db, FakeBse(KEC_QUARTERS), now=lambda: NOW).plan() == []
+
+
+def test_a_statement_whose_page_does_not_say_its_basis_is_the_one_whose_figures_match(db):
+    """Welspun Corp: "Statement of unaudited results", no basis on the page, in a filing with consolidated statements
+    elsewhere. Its columns give BSE's consolidated quarters to the rounding: it is the consolidated statement."""
+    c = _company(db, "KEC International Limited", 532714)
+    head = [h.replace("consolidated ", "") for h in KEC_HEAD]
+    other = _page(9, ["Notes to the consolidated financial results"], [("Segment revenue", ["1.00", "2.00", "3.00"])],
+                  KEC_COLS[:3])
+
+    def doc(_content):
+        return SimpleNamespace(pages=[_page(6, head, KEC_ROWS, KEC_COLS), other])
+
+    Financials(db, FakeBse(KEC_QUARTERS), now=lambda: NOW, pdf_reader=doc).run(3600)
+    row = db.scalar(select(CompanyFinancials).where(CompanyFinancials.company_id == c.id))
+    assert (row.ttm_source, row.ttm_basis, row.revenue_inr) == ("pdf", "consolidated", 22882_35 * 10**5)

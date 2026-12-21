@@ -616,6 +616,35 @@ Twelve results filings of six companies, the latest two each, were read on 21 De
 **Speed.** Pages are filtered with pdfium's fast text, then only statement pages are laid out. The slowest
 filing (KEC's 9 MB scan) takes 10 s instead of 50 s.
 
+**Out of sample: 94 companies**, the next ones in line (newest orders first), read on 21 Dec 2026 with the reader
+as committed:
+
+| | Companies |
+|---|---|
+| TTM from the results PDF, each line checked against BSE | 27 |
+| TTM from BSE's four quarters (the PDF did not read) | 52 |
+| Nothing yet: no four quarters on BSE (mostly half-yearly filers) | 15 |
+| Balance sheet read and passing its identities | 16 |
+
+- **Why PDFs do not read.**
+  - 32 are scans whose text layer is missing or garbled: Bharat Electronics' letter-spaced "R e v e nu e",
+    BHEL's "Partitul:111·s", figures broken over two lines. These need OCR of their own, the next step.
+  - 14 have a garbled figure in a column the TTM needs: Welspun Corp's half-year revenue reads "7,92510".
+  - 6 have no PDF on BSE.
+- **The reader was fixed for what the first 33 showed.** Those fixes raised balance sheets from 1 in 33 to 16 in
+  94:
+  - balance sheets over two pages;
+  - a stamp over "Total assets";
+  - a column of serial numbers;
+  - pages that state no unit (the results statement's is taken only if the totals fit);
+  - "&" for "and";
+  - a statement that does not say its basis, settled by which of BSE's figures its columns give.
+- **Lines left out.** In 11 of the 27, PBT disagrees with BSE's figure. BSE's PBT for a group sometimes
+  includes the share of associates; the line is left out and the rest stands.
+- **Hand checks.** L&T's, KEC's, G R Infra's, DEE's and Pace Digitek's balance sheets were checked line by line
+  against their statements. The others rest on their identities: total assets = total equity and liabilities,
+  and capital + other equity = the owners' equity, to the rounding.
+
 ### Stated order books (govorders/orderbook.py)
 
 - The stored filing texts of 583 filings mention an order book. With the final rules, 195 statements of 56

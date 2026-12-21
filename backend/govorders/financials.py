@@ -285,14 +285,23 @@ class Financials:
             if content is not None:
                 sts = self._statements(content, problems)
                 self._stated_book(c, content, row.attachment, period)
-        sts = [st for st in sts if st.basis == anchor.basis]
+        # the anchor's basis; a statement whose page does not say is the anchor's when its columns give the anchor's
+        # revenue to the rounding (the group's and the company's own revenue differ)
+        sts = [st for st in sts if st.basis in (anchor.basis, None)]
+        pl_seen = any(st.kind == "pl" for st in sts)
         year_end = period.month == fy_month
         ttms = []
         for st in (st for st in sts if st.kind == "pl"):
             cols = ttm_columns(st, anchor, year_end=year_end)
             if cols is not None:
                 ttms.append((st, read_ttm(st, cols, anchor)))
-        best = max(ttms, key=lambda t: (len(t[1].checked), -len(t[1].problems)), default=None)
+        best = max(ttms, key=lambda t: (len(t[1].checked), st_said(t[0]), -len(t[1].problems)), default=None)
+        if best is not None and best[0].basis is None:
+            best[0].basis = anchor.basis
+        matched = best[0] if best is not None else None
+        # a balance sheet whose page does not say: the anchor's only beside the statement it matched
+        sts = [st for st in sts if st.basis == anchor.basis or (
+            st.kind == "bs" and matched is not None and st.page in (matched.page, matched.page + 1))]
         if best is not None:
             st, t = best
             row.ttm_source, row.unit = "pdf", st.unit
@@ -301,8 +310,8 @@ class Financials:
             problems += t.problems
             pages = [st.page]
         else:
-            if any(st.kind == "pl" for st in sts):
-                problems.append("the results PDF's columns do not give BSE's TTM revenue")
+            if pl_seen:
+                problems.append("the results PDF's columns do not give BSE's TTM revenue (a garbled or missing figure)")
             elif newest is None:
                 problems.append("no results PDF on BSE")
             elif not problems:
@@ -345,7 +354,8 @@ class Financials:
             if inherited:
                 b.notes.append("its unit taken from the results statement (the balance sheet states none)")
             row.unit = unit
-            row.bs_basis, row.book_value_inr, row.total_assets_inr = st.basis, _inr(b.book_value), _inr(b.total_assets)
+            row.bs_basis, row.book_value_inr = st.basis or anchor.basis, _inr(b.book_value)
+            row.total_assets_inr = _inr(b.total_assets)
             row.borrowings_inr, row.cash_inr = _inr(b.borrowings), _inr(b.cash)
             row.bs_notes = b.notes or None
             problems += [f"balance sheet: {p}" for p in b.problems]
@@ -457,6 +467,11 @@ class Financials:
         rep.seconds = round(self.clock() - t0, 1)
         log.info("%s", rep.summary())
         return rep
+
+
+def st_said(st) -> int:
+    """1 when the statement's page says its basis (preferred over one matched by its figures alone)."""
+    return 1 if st.basis is not None else 0
 
 
 def statement_page(text: str) -> bool:
