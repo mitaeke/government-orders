@@ -3,10 +3,14 @@ import { useCallback, useEffect, useState } from "react";
 import { STATIC } from "../static/client";
 import { DEFAULTS } from "./filters";
 
-export type Page = "dashboard" | "history" | "companies" | "awarders" | "reaction" | "review" | "health" | "guide";
+export type Page = "orderbook" | "dashboard" | "history" | "companies" | "awarders" | "reaction" | "review" | "health" | "guide";
+
+/** the page the site opens on */
+export const HOME: Page = "orderbook";
 
 export const PAGES: { id: Page; path: string; label: string }[] = [
-  { id: "dashboard", path: "/", label: "New orders" },
+  { id: "orderbook", path: "/", label: "Order book" },
+  { id: "dashboard", path: "/orders", label: "New orders" },
   { id: "history", path: "/history", label: "Earlier orders" },
   { id: "companies", path: "/companies", label: "Companies" },
   { id: "awarders", path: "/awarders", label: "Awarders" },
@@ -17,14 +21,14 @@ export const PAGES: { id: Page; path: string; label: string }[] = [
 ];
 
 /** Pages scoped by the same order filters (dates, size, section…). */
-const SHARED: Page[] = ["dashboard", "history", "companies", "awarders", "reaction"];
+const SHARED: Page[] = ["orderbook", "dashboard", "history", "companies", "awarders", "reaction"];
 
 const NAV_EVENT = "ow:navigate";
 const LAST_SEARCH = "ow-last-search:";
 
 export function pageOf(pathname: string): Page {
   const p = pathname.replace(/\/+$/, "") || "/";
-  return PAGES.find((x) => x.path === p)?.id ?? "dashboard";
+  return PAGES.find((x) => x.path === p)?.id ?? HOME;
 }
 
 /** The page shown now. The published copy has no server to answer /companies and the like, so there the page
@@ -32,7 +36,7 @@ export function pageOf(pathname: string): Page {
 export function currentPage(): Page {
   if (STATIC) {
     const v = new URLSearchParams(window.location.search).get("view");
-    return PAGES.find((x) => x.id === v)?.id ?? "dashboard";
+    return PAGES.find((x) => x.id === v)?.id ?? HOME;
   }
   return pageOf(window.location.pathname);
 }
@@ -42,7 +46,7 @@ export function pageHref(page: Page, search = ""): string {
   const qs = search.startsWith("?") ? search.slice(1) : search;
   if (STATIC) {
     const p = new URLSearchParams(qs);
-    if (page === "dashboard") p.delete("view");
+    if (page === HOME) p.delete("view");
     else p.set("view", page);
     const out = p.toString();
     return `${window.location.pathname}${out ? `?${out}` : ""}`;

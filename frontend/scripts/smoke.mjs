@@ -29,7 +29,7 @@ page.on("pageerror", (e) => fail(`page error: ${e.message}`));
 page.on("response", (r) => r.url().includes("/api/") && r.status() >= 400 && fail(`HTTP ${r.status()} ${r.url()}`));
 
 async function open(qs, theme) {
-  await page.goto(`${base}/?${qs}`, { waitUntil: "networkidle" });
+  await page.goto(`${base}/orders?${qs}`, { waitUntil: "networkidle" });
   await page.evaluate((t) => localStorage.setItem("ow-theme", t), theme);
   await page.reload({ waitUntil: "networkidle" });
 }
@@ -115,7 +115,7 @@ await page.getByRole("button", { name: /^Possible duplicates/ }).click();
 await expectVisible(page.getByRole("region", { name: "Possible duplicates" }), "duplicates queue");
 await page.getByRole("button", { name: /^Audit log/ }).click();
 await expectVisible(page.getByRole("region", { name: "Audit log" }), "audit log");
-await page.getByRole("link", { name: "Dashboard" }).click();
+await page.getByRole("link", { name: "New orders" }).click();
 await expectVisible(page.getByText("Order inflow: disclosed value"), "dashboard after leaving the review queue");
 
 // sector card filters every view, and the filter travels to the other pages
@@ -129,6 +129,25 @@ if (await expectVisible(sectorBtn, "a sector bar")) {
   if (!page.url().includes("sectors=")) fail("sector filter did not travel to the Companies page");
   await page.getByRole("button", { name: "Reset filters" }).click().catch(() => fail("no reset on the Companies page"));
 }
+
+// the order book (the landing page): the verdict thresholds, the table, a company's valuation
+await page.goto(`${base}/`, { waitUntil: "networkidle" });
+await expectVisible(page.getByRole("heading", { name: "Does the order book change the fate of the company?" }), "order book thresholds");
+if ((await page.locator("tbody tr").count()) > 0) {
+  await page.locator("tbody tr button").first().click();
+  const obPanel = page.getByRole("dialog", { name: "Company details" });
+  if (await expectVisible(obPanel, "company panel from the order book")) {
+    await expectVisible(obPanel.getByText("Order book and valuation"), "the company's order book and valuation");
+    if (shots) await page.screenshot({ path: `${shots}/orderbook-company.png` });
+    await page.keyboard.press("Escape");
+  }
+}
+for (const b of ["Government orders + schemes", "Company orders"]) {
+  await page.getByRole("radio", { name: b }).click();
+  await page.waitForLoadState("networkidle");
+  if (!page.url().includes("branch=")) fail(`branch ${b} not in the URL`);
+}
+if (shots) await page.screenshot({ path: `${shots}/orderbook.png`, fullPage: true });
 
 // companies: list, then a company's panel with its price chart and orders
 await page.goto(`${base}/companies`, { waitUntil: "networkidle" });

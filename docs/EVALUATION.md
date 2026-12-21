@@ -579,6 +579,67 @@ million, one call per company and year. Checked on 19 Dec 2026, on a copy of the
 - Data seen back to 2014-15 (standalone) and 2015-16 (consolidated), e.g. L&T's 2014-15 standalone revenue of
   ₹57,017 Cr.
 
+## Financials and the order book
+
+### Results PDFs (govorders/resultspdf.py)
+
+Twelve results filings of six companies, the latest two each, were read on 21 Dec 2026:
+
+| | |
+|---|---|
+| Companies | L&T, KEC International, G R Infraprojects, Loyal Equipments, Capacit'e Infraprojects, Shelter Pharma |
+| Formats | ₹ crore and ₹ lakh; consolidated and standalone; first-quarter and half-year statements; text layers from scans |
+
+**The last twelve months.**
+- 6 of the 12 filings gave their TTM from the PDF: L&T Q2, KEC Q1 and Q2, G R Infra Q1 and Q2, Loyal Q1.
+  - In each, the columns are the only combination giving BSE's four quarters' revenue to the rounding. A wrong
+    combination within 0.03% (KEC: quarter + year − last year's quarter, ₹0.66 Cr off in ₹22,882 Cr) is not
+    taken.
+  - Every line BSE also has agreed with it: PBT, PAT, PBT before exceptional items, and finance costs and
+    depreciation where BSE gives them.
+  - Example: L&T's TTM revenue is ₹3,00,903.59 Cr against BSE's ₹3,00,903.54 Cr. Its owners' PAT is
+    ₹17,865.66 Cr; owners plus minority equals the group's ₹20,894.88 Cr, which is BSE's net profit.
+- The other 6 were correctly not read; nothing wrong was kept:
+  - L&T's Q1 statements are images without text;
+  - Loyal's Q2 half-year column is garbled ("3IJ77.74");
+  - Capacit'e's scan has garbled figures ("6289340" among two-decimal figures);
+  - Shelter is an SME with no text layer.
+  - Where BSE has the four quarters (Loyal Q2, Capacit'e), the TTM is BSE's sum, labelled so.
+
+**Balance sheets.** 5 of 7 found pass their identities, which are checked to the rounding:
+- the 5: L&T consolidated; KEC consolidated and standalone; G R Infra standalone and consolidated;
+- G R Infra's pass only after joining the figures its scan broke apart ("1 ,69,115.92");
+- Capacit'e's two are refused: their totals do not add up (garbled figures);
+- L&T's numbers: book value ₹1,13,028.85 Cr, borrowings ₹1,36,227.05 Cr, cash ₹22,433.78 Cr, total assets
+  ₹4,84,727.31 Cr.
+
+**Speed.** Pages are filtered with pdfium's fast text, then only statement pages are laid out. The slowest
+filing (KEC's 9 MB scan) takes 10 s instead of 50 s.
+
+### Stated order books (govorders/orderbook.py)
+
+- The stored filing texts of 583 filings mention an order book. With the final rules, 195 statements of 56
+  companies are read.
+- The first pass read 221, and checking them by hand found these wrong kinds, all now refused:
+  - one customer's orders ("received a total order book of ₹493 Cr from GETCO");
+  - a segment's book ("for this segment", "dci order book");
+  - a subsidiary's book ("a Bluspring subsidiary STEAG India's order book");
+  - new contracts ("strengthened its order book with ₹100 Cr");
+  - a standalone figure beside the group's (SEPC).
+- Of the 195, one known misreading remains: a subsidiary named only by its initials (Lloyds Engineering: "TI's
+  confirmed order book"). Two companies state a sales "order book" (Niyogin's devices); it is their figure, but
+  not an EPC book.
+- Results releases add the large companies' books, which their order filings give only as bands. L&T's group
+  order book: ₹7,78,954 Cr on 30 June 2026 and ₹8,53,514 Cr on 30 September 2026.
+- A stated book is used only when dated within six months of the newest order day and between 0.05× and 25×
+  the company's revenue.
+
+**Not measured yet.**
+- The hand audit of 30 companies' financials against their PDFs waits for the cloud runs to read them; it
+  will be added here and as labels.
+- How close an estimated book (disclosed orders only) comes to the company's own figure is not measured; the
+  estimate is a floor.
+
 ## Other checks
 
 - **PostgreSQL.** A copy of the database (at m1.7) was loaded into PostgreSQL 16. The API answered 270

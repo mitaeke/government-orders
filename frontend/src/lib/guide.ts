@@ -17,6 +17,23 @@ export interface TabGuide {
 
 export const TAB_GUIDES: TabGuide[] = [
   {
+    page: "orderbook",
+    title: "Order book",
+    what: "Each listed company's order book against what it earns and what the market pays for it, on a trailing basis, and the answer to “Does the order book change the fate of the company?”",
+    features: [
+      "Two branches at the top, as on every page: Government orders + schemes, and Company orders. A branch lists the companies with orders in it and shows their new orders of that branch; the order book, the ratios and the verdict are the whole company's.",
+      "The verdict for each company: Yes (analyse further: do the fundamental and technical work) when the order book is at least 1× the last twelve months' revenue and the forward P/E is at most half the trailing P/E; No (revisit later) otherwise; Not enough data when an input is missing. Move the two thresholds to test other rules: the table and the counts follow.",
+      "The table: market cap, the last twelve months' revenue, the order book (stated by the company, or estimated from its disclosed orders) and its new orders, the order book ÷ revenue, P/E, forward P/E, market cap ÷ PBT, EV ÷ EBITDA, P/B and forward P/B. Click a heading to sort, filter by verdict, find a company by name or code.",
+      "Click a company for Analysis ① and ②: its existing and new orders by branch, its trailing multiples with every input dated, a forward calculator (move the margin and the years the book runs), the verdict with its two tests, and its orders split into new and earlier ones, each with what is left of it and its size against market cap and revenue.",
+    ],
+    period: [
+      "As of the newest order day. Market caps are the latest close; the last twelve months are the four quarters to the latest results filed, read every week (the companies of new orders first); the balance sheet is the latest half-year's (September or March).",
+      "New orders: those after the stated order book's date, or, when the book is estimated, the fresh window's (the 90 days to the newest order). Existing: the stated book, or what is left of the earlier orders.",
+      "Financials began to be read on 21 December 2026, a few hundred companies a day: until every company is read, many show the last full year (marked FY) or no results yet. SME companies file half-yearly and show the last full year.",
+    ],
+    figures: ["Order book (stated or estimated)", "The last twelve months (TTM)", "Multiples", "Forward and the verdict"],
+  },
+  {
     page: "dashboard",
     title: "New orders",
     what: "New order wins: every order disclosed in the fresh window, counted once even when it was filed on both exchanges and again as an XBRL form.",
@@ -125,6 +142,22 @@ export interface Calculation {
 
 /** Every figure the dashboard works out itself (nothing else is computed: values, dates and names are as filed). */
 export const CALCULATIONS: Calculation[] = [
+  {
+    name: "Order book (stated or estimated)",
+    how: "Stated: the company's own figure (“the order book stands at ₹5,574 crore as on 30 September 2026”), read from its filings and its results filings only where “order book” leads straight to its amount; never a segment's, a subsidiary's or one buyer's book, one order's value or another currency, and used when dated within six months of the newest order day. Estimated otherwise: for each verified order counted as inflow, value × (1 − months since the order ÷ its execution period), at least 0; the period is the order's own, else the company's median, else 24 months (marked assumed). An estimate counts disclosed orders only (banded and undisclosed values are left out), so it is the least the book holds. New orders: after the stated book's date, or in the fresh window; Existing: the stated book, or the estimate of the earlier orders. Government branch: a government buyer (24% rule) or a government scheme; Company: the rest.",
+  },
+  {
+    name: "The last twelve months (TTM)",
+    how: "From the company's latest results PDF: year to date + last full year − last year's year to date (at the year's end, the year), consolidated when it files them. The columns are the one combination whose revenue gives BSE's four latest quarters to the rounding, and every other line is kept only when it agrees with BSE's own figure or the statement's own sums. When the PDF does not read (a scan without text), BSE's four quarters summed; for SME companies (half-yearly) and companies not read yet, the last full year, marked FY. PAT is the owners' share when the group has minority partners (else marked “group”). Book value, borrowings and cash come from the latest balance sheet, used only when total assets equal total equity and liabilities and capital + other equity is the owners' equity.",
+  },
+  {
+    name: "Multiples",
+    how: "P/E = market cap ÷ TTM PAT (the same as price ÷ EPS: the whiteboard's “does the price become EPS” and “does the market cap become PAT”). Market cap ÷ TTM PBT. EV ÷ EBITDA, where EV = market cap + borrowings − cash and EBITDA = profit before exceptional items and tax + finance costs + depreciation. P/B = market cap ÷ book value. A loss leaves the ratio empty (“loss”).",
+  },
+  {
+    name: "Forward and the verdict",
+    how: "The order book's revenue a year = order book ÷ the years it runs (the orders' weighted remaining years, at least one; two for a stated book, whose run the orders do not tell). Forward PAT = that × the TTM PAT margin; forward P/E = market cap ÷ forward PAT; forward P/B = market cap ÷ (book value + forward PAT). The verdict “Does the order book change the fate of the company?”: Yes when the order book is at least 1× TTM revenue and the forward P/E is at most 50% of the trailing P/E; No otherwise; Not enough data when an input is missing. The thresholds, the margin and the years can be changed on the page; the stored figures use the defaults.",
+  },
   {
     name: "Fresh and historical",
     how: "The fresh window is the 90 days up to the newest order's day (now and then the newest day with an order, not today). Orders before its first day are historical. Each update moves the window, so orders roll from Fresh into Historical by themselves.",

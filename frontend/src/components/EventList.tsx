@@ -8,11 +8,14 @@ export function EventList({
   onOpen,
   party,
   empty = "No orders for these filters",
+  book = false,
 }: {
   events: (OrderRow & { market?: Market | null })[];
   onOpen: (key: string) => void;
   party: "awarder" | "company";
   empty?: string;
+  /** the order-book columns: what is left of each order, and the order against TTM and last year's revenue */
+  book?: boolean;
 }) {
   if (!events.length) return <p className="py-6 text-center text-xs text-ink-2">{empty}</p>;
   const withMarket = events.some((e) => e.market);
@@ -36,6 +39,19 @@ export function EventList({
             <th scope="col" className="py-1.5 pr-2 text-right font-medium" title="Order value as a share of market cap">
               Mcap %
             </th>
+            {book && (
+              <>
+                <th scope="col" className="py-1.5 pr-2 text-right font-medium" title="Order value as a share of the revenue of the four quarters whose results were out by the order's day">
+                  TTM rev. %
+                </th>
+                <th scope="col" className="py-1.5 pr-2 text-right font-medium" title="Order value as a share of the last full year's revenue whose results were due by the order's day">
+                  PY rev. %
+                </th>
+                <th scope="col" className="py-1.5 pr-2 text-right font-medium" title="The share of the order not yet executed on the newest order day (* over an assumed 24-month period)">
+                  Left
+                </th>
+              </>
+            )}
             {withMarket && (
               <th scope="col" className="py-1.5 text-right font-medium" title="Abnormal return vs the index, T0 to T+5 (T0 alone while the window is open)">
                 Reaction
@@ -66,6 +82,23 @@ export function EventList({
                 <td className="tnum whitespace-nowrap py-1.5 pr-2 text-right text-ink">{v.kind === "undisclosed" ? <span className="text-ink-2">undisclosed</span> : withRupee(v.main)}</td>
                 <td className="whitespace-nowrap py-1.5 pr-2 text-ink-2">{STAGE_SHORT[e.stage ?? "UNKNOWN"] ?? e.stage}</td>
                 <td className="tnum py-1.5 pr-2 text-right text-ink">{pct(e.materiality_pct)}</td>
+                {book && (
+                  <>
+                    <td className="tnum py-1.5 pr-2 text-right text-ink">{pct(e.ttm_revenue_pct)}</td>
+                    <td className="tnum py-1.5 pr-2 text-right text-ink">{pct(e.revenue_pct)}</td>
+                    <td className="tnum whitespace-nowrap py-1.5 pr-2 text-right text-ink">
+                      {e.book?.remaining_pct !== null && e.book?.remaining_pct !== undefined ? (
+                        <span title={e.book.period_basis === "assumed" ? "over an assumed 24-month period" : e.book.period_basis === "median" ? "over the company's median period" : "over the order's own period"}>
+                          {Math.round(e.book.remaining_pct)}%{e.book.period_basis === "assumed" ? "*" : ""}
+                        </span>
+                      ) : (
+                        <span className="text-ink-2" title="Not counted in the order book (held for review, or not an inflow)">
+                          –
+                        </span>
+                      )}
+                    </td>
+                  </>
+                )}
                 {withMarket && (
                   <td className="tnum whitespace-nowrap py-1.5 text-right text-ink">
                     {m ? (m.complete ? signedPct(m.car_0_5, 1) : <span title="T0 only: the window is still open">{signedPct(m.ar_t0, 1)}*</span>) : "–"}

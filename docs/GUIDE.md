@@ -18,6 +18,7 @@ any order to see the evidence for each field and links to the filings on BSE and
 |---|---|---|
 | Weekly update | Every Saturday at 08:50 IST. A Sunday run steps in if Saturday's did not happen. | Every BSE filing of the week, NSE's daily files, its live feed and the copies of that feed saved at 18:47 and 23:17 IST each day, then prices. |
 | History walk | Every day at 16:10 IST, until it is complete (a 04:10 IST run makes up a day GitHub skipped). | About four hours' worth of BSE's archive per run, newest days first, back to 1 April 2015. |
+| Financials | In the weekly update (20 minutes, the companies of new orders first) and in each history run, until every company with orders is read; then each company once its next quarter's results are due. | Each company's last twelve months and balance sheet from its latest results filing, and the order book it states there. |
 
 The header shows the time of the last update and whether BSE and NSE answered.
 
@@ -31,6 +32,43 @@ The header shows the time of the last update and whether BSE and NSE answered.
 - No order appears on both tabs.
 
 ## The tabs
+
+### Order book
+
+The site opens here. Each listed company's order book is set against what the company earns and what the
+market pays for it, on a trailing basis. It answers one question: **does the order book change the fate of
+the company?**
+
+- **Branches**, at the top as on every page:
+  - **Government orders + schemes:** Indian governments, PSUs and companies at least 24% government-held, plus
+    any order the filing ties to a government scheme or policy, whoever the buyer.
+  - **Company orders:** everything else, including foreign buyers.
+  - A branch lists the companies with orders in it and shows their new orders of that branch. The order book,
+    the ratios and the verdict are always the whole company's.
+- **The verdict** for each company:
+  - **Yes: analyse further** (do the fundamental and technical work) when the order book is at least 1× the
+    last twelve months' revenue **and** the forward P/E is at most half the trailing P/E.
+  - **No: revisit later** otherwise.
+  - **Not enough data** when an input is missing. It is never a guess.
+  - Both thresholds can be moved; the table and the counts follow.
+- **The table**, with each column sortable:
+  - market cap, and revenue of the last twelve months;
+  - the order book, stated by the company or estimated from its disclosed orders, and its new orders;
+  - order book ÷ revenue, P/E, forward P/E, market cap ÷ PBT, EV ÷ EBITDA, P/B and forward P/B.
+- **A company** opens the whiteboard's two analyses:
+  - ① Its existing and new orders, by branch, against its revenue and market cap.
+  - ② Its trailing multiples, each input dated, and a forward calculator: move the PAT margin and the years
+    the order book runs.
+  - The verdict with its two tests.
+  - Its orders, split into new and earlier ones, each with what is left of it and its size against market
+    cap, the last twelve months' revenue and the last full year's.
+- **Period:** as of the newest order day.
+  - Market caps are the latest close.
+  - The last twelve months are the four quarters to the latest results filed.
+  - The balance sheet is the latest half-year's (September or March).
+  - Financials began to be read on 21 December 2026, a few hundred companies a day. Until every company is
+    read, many show the last full year (marked **FY**) or nothing yet.
+  - SME companies file half-yearly and show the last full year.
 
 ### Fresh orders
 
@@ -196,6 +234,14 @@ when each source last answered.
 
 | Figure | How |
 |---|---|
+| **Order book: stated** | The company's own figure ("the order book stands at ₹5,574 crore as on 30 September 2026"), read from its filings and its results filings. It is taken only where "order book" leads straight to its amount. It is never a segment's, a subsidiary's or one buyer's book, one order's value, or an amount in another currency. Where a filing gives the group's figure, the company's own beside it is set aside. It is used when it is dated within six months of the newest order day and lies between 0.05× and 25× the company's revenue. |
+| **Order book: estimated** | Used when no stated figure is. For each verified order counted as inflow: value × (1 − months since the order ÷ its execution period), at least 0. The period is the order's own, else the company's median, else 24 months (marked *assumed*). Banded and undisclosed values are left out, so the estimate is the least the book holds. |
+| **New and existing orders** | With a stated book: existing is the stated figure; new is the orders after its date. Without one: new is the fresh window's orders (whole); existing is the estimate of the earlier ones. Order book = existing + new. |
+| **The last twelve months (TTM)** | From the latest results PDF: year to date + last full year − last year's year to date (at the year's end, the year), consolidated when the company files group results. The columns must give BSE's own four quarters' revenue to the rounding. Each other line is kept only when it agrees with BSE's figure for it (PBT, PAT, finance costs, depreciation, within 0.5%) or with the statement's own sums. When the PDF has no readable text, BSE's four quarters are summed. SME companies and companies not read yet use the last full year, marked FY. PAT is the owners' share when the group has minority partners; otherwise it is marked "group". |
+| **Balance sheet** | Book value (share capital + other equity), borrowings (non-current + current) and cash (cash and cash equivalents + other bank balances), from the latest statement of assets and liabilities. It is used only when total assets equal total equity and liabilities and capital + other equity is the owners' equity, to the rounding, in a unit BSE's figures confirm. |
+| **Multiples** | P/E = market cap ÷ TTM PAT, which is also price ÷ EPS: the whiteboard's "does the price become EPS" and "does the market cap become PAT". Also market cap ÷ TTM PBT; EV ÷ EBITDA, where EV = market cap + borrowings − cash and EBITDA = profit before exceptional items and tax + finance costs + depreciation; and P/B = market cap ÷ book value. A loss leaves the ratio empty ("loss"). |
+| **Forward and the verdict** | The order book's revenue a year = order book ÷ the years it runs (the orders' weighted remaining years, at least one; two for a stated book). Forward PAT = that × TTM PAT margin. Forward P/E = market cap ÷ forward PAT; forward P/B = market cap ÷ (book value + forward PAT). The verdict is **Yes** when the order book is at least 1× TTM revenue and the forward P/E is at most 50% of the trailing P/E, **No** otherwise, and **Not enough data** when an input is missing. The page can change the thresholds, the margin and the years; the stored figures use the defaults. |
+| **Against TTM revenue** | Order value ÷ the revenue of the last four quarters whose results were out by the order's day × 100. A quarter counts from the day its results were filed (BSE's results listing), else from its deadline (45 days after the quarter, 60 after the year's last). |
 | **Fresh / historical** | The fresh window is the 90 days up to the newest order's day. Orders before its first day are historical. Each update moves the window. |
 | **One order, counted once** | Copies on BSE, NSE and their XBRL forms are merged by the filing's identity, its text, and a matching value, awarder and references. The order detail says which rule merged them. Uncertain pairs go to review instead of being merged. |
 | **One order, several filings** | An order is often disclosed again: the L1, then the Letter of Award, then the contract; or the same award "in continuation to our intimation dated …", or a "revised announcement". Such filings are linked when the later moves the order forward with the same buyer and a value within 2% (inside 180 days), refers back to the earlier one's date with the same value, or calls itself revised (same buyer and value, within 30 days). The value counts as inflow once, on the earliest award that is not held; the others are marked **follow-up**, and the order detail says when the order was first disclosed. Equal values alone never link: repeat orders of the same size from the same buyer stay separate. A cancellation that names the order's buyer and value, or its date, marks the order **cancelled** and takes it out of inflow. |

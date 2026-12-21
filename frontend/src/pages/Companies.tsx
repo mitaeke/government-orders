@@ -4,7 +4,8 @@ import { EChart, type ChartOption } from "../components/EChart";
 import { EventList } from "../components/EventList";
 import { Pager, ScopedPage, SidePanel, type Scope } from "../components/ScopedPage";
 import { Pill, Segmented, StatTile, Swatch } from "../components/ui";
-import { api, type CompanyDetail, type CompanyRow } from "../lib/api";
+import { OrderBookSection } from "../components/Valuation";
+import { api, type CompanyDetail, type CompanyRow, type Metrics } from "../lib/api";
 import { count, cr, crLong, day, dayShort, esc, MCAP_SOURCES, pct, plural, signedPct } from "../lib/format";
 import { useSearchState } from "../lib/router";
 import { useChartColors } from "../lib/theme";
@@ -12,7 +13,7 @@ import { useChartColors } from "../lib/theme";
 const LIMIT = 50;
 type Sort = "value" | "events" | "date";
 
-function codes(c: { nse_symbol: string | null; bse_scrip: string | null }) {
+export function codes(c: { nse_symbol: string | null; bse_scrip: string | null }) {
   return [c.nse_symbol ? `NSE ${c.nse_symbol}` : null, c.bse_scrip ? `BSE ${c.bse_scrip}` : null].filter(Boolean).join(" · ");
 }
 
@@ -107,7 +108,13 @@ function PriceChart({ d }: { d: CompanyDetail }) {
   );
 }
 
-function CompanyPanel({ id, scope, onClose }: { id: number; scope: Scope; onClose: () => void }) {
+/** Orders after the stated book's date (or in the fresh window, when the book is estimated) are new. */
+function isNewOrder(m: Metrics | null | undefined, istDate: string): boolean {
+  if (!m?.ob_new_since) return false;
+  return m.ob_kind === "stated" ? istDate > m.ob_new_since : istDate >= m.ob_new_since;
+}
+
+export function CompanyPanel({ id, scope, onClose }: { id: number; scope: Scope; onClose: () => void }) {
   const q = useQuery({ queryKey: ["company", id, scope.qs], queryFn: ({ signal }) => api.company(id, scope.qs, signal) });
   const d = q.data;
   const complete = d?.events.filter((e) => e.market?.complete && e.market.car_0_5 !== null) ?? [];
@@ -143,14 +150,49 @@ function CompanyPanel({ id, scope, onClose }: { id: number; scope: Scope; onClos
             />
             <StatTile label="Mean reaction" value={meanCar !== null ? signedPct(meanCar, 1) : "–"} sub={`T0..T+5 vs index, ${plural(complete.length, "order")}`} />
           </div>
+          {d.metrics && (
+            <section>
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-2">Order book and valuation</h3>
+              <OrderBookSection key={d.company.id} m={d.metrics} />
+            </section>
+          )}
           <section>
             <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-2">Price</h3>
             <PriceChart d={d} />
           </section>
-          <section>
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-2">Orders</h3>
-            <EventList events={d.events} party="awarder" onOpen={(key) => scope.update({ order: key }, { push: true })} />
-          </section>
+          {d.metrics ? (
+            <>
+              <section>
+                <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-ink-2">New orders</h3>
+                <p className="mb-2 text-[11px] text-ink-2">
+                  {d.metrics.ob_kind === "stated" ? "After the stated order book's date" : "In the fresh window"}, {day(d.metrics.ob_new_since)} on
+                </p>
+                <EventList
+                  events={d.events.filter((e) => isNewOrder(d.metrics, e.ist_date))}
+                  party="awarder"
+                  book
+                  empty="No new orders"
+                  onOpen={(key) => scope.update({ order: key }, { push: true })}
+                />
+              </section>
+              <section>
+                <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-ink-2">Earlier orders (the existing book)</h3>
+                <p className="mb-2 text-[11px] text-ink-2">“Left” is the share not yet executed on {day(d.metrics.as_of)}, over each order's period (* assumed 24 months).</p>
+                <EventList
+                  events={d.events.filter((e) => !isNewOrder(d.metrics, e.ist_date))}
+                  party="awarder"
+                  book
+                  empty="No earlier orders"
+                  onOpen={(key) => scope.update({ order: key }, { push: true })}
+                />
+              </section>
+            </>
+          ) : (
+            <section>
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-2">Orders</h3>
+              <EventList events={d.events} party="awarder" onOpen={(key) => scope.update({ order: key }, { push: true })} />
+            </section>
+          )}
         </div>
       )}
     </SidePanel>

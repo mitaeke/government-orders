@@ -122,6 +122,7 @@ function OrdersPage({ page }: { page: "dashboard" | "history" }) {
   );
 }
 
+const OrderBookPage = lazy(() => import("./pages/OrderBook").then((m) => ({ default: m.OrderBookPage })));
 const ReviewPage = lazy(() => import("./pages/Review").then((m) => ({ default: m.ReviewPage })));
 const CompaniesPage = lazy(() => import("./pages/Companies").then((m) => ({ default: m.CompaniesPage })));
 const AwardersPage = lazy(() => import("./pages/Awarders").then((m) => ({ default: m.AwardersPage })));
@@ -129,7 +130,7 @@ const ReactionPage = lazy(() => import("./pages/Reaction").then((m) => ({ defaul
 const HealthPage = lazy(() => import("./pages/Health").then((m) => ({ default: m.HealthPage })));
 const GuidePage = lazy(() => import("./pages/Guide").then((m) => ({ default: m.GuidePage })));
 
-const OTHER_PAGES = { review: ReviewPage, companies: CompaniesPage, awarders: AwardersPage, reaction: ReactionPage, health: HealthPage, guide: GuidePage };
+const OTHER_PAGES = { orderbook: OrderBookPage, review: ReviewPage, companies: CompaniesPage, awarders: AwardersPage, reaction: ReactionPage, health: HealthPage, guide: GuidePage };
 
 export default function App() {
   const page = usePage();

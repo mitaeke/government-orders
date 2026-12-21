@@ -32,6 +32,7 @@ section and government holding, and the rest).
 | Awarders | A registry of 764 entities: ministries, railway zones, CPSEs, state utilities, government-linked companies with effective-dated shareholdings and sources, and foreign state-owned companies. Matching uses aliases, acronyms and fuzzy names, with discriminating tokens that keep MSETCL ≠ MSEDCL and NCR ≠ SCR. CIN codes (GOI, SGC) and a rule cascade classify the rest. Government holdings are looked through. Portfolio stakes (LIC, banks, mutual funds) are excluded unless you turn on the toggle. |
 | Deduplication | An explainable rule ladder: same document, same text, XBRL copy, press-release companion, revision, and a filing's total joined to the XBRL copies that list its orders one by one (so the total is counted once). It never merges items from one filing, comparable values that conflict, or unrelated awarders. Each event records which exchange published first and how much later the other followed. |
 | Enrichment | FX (ECB rates and currency pegs), sector and scheme tags (Kavach, Jal Jeevan Mission, RDSS…), states and countries. **Materiality**: value against market cap. **Price reaction**: abnormal return against the Nifty 500 (Nifty SME Emerge for SME stocks) on T0 and T+1, the cumulative T0..T+5, and the volume ratio. |
+| Order book | Each company's order book, stated by the company (its filings and results releases) or estimated from its disclosed orders, split into existing and new orders by branch (Government + schemes, Company). Each company also gets its last twelve months and balance sheet from its latest results PDF; the columns are anchored on BSE's own quarterly figures and every line is checked. From these come trailing P/E (= price ÷ EPS), market cap ÷ PBT, EV ÷ EBITDA and P/B, and forward P/E and P/B from the order book. The verdict "Does the order book change the fate of the company?" uses adjustable thresholds. |
 | Dashboard | Fresh orders and Historical orders (schemes since inception, with each scheme's latest order), each with Overview, Government, International, Other private and Mixed sections. Companies (largest order against market cap, with that market cap's date), Awarders (ownership and sources), Materiality & reaction (scatter plot, event study), each over the fresh, historical or whole period. Review queue, Data health, and a Guide tab; every tab explains itself. Every chart has a table view; dark mode; CSV and Excel export. |
 | Operations | A resumable backfill command, a scheduler worker, Docker Compose with Postgres, Alembic migrations, and an evaluation harness. |
 
@@ -109,6 +110,10 @@ pay, and it keeps working without Claude. See **[docs/GITHUB.md](docs/GITHUB.md)
   orders tab, newest days first, back to 1 April 2015 (about 8–10 daily runs in all).
 - Each order is measured against its company's revenue too: the last financial year whose results were out
   before the order, from BSE's own results data (`govorders/fundamentals.py`), read by the daily and weekly runs.
+- The **Order book** page (where the site opens) sets each company's order book against what it earns and what
+  the market pays for it. It reads each company's results PDF (the last twelve months, the balance sheet, the
+  order book it states), checked line by line against BSE's own figures (`govorders/resultspdf.py`,
+  `govorders/financials.py`, `govorders/orderbook.py`), in the same runs.
 - A second, one-minute workflow (`.github/workflows/nse-feed.yml`) saves NSE's live feed twice a day. The
   feed holds only the current day, and the weekly run reads the copies, so orders of companies listed only
   on NSE are read from their documents too.
@@ -262,6 +267,7 @@ All settings are environment variables prefixed `GOVORDERS_` (or a `.env` file i
 | `govorders registry check\|load` | Validate the awarder registry (`backend/govorders/data/awarders/*.yaml`) or load it |
 | `govorders market fetch\|load` | Prices, index levels and market caps |
 | `govorders db init\|upgrade\|copy` | Create the schema (development), migrate it (Alembic), or copy between databases |
+| `govorders financials [--minutes N]` | Read the companies' latest results (TTM, balance sheet, stated order book) from BSE and their results PDFs, newest orders' companies first, then rebuild the order book |
 | `govorders eval` | Check against the audited labels (`backend/eval/labels/`) |
 | `govorders serve` | The API and the built dashboard |
 | `govorders doctor` | Check from this machine that BSE and NSE answer the way the worker needs |
