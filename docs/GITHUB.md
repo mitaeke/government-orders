@@ -92,7 +92,8 @@ orders** tab, newest days first, from the day before the first published day (7 
   the balance sheet, and the order book the company states there). It works newest orders' companies first,
   until 85% of the run's time is spent (counted from its start), about 10–20 seconds a company. The weekly run
   does the same for 20 minutes after its poll. Until every company with orders is read (a few days from
-  21 December 2026), this slows the walk back through the archive. After that, a company is read again once its
+  21 December 2026; each history run gives it at least an hour while companies are left), this slows the walk
+  back through the archive. After that, a company is read again once its
   next quarter's results are due (45 days after a quarter, 60 after the year's last), and weekly while they are
   not out. SME companies (half-yearly results) are skipped and show their last full year. Like the annual
   results, it stops after five refused calls in a row;

@@ -59,6 +59,7 @@ REREAD_BLOCK_DAYS = 7  # days of filings downloaded and read again at a time
 REREAD_SHARE = 0.6  # of a run's time budget (counted from its start, the market re-read included), at most
 FUND_SHARE = 0.75  # likewise for the annual results the orders need (govorders.fundamentals)
 FIN_SHARE = 0.85  # likewise for the companies' TTM and balance sheets from their results (govorders.financials)
+FIN_MIN_SHARE = 0.25  # but at least this share of the budget while companies are left (the Order book page needs them)
 
 
 @dataclass
@@ -328,12 +329,13 @@ class HistoryWalk:
 
     def financials_backfill(self, opts: HistoryOptions, rep: HistoryReport, t0: float) -> None:
         """The companies' latest financials (govorders.financials), newest orders' companies first, until FIN_SHARE
-        of the run's budget is spent (counted from its start)."""
+        of the run's budget is spent (counted from its start), and for at least FIN_MIN_SHARE of it while companies
+        are left."""
         from govorders.financials import Financials
 
         bse = getattr(getattr(self.bf, "capturer", None), "bse", None)
-        budget = opts.budget_s * FIN_SHARE - (self.clock() - t0)
-        if bse is None or budget <= 0:
+        budget = max(opts.budget_s * FIN_SHARE - (self.clock() - t0), opts.budget_s * FIN_MIN_SHARE)
+        if bse is None:
             return
         try:
             fr = Financials(self.s, bse, clock=self.clock).run(budget)
