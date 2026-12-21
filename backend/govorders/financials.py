@@ -45,9 +45,15 @@ from govorders.fundamentals import (
 log = logging.getLogger(__name__)
 
 IST = timezone(timedelta(hours=5, minutes=30))
+# the results PDFs' reader: a company read only in part (BSE's quarters, or no balance sheet) by an older one is read
+# again at once
+READER = "r2"
 LISTING_DAYS = 200  # the results filings looked at: the latest quarter's and the one's before
 RECHECK_DAYS = 7  # a company whose latest results are not out (or not read) is asked again a week later
 MAX_PDF_BYTES = 40 * 2**20
+# a balance sheet stating no unit takes the results statement's when total assets are this many times TTM revenue
+# (a unit off by 100× would put them far outside)
+BS_FIT = (0.05, 50.0)
 PDF_PAGES = 40
 FIELDS = ("revenue", "other_income", "pbt", "pbt_before_exceptional", "net_profit", "finance_costs", "depreciation")
 
@@ -167,9 +173,10 @@ class Financials:
             if c.listing_status == "delisted" or c.is_sme:  # SME companies file half-yearly: BSE has no quarters
                 continue
             row = latest.get(c.id)
-            if row is not None and row.fetched_at is not None and _aware(row.fetched_at) > stale:
+            outdated = row is not None and row.status in ("bse", "partial") and row.reader != READER
+            if row is not None and not outdated and row.fetched_at is not None and _aware(row.fetched_at) > stale:
                 continue  # asked this week
-            if row is not None and row.status != "missing" \
+            if row is not None and not outdated and row.status != "missing" \
                     and row.period_end >= due_quarter(today, c.fy_end_month or 3):
                 continue  # up to date
             out.append(c)
@@ -261,7 +268,7 @@ class Financials:
         if row is None:
             row = CompanyFinancials(company_id=c.id, period_end=period, status="missing")
             self.s.add(row)
-        row.fetched_at = self.now()
+        row.fetched_at, row.reader = self.now(), READER
         problems: list[str] = []
         if anchor is None:
             row.status = "missing"
@@ -321,13 +328,22 @@ class Financials:
                 problems.append("the balance sheet's unit is not confirmed (no results statement agrees with BSE's "
                                 "figures)")
                 break
-            if st.unit != unit:
+            inherited = st.unit is None
+            if inherited:
+                st.unit = unit  # the page states none: the results statement's, if its totals fit (below)
+            elif st.unit != unit:
                 problems.append(f"the balance sheet's unit ({st.unit}) is not the results statement's ({unit})")
                 continue
             b = balance_sheet(st)
             if not b.ok:
                 problems += [f"balance sheet: {p}" for p in b.problems]
                 continue
+            if inherited and not (b.total_assets and anchor.revenue
+                                  and BS_FIT[0] <= b.total_assets / anchor.revenue <= BS_FIT[1]):
+                problems.append("balance sheet: it states no unit, and its totals do not fit the results statement's")
+                continue
+            if inherited:
+                b.notes.append("its unit taken from the results statement (the balance sheet states none)")
             row.unit = unit
             row.bs_basis, row.book_value_inr, row.total_assets_inr = st.basis, _inr(b.book_value), _inr(b.total_assets)
             row.borrowings_inr, row.cash_inr = _inr(b.borrowings), _inr(b.cash)
@@ -449,8 +465,10 @@ def statement_page(text: str) -> bool:
     t = re.sub(r"\s+", "", text.lower())
     results = any(w in t for w in ("revenuefromoperations", "incomefromoperations", "netsales")) and \
         any(w in t for w in ("beforetax", "totalexpenses", "totalexpenditure"))
+    t = t.replace("&", "and")
     assets = "totalassets" in t and ("equityandliabilities" in t or "assetsandliabilities" in t)
-    return results or assets
+    liabilities = "totalequityandliabilities" in t  # the second page of a balance sheet set over two
+    return results or assets or liabilities
 
 
 def _filed(row: dict | None) -> datetime | None:

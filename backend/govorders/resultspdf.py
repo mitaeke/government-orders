@@ -109,7 +109,8 @@ class Row:
     stray: bool = False  # a figure no column takes
 
 
-_SERIAL_WORD = re.compile(r"^\s*(?:\d{1,2}|[ivxl]{1,4})\s+(?=[a-z(\[{])")  # "1 revenue", "ix profit", "ill" (OCR: III)
+# "1 revenue", "ix profit", "ill" (OCR: III), "a revenue" (Welspun Corp: a letter alone)
+_SERIAL_WORD = re.compile(r"^\s*(?:\d{1,2}|[ivxl]{1,4}|[a-h])\s+(?=[a-z(\[{])")
 _SERIAL_MARK = re.compile(r"^[\s\[\]({|*•·:.\-]*(?:\d{1,2}|[ivxl]{1,4}|[a-h])[.)}\]]\s*")  # "(a)", "1)", "iv)", "b."
 
 
@@ -244,11 +245,15 @@ BS_FIELDS: dict[str, re.Pattern] = {k: re.compile(v) for k, v in {
     "cash": r"^cash and cash equivalents",
     "other_bank": r"^(?:other )?bank balances|^bank balances other than",
     "total_assets": r"^total assets$",
-    "total_eq_liab": r"^total equity and liabilities|^total liabilities and equity",
+    "total_nca": r"^total non current assets$",
+    "total_ca": r"^total current assets$",
+    "total_eq_liab": r"^total equity (?:and|&) liabilities|^total liabilities (?:and|&) equity",
 }.items()}
 _BS_START = re.compile(r"^property plant and equipment|^non current assets|^total non current assets")
 _BS_ANY = re.compile(r"^cash and cash equivalents|^total assets$|^borrowings$")
-_UNIT_RE = re.compile(r"(crores?|lakhs?|lacs?|millions?|thousands?)\b|(?<![a-z])(crs?)\b\.?", re.I)
+# "₹ in Lakhs", "(Rs. in Cr.)", "Rs. inCrore", a scan's "l~ln Lakhsl"; never the "lac" of "Place: Mumbai"
+_UNIT_RE = re.compile(r"(?<![a-z])(?:in)?(crores?|lakhs?|lacs?|millions?|thousands?)(?![a-z]{2})"
+                      r"|(?<![a-z])(crs?)\b\.?", re.I)
 
 
 @dataclass
@@ -277,7 +282,7 @@ def _unit(text: str) -> str | None:
 
 
 def _flat(text: str) -> str:
-    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]+", " ", text.lower()))
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]+", " ", text.lower().replace("&", " and ")))
 
 
 def statements_on(page) -> list[Statement]:
@@ -285,8 +290,8 @@ def statements_on(page) -> list[Statement]:
     text = _flat(" ".join(ln.text for ln in page.lines))
     is_pl = bool(re.search(r"revenue from operations|income from operations|net sales", text)) and \
         bool(re.search(r"before tax|total expenses|total expenditure", text))
-    is_bs = "total assets" in text and ("total equity and liabilities" in text
-                                        or "statement of assets and liabilities" in text)
+    assets = "total assets" in text or ("total non current assets" in text and "total current assets" in text)
+    is_bs = assets and ("total equity and liabilities" in text or "statement of assets and liabilities" in text)
     if not (is_pl or is_bs):
         return []
     rows = page_rows(page.lines)
@@ -329,10 +334,37 @@ def statements_on(page) -> list[Statement]:
     return out
 
 
+def _joined(pages) -> list:
+    """The pages as statements are read: a balance sheet set over two pages (its assets on one, its equity and
+    liabilities on the next) is read as one page, the second page's lines below the first's."""
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    def flat(pg) -> str:
+        return _flat(" ".join(ln.text for ln in pg.lines))
+
+    out, i = [], 0
+    while i < len(pages):
+        pg = pages[i]
+        nxt = pages[i + 1] if i + 1 < len(pages) else None
+        if nxt is not None and nxt.number == pg.number + 1:
+            a, b = flat(pg), flat(nxt)
+            if "total assets" in a and "total equity and liabilities" not in a \
+                    and "total equity and liabilities" in b and "total assets" not in b:
+                shift = max((ln.bottom for ln in pg.lines), default=0.0) + 20.0
+                lines = list(pg.lines) + [replace(ln, top=ln.top + shift, bottom=ln.bottom + shift) for ln in nxt.lines]
+                out.append(SimpleNamespace(number=pg.number, lines=lines))
+                i += 2
+                continue
+        out.append(pg)
+        i += 1
+    return out
+
+
 def document_statements(pages) -> list[Statement]:
     """Every statement in a filing; where a page does not say, a filing with no consolidated statement anywhere is
     standalone (a company without subsidiaries files only its own)."""
-    sts = [st for pg in pages for st in statements_on(pg)]
+    sts = [st for pg in _joined(list(pages)) for st in statements_on(pg)]
     consolidated = any("consolidated" in " ".join(ln.text for ln in pg.lines[:40]).lower() for pg in pages)
     for st in sts:
         if st.basis is None and not consolidated:
@@ -593,16 +625,23 @@ class BalanceSheet:
 
 
 def balance_sheet(st: Statement) -> BalanceSheet:
-    """The first (latest) column, kept only when its totals and equity add up."""
+    """The latest column, kept only when its totals and equity add up."""
     bs = BalanceSheet(basis=st.basis, unit=st.unit or "", page=st.page)
     if st.unit is None:
         bs.problems.append("no unit stated")
         return bs
     scale = UNIT_SCALE[st.unit]
-    c = 0
+    # the latest column: the leftmost holding figures on a good share of the lines (a column of serials or note
+    # numbers may stand left of it); its totals must read there, never a column further right
+    counts = [sum(1 for r in st.rows if i in r.figures) for i in range(len(st.columns))]
+    data = [i for i, n in enumerate(counts) if n >= max(3, 0.3 * len(st.rows))]
+    c = data[0] if data else 0
     # the totals are one figure printed twice, the equity a sum of two: equal to the rounding (a garbled digit is not)
     step = 2 / Decimal(10) ** max(st.decimals or 0, 0)
     ta, tel = value(st, st.first("total_assets"), c), value(st, st.first("total_eq_liab"), c)
+    if ta is None:  # its line unreadable (a stamp over it, say): non-current + current assets
+        nca, ca = value(st, st.first("total_nca"), c), value(st, st.first("total_ca"), c)
+        ta = nca + ca if nca is not None and ca is not None else None
     if not close(ta, tel, Decimal(0), step):
         bs.problems.append("total assets do not equal total equity and liabilities")
         return bs

@@ -606,6 +606,7 @@ class CompanyFinancials(Base):
     total_assets_inr: Mapped[int | None] = mapped_column(BigInteger)
     bs_notes: Mapped[list | None] = mapped_column(JsonValue)  # what was assumed ("no borrowings line")
     problems: Mapped[list | None] = mapped_column(JsonValue)  # why a part was not used
+    reader: Mapped[str | None] = mapped_column(String(8))  # the reader's version (govorders.financials.READER)
     fetched_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
 

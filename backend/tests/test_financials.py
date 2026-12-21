@@ -465,3 +465,42 @@ def test_an_order_against_the_ttm_revenue_known_on_its_day(db):
     EnrichStage(db)._ttm_revenue([ev], st)
     assert (ev.ttm_end, ev.ttm_basis, st.with_ttm) == (date(2026, 9, 30), "consolidated", 1)
     assert ev.ttm_revenue_pct == round(10**9 / ((5467 + 5023 + 6591 + 5800) * 10**7) * 100, 2)
+
+
+def test_a_balance_sheet_with_serials_left_of_its_columns_and_a_total_assets_line_that_does_not_read():
+    """Pace Digitek: serial numbers stand in a column left of the figures. DEE: a stamp over the "Total assets" line
+    (its text "ct o htaela avsys efatbsrication"): non-current + current assets stand in for it. The latest column
+    is never one further right, whose totals are a year old."""
+    rows = [("1 (a) Property, plant and equipment", ["1", "89,442.87", "94,886.88"]),
+            ("(iii) Cash and cash equivalents", ["2", "18,529.51", "65,627.69"]),
+            ("(iv) Bank balances other than (iii) above", ["3", "2,651.05", "1,074.27"]),
+            ("Total Non-Current Assets", [None, "5,87,248.18", "5,43,760.38"]),
+            ("Total Current Assets", [None, "5,62,131.50", "5,53,680.87"]),
+            ("ct o htaela avsys efatbsrication", [None, "11,49,379.68", "10,97,441.25"]),
+            ("(a) Equity share capital", [None, "4,838.04", "4,838.04"]),
+            ("(b) Other equity", [None, "9,18,632.12", "8,82,061.64"]),
+            ("Total Equity", [None, "9,23,470.16", "8,86,899.68"]),
+            ("(i) Borrowings", [None, "21,500.00", "22,258.68"]),
+            ("Total Equity and Liabilities", [None, "11,49,379.68", "10,97,441.25"])]
+    [st] = statements_on(_page(8, GR_HEAD, rows, [90, 482, 553]))
+    b = balance_sheet(st)
+    assert b.ok and b.book_value == Decimal("923470.16") * 10**5 and b.total_assets == Decimal("1149379.68") * 10**5
+    # the current total does not read: the year-old column is not taken instead
+    rows[-1] = ("Total Equity and Liabilities 11 49 379 68", [None, None, "10,97,441.25"])
+    [st] = statements_on(_page(8, GR_HEAD, rows, [90, 482, 553]))
+    assert not balance_sheet(st).ok
+
+
+def test_a_company_read_in_part_by_an_older_reader_is_read_again(db):
+    c = _company(db, "KEC International Limited", 532714)
+    rep = Financials(db, FakeBse(KEC_QUARTERS), now=lambda: NOW,
+                     pdf_reader=lambda b: SimpleNamespace(pages=[])).run(3600)
+    assert rep.bse == 1
+    row = db.scalar(select(CompanyFinancials).where(CompanyFinancials.company_id == c.id))
+    assert Financials(db, FakeBse(KEC_QUARTERS), now=lambda: NOW).plan() == []  # read this week, by this reader
+    row.reader = "r1"
+    db.commit()
+    assert [x.id for x in Financials(db, FakeBse(KEC_QUARTERS), now=lambda: NOW).plan()] == [c.id]
+    row.status = "read"  # a full read stands until the next quarter
+    db.commit()
+    assert Financials(db, FakeBse(KEC_QUARTERS), now=lambda: NOW).plan() == []
