@@ -1,12 +1,12 @@
 {
- "updated_at": "2026-12-22T21:36:49+00:00",
+ "updated_at": "2026-12-23T20:43:28+00:00",
  "ok": true,
  "runs": [
   {
    "job": "history",
    "ok": true,
-   "seconds": 14168.2,
-   "summary": "history: 70 days in 10 chunks back to 2021-09-26; downloads=197 failures=0 new_filings=205 extracted=205 in 236.1 min; 1729 filings of 322 days read again with the current rules (more next run); Annual results of 20 companies: 20 years read (18 used, 1 not filed, 1 not adding up).; financials: 236 companies read; 57 TTM from results PDFs, 166 from BSE's quarters only, 26 balance sheets, 13 with no"
+   "seconds": 11455.2,
+   "summary": "history: 98 days in 14 chunks back to 2021-06-20; downloads=291 failures=0 new_filings=296 extracted=296 in 190.9 min; 384 filings of 90 days read again with the current rules; Annual results of 20 companies: 20 years read (20 used, 0 not filed, 0 not adding up).; financials: 241 companies read; 51 TTM from results PDFs, 165 from BSE's quarters only, 26 balance sheets, 25 with nothing to read yet;"
   }
  ],
  "sources": {
@@ -41,18 +41,18 @@
  "orders": 342,
  "new_orders": 0,
  "pipeline": "m1.14",
- "run_url": "https://github.com/mitaeke/government-orders/actions/runs/51125745860",
+ "run_url": "https://github.com/mitaeke/government-orders/actions/runs/51395255467",
  "every_hours": 168,
  "history": {
   "floor": "2015-04-01",
-  "from": "2021-09-26",
+  "from": "2021-06-20",
   "to": "2026-11-07",
   "complete": false,
-  "runs": 9,
-  "last_run": "2026-12-22T21:34:59+00:00",
-  "orders": 5262,
-  "read_from_text": 594,
-  "held": 6186
+  "runs": 10,
+  "last_run": "2026-12-23T20:41:07+00:00",
+  "orders": 5283,
+  "read_from_text": 617,
+  "held": 6356
  },
  "app": {
   "events": 868,
