@@ -1,29 +1,53 @@
 {
- "updated_at": "2026-12-25T21:20:56+00:00",
+ "updated_at": "2026-12-26T11:08:19+00:00",
  "ok": true,
  "runs": [
   {
-   "job": "history",
+   "job": "nightly",
    "ok": true,
-   "seconds": 14272.1,
-   "summary": "history: 665 days in 95 chunks back to 2018-07-15; downloads=1627 failures=28 new_filings=1698 extracted=1698 in 237.9 min; Annual results of 137 companies: 167 years read (159 used, 7 not filed, 1 not adding up).; financials: 18 companies read; 3 TTM from results PDFs, 13 from BSE's quarters only, 1 balance sheets, 2 with nothing to read yet"
+   "summary": "masters[fetched={'bse': 11056, 'nse_equity_l.csv': 2664, 'nse_sme_equity_l.csv': 592} loaded={'created': 2452, 'updated': 10812, 'bse_rows': 10010, 'nse_rows': 3254}] 2026-12-19..2026-12-25: chunks=1 skipped=0 bse_days=7 downloads=738 failures=0 new_filings=10511 extracted=1485 through=2026-12-25 in 23.4 min",
+   "seconds": 1410.7
+  },
+  {
+   "job": "poll",
+   "ok": true,
+   "summary": "NSE: 287 in the feed, 19 documents downloaded. BSE: 328 filings today, 23 documents downloaded. 607 new filings. Read 42 filings: 15 order items. 14,969 order events after deduplication.",
+   "seconds": 109.8
+  },
+  {
+   "job": "nse-feed",
+   "ok": true,
+   "seconds": 99.9,
+   "summary": "NSE's live feed saved between runs: 14 copies (19 Dec 17:40 to 25 Dec 22:11 UTC), 675 filings, 448 new, 100 documents downloaded."
+  },
+  {
+   "job": "fundamentals",
+   "ok": true,
+   "seconds": 857.8,
+   "summary": "Annual results of 208 companies: 261 years read (243 used, 11 not filed, 7 not adding up)."
+  },
+  {
+   "job": "financials",
+   "ok": true,
+   "seconds": 796.0,
+   "summary": "financials: 58 companies read; 11 TTM from results PDFs, 38 from BSE's quarters only, 3 balance sheets, 9 with nothing to read yet"
   }
  ],
  "sources": {
   "nse": {
-   "ok": false,
-   "detail": "NSE: the live feed was refused (HTTP 403)."
+   "ok": true,
+   "detail": "NSE: 287 in the feed, 19 documents downloaded."
   },
   "bse": {
-   "ok": false,
-   "detail": "BSE: today's list of filings could not be fetched."
+   "ok": true,
+   "detail": "BSE: 328 filings today, 23 documents downloaded."
   }
  },
  "last_ok": {
-  "poll": "2026-12-19T02:42:23+00:00",
-  "nightly": "2026-12-19T09:26:12+00:00"
+  "poll": "2026-12-26T10:40:40+00:00",
+  "nightly": "2026-12-26T10:38:50+00:00"
  },
- "complete_through": "2026-12-18",
+ "complete_through": "2026-12-25",
  "database_from": "2026-12-03",
  "live_from": "2026-12-11",
  "archive": {
@@ -38,10 +62,10 @@
   "confirmed": 286,
   "silent_errors": 0
  },
- "orders": 342,
- "new_orders": 0,
+ "orders": 426,
+ "new_orders": 84,
  "pipeline": "m1.14",
- "run_url": "https://github.com/mitaeke/government-orders/actions/runs/51821220191",
+ "run_url": "https://github.com/mitaeke/government-orders/actions/runs/51933036640",
  "every_hours": 168,
  "history": {
   "floor": "2015-04-01",
@@ -55,7 +79,7 @@
   "held": 7929
  },
  "app": {
-  "events": 868,
+  "events": 1063,
   "missing_records": 0
  }
 }
