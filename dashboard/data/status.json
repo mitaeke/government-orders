@@ -1,36 +1,12 @@
 {
- "updated_at": "2026-12-26T11:08:19+00:00",
+ "updated_at": "2026-12-26T20:03:26+00:00",
  "ok": true,
  "runs": [
   {
-   "job": "nightly",
+   "job": "history",
    "ok": true,
-   "summary": "masters[fetched={'bse': 11056, 'nse_equity_l.csv': 2664, 'nse_sme_equity_l.csv': 592} loaded={'created': 2452, 'updated': 10812, 'bse_rows': 10010, 'nse_rows': 3254}] 2026-12-19..2026-12-25: chunks=1 skipped=0 bse_days=7 downloads=738 failures=0 new_filings=10511 extracted=1485 through=2026-12-25 in 23.4 min",
-   "seconds": 1410.7
-  },
-  {
-   "job": "poll",
-   "ok": true,
-   "summary": "NSE: 287 in the feed, 19 documents downloaded. BSE: 328 filings today, 23 documents downloaded. 607 new filings. Read 42 filings: 15 order items. 14,969 order events after deduplication.",
-   "seconds": 109.8
-  },
-  {
-   "job": "nse-feed",
-   "ok": true,
-   "seconds": 99.9,
-   "summary": "NSE's live feed saved between runs: 14 copies (19 Dec 17:40 to 25 Dec 22:11 UTC), 675 filings, 448 new, 100 documents downloaded."
-  },
-  {
-   "job": "fundamentals",
-   "ok": true,
-   "seconds": 857.8,
-   "summary": "Annual results of 208 companies: 261 years read (243 used, 11 not filed, 7 not adding up)."
-  },
-  {
-   "job": "financials",
-   "ok": true,
-   "seconds": 796.0,
-   "summary": "financials: 58 companies read; 11 TTM from results PDFs, 38 from BSE's quarters only, 3 balance sheets, 9 with nothing to read yet"
+   "seconds": 12327.9,
+   "summary": "history: 525 days in 75 chunks back to 2017-02-05; downloads=1411 failures=0 new_filings=1429 extracted=1429 in 205.5 min; STOPPED: BSE listing incomplete for 2017-02-04; re-run to retry"
   }
  ],
  "sources": {
@@ -63,20 +39,20 @@
   "silent_errors": 0
  },
  "orders": 426,
- "new_orders": 84,
+ "new_orders": 0,
  "pipeline": "m1.14",
- "run_url": "https://github.com/mitaeke/government-orders/actions/runs/51933036640",
+ "run_url": "https://github.com/mitaeke/government-orders/actions/runs/51976453402",
  "every_hours": 168,
  "history": {
   "floor": "2015-04-01",
-  "from": "2018-07-15",
+  "from": "2017-02-05",
   "to": "2026-11-07",
   "complete": false,
-  "runs": 12,
-  "last_run": "2026-12-25T21:17:37+00:00",
-  "orders": 5516,
-  "read_from_text": 831,
-  "held": 7929
+  "runs": 13,
+  "last_run": "2026-12-26T19:59:52+00:00",
+  "orders": 5633,
+  "read_from_text": 964,
+  "held": 8766
  },
  "app": {
   "events": 1063,
