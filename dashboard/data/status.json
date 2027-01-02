@@ -1,22 +1,46 @@
 {
- "updated_at": "2027-01-01T19:01:07+00:00",
- "ok": true,
+ "updated_at": "2027-01-02T10:37:55+00:00",
+ "ok": false,
  "runs": [
   {
-   "job": "history",
+   "job": "nightly",
+   "ok": false,
+   "summary": "failed: RuntimeError: masters[fetched={'bse': 'failed: HTTP 403', 'nse_equity_l.csv': 2670, 'nse_sme_equity_l.csv': 593} loaded={'created': 5, 'updated': 13266, 'bse_rows': 10010, 'nse_rows': 3261}] 2026-12-26..2027-01-01: chunks=0 skipped=0 bse_days=0 downloads=0 failures=7 new_filings=0 extracted=0 through=None in 1.0 min STOPPED: BSE listing incomplete for 2026-12-26, 2026-12-27, 2026-12-28, 2026-12-29, 2026-12-30, 2026-12-31, 2027-01-01; re-run to retry",
+   "seconds": 60.2
+  },
+  {
+   "job": "poll",
+   "ok": false,
+   "summary": "failed: RuntimeError: BSE: today's list of filings could not be fetched. NSE: 237 in the feed, 47 documents downloaded. 216 new filings. Read 51 filings: 12 order items. 16,636 order events after deduplication.",
+   "seconds": 212.7
+  },
+  {
+   "job": "nse-feed",
    "ok": true,
-   "seconds": 1932.4,
-   "summary": "history: 112 days in 16 chunks back to 2015-11-01; downloads=136 failures=0 new_filings=216 extracted=216 in 32.2 min; Annual results of 52 companies: 54 years read (50 used, 3 not filed, 1 not adding up).; financials: 7 companies read; 1 TTM from results PDFs, 3 from BSE's quarters only, 0 balance sheets, 3 with nothing to read yet; STOPPED: BSE listing incomplete for 2015-10-29; re-run to retry"
+   "seconds": 53.2,
+   "summary": "NSE's live feed saved between runs: 12 copies (26 Dec 18:09 to 01 Jan 22:52 UTC), 547 filings, 238 new, 52 documents downloaded."
+  },
+  {
+   "job": "fundamentals",
+   "ok": true,
+   "seconds": 9.9,
+   "summary": "Annual results of 5 companies: 0 years read (0 used, 0 not filed, 0 not adding up, 5 failed); stopped: 5 calls in a row failed, the last: HTTP 403 (https://api.bseindia.com/BseIndiaAPI/api/Corp_BSEDnBResults_SEBI_Consolidated_Res_ng/w); 30 more next run."
+  },
+  {
+   "job": "financials",
+   "ok": true,
+   "seconds": 9.7,
+   "summary": "financials: 0 companies read; 5 failed; 9 more to come; stopped: 5 calls in a row failed, the last: HTTP 403 (https://api.bseindia.com/BseIndiaAPI/api/AnnSubCategoryGetData/w)"
   }
  ],
  "sources": {
   "nse": {
    "ok": true,
-   "detail": "NSE: 287 in the feed, 19 documents downloaded."
+   "detail": "NSE: 237 in the feed, 47 documents downloaded."
   },
   "bse": {
-   "ok": true,
-   "detail": "BSE: 328 filings today, 23 documents downloaded."
+   "ok": false,
+   "detail": "BSE: today's list of filings could not be fetched."
   }
  },
  "last_ok": {
@@ -38,10 +62,10 @@
   "confirmed": 286,
   "silent_errors": 0
  },
- "orders": 426,
- "new_orders": 0,
+ "orders": 431,
+ "new_orders": 5,
  "pipeline": "m1.14",
- "run_url": "https://github.com/mitaeke/government-orders/actions/runs/53180598423",
+ "run_url": "https://github.com/mitaeke/government-orders/actions/runs/53284960253",
  "every_hours": 168,
  "history": {
   "floor": "2015-04-01",
@@ -55,7 +79,7 @@
   "held": 9286
  },
  "app": {
-  "events": 1063,
+  "events": 1071,
   "missing_records": 0
  }
 }
